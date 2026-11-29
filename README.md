@@ -13,13 +13,13 @@ https://github.com/Cocoa-Double/Library.git
 특정 버전 고정 (태그):
 
 ```
-https://github.com/Cocoa-Double/Library.git#v0.1.0
+https://github.com/Cocoa-Double/Library.git#v0.1.1
 ```
 
 또는 `Packages/manifest.json` 에 직접 추가:
 
 ```json
-"com.cocoa.lib": "https://github.com/Cocoa-Double/Library.git#v0.1.0"
+"com.cocoa.lib": "https://github.com/Cocoa-Double/Library.git#v0.1.1"
 ```
 
 ## 선택 모듈

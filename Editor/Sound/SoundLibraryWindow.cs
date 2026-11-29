@@ -375,7 +375,7 @@ namespace Cocoa.Lib.Editor.Sound
 
         private void HandleObjectPicker()
         {
-            Event current = Event.current;
+            UnityEngine.Event current = UnityEngine.Event.current;
             if (current.type != EventType.ExecuteCommand || current.commandName != ObjectSelectorClosedCommand)
             {
                 return;
@@ -399,7 +399,7 @@ namespace Cocoa.Lib.Editor.Sound
 
         private void HandleDragAndDrop()
         {
-            Event current = Event.current;
+            UnityEngine.Event current = UnityEngine.Event.current;
             if (current.type != EventType.DragUpdated && current.type != EventType.DragPerform)
             {
                 return;
