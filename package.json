@@ -1,6 +1,6 @@
 {
   "name": "com.cocoa.lib",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "displayName": "CocoaLib",
   "description": "Unity 공용 라이브러리: 컬렉션, 이벤트 버스, 저장(Save), 사운드, Addressables 에셋 로딩, UI 스택, 마스터 테이블, 트윈 추상화, 유틸리티.",
   "unity": "6000.0",
