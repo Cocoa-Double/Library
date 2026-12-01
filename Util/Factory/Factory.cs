@@ -20,8 +20,8 @@ namespace Cocoa.Lib.Util
         [SerializeField] private List<T> _innerDatas = new();
         [SerializeField, ReadOnly] private UniDictionary<string, T> _database;
 
-        //== 풀: ID별 비활성 인스턴스 큐
-        private Dictionary<string, Queue<T>> _pool;
+        //== 풀: ID별 등록 항목. 인스턴스는 자기가 나온 항목을 반납 대상으로 기억합니다.
+        private Dictionary<string, PoolEntry> _pool;
 
         //== 자동 파괴 큐 / 설정
         private readonly Queue<GameObject> _destroyQueue = new();
@@ -31,7 +31,17 @@ namespace Cocoa.Lib.Util
         private bool _isAutoDestroy;
         private bool _destroyRunning;
 
-        private FactoryObject.OnReturnHandler _cachedReturnMethod;
+        #endregion
+
+        #region Nested Types
+
+        //== ID 하나의 등록 단위. 반납 콜백을 항목마다 하나씩 만들어 두므로, 제거된 뒤 돌아온 인스턴스는 새로 등록된 같은 ID 의 풀에 섞이지 않습니다.
+        private sealed class PoolEntry
+        {
+            public readonly Queue<T> Items = new Queue<T>();
+            public FactoryObject.OnReturnHandler ReturnHandler;
+            public bool IsRemoved;
+        }
 
         #endregion
 
@@ -41,9 +51,20 @@ namespace Cocoa.Lib.Util
         {
             EnsureInitialized();
 
+            //== 이전 항목은 제거 처리합니다. 풀에 있던 인스턴스는 파괴하고, 나가 있던 인스턴스는 반납될 때 파괴됩니다.
+            foreach (PoolEntry entry in _pool.Values)
+            {
+                DisposeEntry(entry);
+            }
+
             _pool.Clear();
             _database.Clear();
-            _destroyQueue.Clear();
+
+            //== 파괴 대기 중이던 인스턴스도 버리지 않고 바로 파괴합니다.
+            while (_destroyQueue.Count > 0)
+            {
+                DestroyObject(_destroyQueue.Dequeue());
+            }
 
             for (int i = 0; i < _innerDatas.Count; i++)
             {
@@ -66,7 +87,7 @@ namespace Cocoa.Lib.Util
                     continue;
                 }
 
-                _pool[fObject.ID] = new Queue<T>();
+                _pool[fObject.ID] = CreateEntry();
                 _database[fObject.ID] = fObject;
             }
         }
@@ -75,18 +96,20 @@ namespace Cocoa.Lib.Util
         {
             if (_pool == null)
             {
-                _pool = new Dictionary<string, Queue<T>>();
+                _pool = new Dictionary<string, PoolEntry>();
             }
 
             if (_database == null)
             {
                 _database = new UniDictionary<string, T>();
             }
+        }
 
-            if (_cachedReturnMethod == null)
-            {
-                _cachedReturnMethod = ReturnMethod;
-            }
+        private PoolEntry CreateEntry()
+        {
+            PoolEntry entry = new PoolEntry();
+            entry.ReturnHandler = data => ReturnMethod(entry, data);
+            return entry;
         }
 
         public void InsertNewData(T data)
@@ -101,13 +124,90 @@ namespace Cocoa.Lib.Util
 
             if (!_pool.ContainsKey(data.ID))
             {
-                _pool.Add(data.ID, new Queue<T>());
+                _pool.Add(data.ID, CreateEntry());
                 _innerDatas.Add(data);
             }
 
             if (!_database.ContainsKey(data.ID))
             {
                 _database.Add(data.ID, data);
+            }
+        }
+
+        /// <summary>
+        /// ID 하나의 등록을 지웁니다. 풀에 있던 인스턴스는 파괴합니다.
+        /// </summary>
+        /// <remarks>
+        /// 지금 나가 있는 인스턴스는 건드리지 않습니다. 그 인스턴스가 나중에 Return 하면 풀로 돌아가지 않고 파괴됩니다.
+        /// 같은 ID 를 다시 등록해도 이전 인스턴스는 새 풀에 섞이지 않습니다.
+        /// 프리팹 에셋을 언로드할 예정이라면 나가 있는 인스턴스를 먼저 회수하세요. 남아 있는 인스턴스는 언로드된 에셋을 참조하게 됩니다.
+        /// </remarks>
+        /// <returns>등록돼 있던 ID 였으면 true.</returns>
+        public bool RemoveData(string id)
+        {
+            if (string.IsNullOrEmpty(id))
+            {
+                return false;
+            }
+
+            EnsureInitialized();
+
+            bool existed = _database.Remove(id);
+
+            if (_pool.Remove(id, out PoolEntry entry))
+            {
+                DisposeEntry(entry);
+                existed = true;
+            }
+
+            for (int i = _innerDatas.Count - 1; i >= 0; i--)
+            {
+                //== 언로드된 프리팹도 목록에서 빠져야 하므로 참조로 확인합니다.
+                T data = _innerDatas[i];
+                if (!ReferenceEquals(data, null) && data.ID == id)
+                {
+                    _innerDatas.RemoveAt(i);
+                }
+            }
+
+            return existed;
+        }
+
+        /// <summary>
+        /// data 가 지금 그 ID 로 등록된 바로 그 데이터일 때만 등록을 지웁니다.
+        /// 그 사이 같은 ID 가 다른 데이터로 다시 등록됐다면 건드리지 않습니다.
+        /// </summary>
+        /// <returns>지웠으면 true.</returns>
+        public bool RemoveData(T data)
+        {
+            //== 프리팹 에셋이 이미 언로드됐어도 등록은 지울 수 있어야 하므로 Unity 의 null 비교 대신 참조로 비교합니다.
+            if (ReferenceEquals(data, null) || string.IsNullOrEmpty(data.ID))
+            {
+                return false;
+            }
+
+            EnsureInitialized();
+
+            if (!_database.TryGetValue(data.ID, out T registered) || !ReferenceEquals(registered, data))
+            {
+                return false;
+            }
+
+            return RemoveData(data.ID);
+        }
+
+        //== 항목을 제거 상태로 바꾸고 풀에 남은 인스턴스를 파괴합니다.
+        private static void DisposeEntry(PoolEntry entry)
+        {
+            entry.IsRemoved = true;
+
+            while (entry.Items.Count > 0)
+            {
+                T pooled = entry.Items.Dequeue();
+                if (pooled != null)
+                {
+                    DestroyObject(pooled.gameObject);
+                }
             }
         }
 
@@ -125,20 +225,26 @@ namespace Cocoa.Lib.Util
                 return;
             }
 
-            if (!_pool.TryGetValue(id, out Queue<T> pool))
+            if (!_pool.TryGetValue(id, out PoolEntry entry))
             {
-                pool = new Queue<T>();
-                _pool[id] = pool;
+                entry = CreateEntry();
+                _pool[id] = entry;
             }
 
             int yieldEvery = Mathf.Max(1, objectsPerYield);
 
             for (int i = 0; i < count; i++)
             {
+                //== 대기하는 사이 RemoveData 나 ResetToDefault 로 항목이 제거됐으면 멈춥니다.
+                if (entry.IsRemoved)
+                {
+                    return;
+                }
+
                 T preparation = Object.Instantiate(prefab);
                 preparation.IsReturned = true;
                 preparation.gameObject.SetActive(false);
-                pool.Enqueue(preparation);
+                entry.Items.Enqueue(preparation);
 
                 if ((i + 1) % yieldEvery == 0)
                 {
@@ -214,7 +320,7 @@ namespace Cocoa.Lib.Util
         {
             EnsureInitialized();
 
-            if (!_pool.TryGetValue(id, out Queue<T> selectPool))
+            if (!_pool.TryGetValue(id, out PoolEntry entry))
             {
                 Log.Error($"[Factory<{typeof(T).Name}>] Create: unregistered ID '{id}'", LogColor.Red);
                 return null;
@@ -227,14 +333,14 @@ namespace Cocoa.Lib.Util
             }
 
             //== 풀에서 살아있는 항목 찾기, 없으면 새로 생성
-            T fObject = TryAcquireFromPool(selectPool);
+            T fObject = TryAcquireFromPool(entry.Items);
             if (fObject == null)
             {
                 fObject = Object.Instantiate(prefab);
             }
 
             //== 공통 초기화
-            ActivateAndAttach(fObject, prefab, parent);
+            ActivateAndAttach(fObject, prefab, parent, entry);
             onCreateSuccess?.Invoke(fObject);
             fObject.Initialize(initializeParam);
 
@@ -272,10 +378,10 @@ namespace Cocoa.Lib.Util
         }
 
         //== 인스턴스 활성화 + 부모 설정 + transform 초기화.
-        private void ActivateAndAttach(T fObject, T prefab, Transform parent)
+        private static void ActivateAndAttach(T fObject, T prefab, Transform parent, PoolEntry entry)
         {
             fObject.gameObject.SetActive(true);
-            fObject.OnReturn = _cachedReturnMethod;
+            fObject.OnReturn = entry.ReturnHandler;
 
             Transform t = fObject.transform;
             if (t.parent != parent)
@@ -290,7 +396,8 @@ namespace Cocoa.Lib.Util
             fObject.IsReturned = false;
         }
 
-        private void ReturnMethod(FactoryObject data)
+        //== 인스턴스가 나온 항목으로 반납합니다. 항목이 이미 제거됐으면 풀에 넣지 않고 파괴합니다.
+        private void ReturnMethod(PoolEntry entry, FactoryObject data)
         {
             if (data == null)
             {
@@ -302,8 +409,6 @@ namespace Cocoa.Lib.Util
                 return;
             }
 
-            EnsureInitialized();
-
             T typed = data as T;
             if (typed == null)
             {
@@ -311,34 +416,27 @@ namespace Cocoa.Lib.Util
                 return;
             }
 
-            if (!_pool.TryGetValue(data.ID, out Queue<T> selectPool))
-            {
-                Log.Error($"[Factory<{typeof(T).Name}>] ReturnMethod: no pool for ID '{data.ID}'", LogColor.Red);
-                if (data.gameObject != null)
-                {
-                    Object.Destroy(data.gameObject);
-                }
-
-                return;
-            }
-
             data.IsReturned = true;
             data.OnReturn = null;
 
+            //== Destroy 는 프레임 끝에 실행되므로 먼저 꺼서 남은 프레임 동안 보이거나 Update 가 돌지 않게 합니다.
+            if (entry.IsRemoved)
+            {
+                data.gameObject.SetActive(false);
+                DestroyObject(data.gameObject);
+                return;
+            }
+
             //== AutoDestroy 정책 평가
-            if (ShouldDestroyOnReturn(selectPool.Count))
+            if (ShouldDestroyOnReturn(entry.Items.Count))
             {
                 EnqueueDestroy(data.gameObject);
                 return;
             }
 
             //== 풀에 반납
-            if (data.gameObject != null)
-            {
-                data.gameObject.SetActive(false);
-            }
-
-            selectPool.Enqueue(typed);
+            data.gameObject.SetActive(false);
+            entry.Items.Enqueue(typed);
         }
 
         //== 자동 파괴 정책: hard 초과면 무조건, soft 초과면 절반 확률.
@@ -360,6 +458,24 @@ namespace Cocoa.Lib.Util
             }
 
             return false;
+        }
+
+        //== 에디터 모드에서는 Destroy 를 쓸 수 없으므로 DestroyImmediate 로 대신합니다.
+        private static void DestroyObject(GameObject target)
+        {
+            if (target == null)
+            {
+                return;
+            }
+
+            if (Application.isPlaying)
+            {
+                Object.Destroy(target);
+            }
+            else
+            {
+                Object.DestroyImmediate(target);
+            }
         }
 
         #endregion

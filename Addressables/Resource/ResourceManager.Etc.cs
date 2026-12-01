@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace Cocoa.Lib.Assets
 {
-    public static partial class ResourceManager/*.Etc*/
+    public static partial class AssetGroupManager/*.Etc*/
     {
         #region Public API - Material / Font
 

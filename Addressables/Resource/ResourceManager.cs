@@ -33,7 +33,7 @@ namespace Cocoa.Lib.Assets
     /// 로드 실패는 AssetLoader 가 에러 로그로 남기므로 이 클래스는 같은 실패를 다시 기록하지 않습니다. 모든 메서드는 메인 스레드에서 호출해야 합니다.
     /// </para>
     /// </remarks>
-    public static partial class ResourceManager
+    public static partial class AssetGroupManager
     {
         #region Nested Types
 
@@ -176,7 +176,7 @@ namespace Cocoa.Lib.Assets
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"[ResourceManager] '{group}' 그룹의 '{tracked.Key}' 해제 실패: {e}", LogColor.Red);
+                    Log.Error($"[AssetGroupManager] '{group}' 그룹의 '{tracked.Key}' 해제 실패: {e}", LogColor.Red);
                 }
             }
         }
@@ -328,7 +328,7 @@ namespace Cocoa.Lib.Assets
                 if (!TryTrack(state, generation, loader, AssetCacheKey.ForAsset<T>(key)))
                 {
                     loader.Release<T>(key);
-                    Log.Info($"[ResourceManager] '{group}' 그룹이 로드 도중 해제되어 '{key}' 를 바로 해제합니다.");
+                    Log.Info($"[AssetGroupManager] '{group}' 그룹이 로드 도중 해제되어 '{key}' 를 바로 해제합니다.");
                     return;
                 }
             }
@@ -353,7 +353,7 @@ namespace Cocoa.Lib.Assets
             }
             catch (Exception e)
             {
-                Log.Error($"[ResourceManager] '{key}' 콜백에서 예외 발생: {e}", LogColor.Red);
+                Log.Error($"[AssetGroupManager] '{key}' 콜백에서 예외 발생: {e}", LogColor.Red);
             }
         }
 
@@ -364,7 +364,7 @@ namespace Cocoa.Lib.Assets
             {
                 if (logWhenUnhandled)
                 {
-                    Log.Error($"[ResourceManager] '{key}' 요청 실패: {exception.Message}", LogColor.Red);
+                    Log.Error($"[AssetGroupManager] '{key}' 요청 실패: {exception.Message}", LogColor.Red);
                 }
 
                 return;
@@ -376,7 +376,7 @@ namespace Cocoa.Lib.Assets
             }
             catch (Exception e)
             {
-                Log.Error($"[ResourceManager] '{key}' 의 onFailed 콜백에서 예외 발생: {e}", LogColor.Red);
+                Log.Error($"[AssetGroupManager] '{key}' 의 onFailed 콜백에서 예외 발생: {e}", LogColor.Red);
             }
         }
 

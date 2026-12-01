@@ -4,7 +4,7 @@ using UnityEngine.U2D;
 
 namespace Cocoa.Lib.Assets
 {
-    public static partial class ResourceManager/*.Sprite*/
+    public static partial class AssetGroupManager/*.Sprite*/
     {
         #region Public API - Sprite / Texture
 

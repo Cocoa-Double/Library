@@ -885,7 +885,7 @@ namespace Cocoa.Lib.Assets
                 ReleaseHandle(entry);
                 RemoveEntry(entry);
 
-                //== 실패 로그는 여기서 한 번만 남깁니다. 상위 계층(ResourceHandler, ResourceManager, 브리지)은 같은 실패를 다시 기록하지 않습니다.
+                //== 실패 로그는 여기서 한 번만 남깁니다. 상위 계층(ResourceHandler, AssetGroupManager, 브리지)은 같은 실패를 다시 기록하지 않습니다.
                 Log.Error($"[AssetLoader] '{entry.Key}' 로드 실패: {exception.Message}", LogColor.Red);
                 RaiseLoadFailed(entry.Key, exception);
                 return;

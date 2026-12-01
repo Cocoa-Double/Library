@@ -10,7 +10,7 @@ using Object = UnityEngine.Object;
 
 namespace Cocoa.Lib.Assets
 {
-    public static partial class ResourceManager/*.Prefab*/
+    public static partial class AssetGroupManager/*.Prefab*/
     {
         #region Public API - Prefab
 
@@ -109,7 +109,7 @@ namespace Cocoa.Lib.Assets
                 {
                     Object.Destroy(instance);
                     loader.Release<GameObject>(key);
-                    Log.Info($"[ResourceManager] '{group}' 그룹이 인스턴스화 도중 해제되어 '{key}' 인스턴스를 파괴합니다.");
+                    Log.Info($"[AssetGroupManager] '{group}' 그룹이 인스턴스화 도중 해제되어 '{key}' 인스턴스를 파괴합니다.");
                     return;
                 }
             }
@@ -156,7 +156,7 @@ namespace Cocoa.Lib.Assets
                 {
                     Object.Destroy(component.gameObject);
                     loader.Release<GameObject>(key);
-                    Log.Info($"[ResourceManager] '{group}' 그룹이 인스턴스화 도중 해제되어 '{key}' 인스턴스를 파괴합니다.");
+                    Log.Info($"[AssetGroupManager] '{group}' 그룹이 인스턴스화 도중 해제되어 '{key}' 인스턴스를 파괴합니다.");
                     return;
                 }
             }
