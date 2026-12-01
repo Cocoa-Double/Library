@@ -4,7 +4,7 @@ using UnityEngine.Pool;
 
 using Cocoa.Lib.Collection;
 
-#if UNITASK_SUPPORTED
+#if COCOALIB_UNITASK
 using Task = Cysharp.Threading.Tasks.UniTask;
 #else
 using Task = System.Threading.Tasks.Task;

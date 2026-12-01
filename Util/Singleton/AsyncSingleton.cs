@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 
-#if UNITASK_SUPPORTED
+#if COCOALIB_UNITASK
 using Task = Cysharp.Threading.Tasks.UniTask;
 #else
 using Task = System.Threading.Tasks.Task;
@@ -14,7 +14,7 @@ namespace Cocoa.Lib.Util
     /// </summary>
     /// <remarks>
     /// Start 는 Awake 보다 늦게 실행되므로 Instance 를 얻은 직후에는 아직 초기화 전일 수 있습니다. IsInitialized 를 확인하세요.
-    /// 반환 타입은 using 별칭이라 UNITASK_SUPPORTED 가 정의되면 UniTask, 아니면 Task 로 해석됩니다.
+    /// 반환 타입은 using 별칭이라 UniTask(com.cysharp.unitask 2.3.0 이상)가 설치돼 COCOALIB_UNITASK 가 정의되면 UniTask, 아니면 Task 로 해석됩니다.
     /// </remarks>
     public abstract class AsyncSingleton<T> : Singleton<T> where T : AsyncSingleton<T>
     {
