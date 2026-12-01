@@ -13,13 +13,13 @@ https://github.com/Cocoa-Double/Library.git
 특정 버전 고정 (태그):
 
 ```
-https://github.com/Cocoa-Double/Library.git#v0.1.1
+https://github.com/Cocoa-Double/Library.git#v0.2.0
 ```
 
 또는 `Packages/manifest.json` 에 직접 추가:
 
 ```json
-"com.cocoa.lib": "https://github.com/Cocoa-Double/Library.git#v0.1.1"
+"com.cocoa.lib": "https://github.com/Cocoa-Double/Library.git#v0.2.0"
 ```
 
 ## 선택 모듈
@@ -28,6 +28,7 @@ https://github.com/Cocoa-Double/Library.git#v0.1.1
 
 | 어셈블리 | 필요 패키지 |
 |---|---|
+| `CocoaLib.Addressables` | `com.cysharp.unitask`, `com.unity.addressables` |
 | `CocoaLib.Save.Newtonsoft` | `com.unity.nuget.newtonsoft-json` |
 | `CocoaLib.Tweening.PrimeTween` | `com.kyrylokuzyk.primetween` |
 | `CocoaLib.Tweening.DOTween` | `com.demigiant.dotween` (UPM 설치 시) |
