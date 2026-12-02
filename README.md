@@ -1,6 +1,14 @@
 # CocoaLib
 
-Unity 공용 라이브러리 (Unity 6000.0+).
+라이브 서비스 모바일 게임에서 반복해서 만들게 되는 기반 코드(컬렉션, 이벤트, 세이브, 사운드, UI 스택, 마스터 테이블, 에셋 로딩, 네트워크)를 모은 Unity 라이브러리입니다. Unity 6000.0 이상을 대상으로 합니다.
+
+## 설계 원칙
+
+- **코어는 외부 의존이 없습니다.** UniTask, Addressables, Newtonsoft, DOTween, PrimeTween 을 쓰는 코드는 각각 게이트 어셈블리로 분리했고, 해당 패키지가 설치돼 있을 때만 컴파일됩니다(asmdef versionDefines).
+- **실패는 예외가 아니라 결과로 돌려줍니다.** 세이브(`SaveResult`, `LoadResult<T>`)와 네트워크(`NetworkResult<T>`)는 상태 값으로 성공과 실패 사유를 구분합니다. 세이브 한 번, 요청 한 번의 실패가 게임 흐름 전체를 끊지 않게 하기 위해서입니다.
+- **동시 요청을 한 번의 작업으로 합칩니다.** 같은 에셋 로드, 같은 도달성 확인, 동시에 받은 401 의 토큰 갱신은 진행 중인 작업 하나를 함께 기다립니다. 한 호출자가 취소해도 공유 작업은 계속됩니다.
+- **스레드 전제를 문서에 적습니다.** Unity API 를 만지는 클래스는 메인 스레드 전용이며, 각 클래스의 XML 문서에 명시돼 있습니다.
+- **Unity 와 .NET 타입 이름을 가리지 않습니다.** `HttpVerb`(System.Net.Http.HttpMethod), `AssetGroupManager`(ResourceManagement.ResourceManager), `Cocoa.Lib.Assets`(Addressables 정적 클래스)처럼 흔히 함께 쓰는 타입과 이름이 겹치지 않게 정했습니다.
 
 ## 설치 (Package Manager → git URL)
 
@@ -22,6 +30,135 @@ https://github.com/Cocoa-Double/Library.git#v0.4.0
 "com.cocoa.lib": "https://github.com/Cocoa-Double/Library.git#v0.4.0"
 ```
 
+## 모듈 한눈에 보기
+
+| 모듈 | 네임스페이스 | 어셈블리 | 주요 타입 |
+|---|---|---|---|
+| Collection | `Cocoa.Lib.Collection` | `CocoaLib` | `UniDictionary`, `UniHashSet`, `UniEnumMap`, `UniArray2D`, `UniObservableList`, `UniReactiveList` |
+| Event | `Cocoa.Lib.Event` | `CocoaLib` | `EventBus` |
+| Util | `Cocoa.Lib.Util` | `CocoaLib` | `Log`, `Scheduler`, `CoroutineHandler`, `Factory<T>`, `Singleton<T>`, `AsyncSingleton<T>`, `AppLifecycle`, `EnumStringCache`, `WaitCache` |
+| UI | `Cocoa.Lib.UI` | `CocoaLib`, `CocoaLib.UI.Unity` | `UIStack`, `BaseUI`, `UIBackHelper` |
+| Tweening | `Cocoa.Lib.Tweening` | `CocoaLib` + 백엔드별 | `TweenHandle`, `DOTweenHandler`, `PrimeTweenHandler` |
+| MasterTable | `Cocoa.Lib.MasterTable` | `CocoaLib`, `CocoaLib.Editor` | `MasterTableSO<TKey, T>`, Table Generator 창 |
+| Save | `Cocoa.Lib.Save` | `CocoaLib` (+ Newtonsoft) | `SaveManager`, `FileSaveStorage`, `PlayerPrefsSaveStorage`, `NewtonsoftSerializer` |
+| Sound | `Cocoa.Lib.Sound` | `CocoaLib`, `CocoaLib.Editor` | `SoundManager`, `SoundDefinition`, `SoundLibrary`, Sound Library 창 |
+| Addressables | `Cocoa.Lib.Assets` | `CocoaLib.Addressables` | `AssetLoader`, `AssetGroupManager`, `ResourceHandler`, `FactoryLoader<T>`, `AddressableSoundLoader` |
+| Network | `Cocoa.Lib.Network` | `CocoaLib.Network` | `NetworkClient`, `NetworkRequest`, `RetryPolicy`, `JwtAuthProvider`, `ReachabilityMonitor` |
+
+## 모듈 소개
+
+### Collection
+
+Unity 인스펙터에 보이고 JsonUtility 로 왕복 직렬화되는 컬렉션입니다.
+
+- `UniDictionary`, `UniHashSet`: 직렬화 백킹 리스트를 두어 인스펙터 편집 값이 런타임 컬렉션에 양방향으로 반영됩니다.
+- `UniObservable*`: 추가, 제거, 교체 시점에 변경을 통지합니다. 인스펙터 미러는 지연 동기화해 런타임 비용을 줄였습니다.
+- `UniReactiveList`, `UniReactiveDictionary`: 요소 내부의 `INotifyPropertyChanged` 까지 구독해 통지합니다.
+- `UniEnumMap`: enum 키 전용 맵입니다. 누락 키 처리 정책을 고를 수 있습니다.
+
+### Event
+
+메시지 타입 자체를 채널 키로 쓰는 이벤트 버스입니다. 발행과 구독의 시그니처가 컴파일 타임에 검증됩니다.
+
+```csharp
+public readonly struct GoldChanged
+{
+    public readonly long Amount;
+    public GoldChanged(long amount) { Amount = amount; }
+}
+
+//== 구독을 GameObject 수명에 묶어 파괴될 때 자동으로 해제합니다.
+EventBus.Default.SubscribeFor<GoldChanged>(this, e => _label.text = e.Amount.ToString());
+EventBus.Default.Publish(new GoldChanged(1200));
+```
+
+### Util
+
+- `Scheduler`: Update 위에서 도는 간격, 기간, 1회 콜백 스케줄러. 등록 결과는 다른 시스템의 ID 와 섞이지 않는 `ScheduleHandle` 입니다.
+- `CoroutineHandler`: MonoBehaviour 가 아닌 객체에서 코루틴을 실행하고 일시정지, 재개합니다.
+- `Factory<T>`: ID 별 프리팹 풀. 미리 만들기(`Preload`), 개수 맞추기(`EnsureCount`), 자동 파괴 한도, 개별 등록 제거(`RemoveData`)를 지원합니다.
+- `AppLifecycle`: 종료와 백그라운드 전환을 MonoBehaviour 없이 구독합니다.
+- `EnumStringCache`, `WaitCache`: enum 문자열 변환과 `WaitForSeconds` 생성의 GC 할당을 없앱니다.
+- 인스펙터 어트리뷰트 `ShowIf`, `ReadOnly`, `ArrayTitle`.
+
+### UI
+
+레이어별로 열린 UI 를 추적하고 Back(ESC, 안드로이드 뒤로 가기)을 중재하는 순수 C# 스택입니다. 특정 UI 프레임워크에 묶이지 않습니다.
+
+- `UIStack`: 우선순위가 높은 레이어의 최상단부터 닫고, 전역 차단과 UI 별 차단(`IUIBlockable`)을 지원합니다.
+- `BaseUI`: 표시와 숨김에 맞춰 스택에 자동으로 등록, 해제되는 MonoBehaviour 베이스입니다. uGUI 와 UI Toolkit 모두에 씁니다.
+
+### Tweening
+
+DOTween 과 PrimeTween 을 같은 핸들(`TweenHandle`)과 전역 제어(`ITweenController`)로 다룹니다. 받는 쪽은 어떤 백엔드를 쓰는지 몰라도 됩니다.
+
+### MasterTable
+
+구글 시트를 C# 테이블 클래스와 데이터 에셋으로 만드는 파이프라인입니다. 메뉴 `Cocoa/Lib/Table Generator` 에서 엽니다.
+
+- 헤더 접두사(`n_`=int, `s_`=string, `e_`=enum, `ns_`=List<int> …)로 필드 타입을 정하고, 같은 접두사 컬럼(RewardID / RewardCount)은 서브 클래스 하나로 묶습니다.
+- 생성한 클래스는 컴파일된 뒤에야 데이터를 넣을 수 있어 코드 생성과 데이터 주입을 2패스로 나눴습니다.
+- 한 시트의 모든 행은 에셋 하나(`MasterTableSO<TKey, T>`)에 담기고, 키 조회는 처음 한 번 만든 Dictionary 로 O(1) 입니다.
+- 변환에 실패한 셀은 컬럼별로 묶어 한 줄씩 보고해, 오타가 조용히 0 이 되지 않게 합니다.
+
+### Save
+
+직렬화기(`ISaveSerializer`)와 저장 매체(`ISaveStorage`)를 조합하는 세이브 계층입니다.
+
+```csharp
+SaveManager.Default.Save("inventory", inventory);
+
+LoadResult<Inventory> loaded = SaveManager.Default.Load<Inventory>("inventory");
+if (loaded.Status == SaveStatus.NotFound)
+{
+    //== 최초 실행. Corrupted 와 구분해야 손상된 세이브를 새 데이터로 덮어쓰지 않습니다.
+}
+```
+
+- `FileSaveStorage`: 임시 파일에 끝까지 쓰고 디스크로 내린 뒤 이름을 바꾸는 원자적 쓰기. 직전 기록본을 백업으로 남겨, 읽은 데이터를 해석하지 못하면 백업을 한 번 더 시도합니다.
+- 버전 봉투와 마이그레이터 체인(v1 → v2 → v3), 자동 저장, 백그라운드 저장.
+- `NewtonsoftSerializer`, `PooledJsonSerializer`: Unity 직렬화 규칙을 따르는 ContractResolver 를 써서 JsonUtility 로 저장하던 데이터와 호환됩니다.
+
+### Sound
+
+채널별 볼륨과 음소거, AudioSource 풀링, 페이드를 다루는 재생 관리자입니다.
+
+- `SoundDefinition` 에셋에 ID, 채널, 클립, 기본 볼륨을 담고 `SoundLibrary` 로 묶어 한 번에 등록합니다.
+- 에디터 도구: 채널별 Sound Library 창(검색, 순차 미리듣기, ID 중복 검사), 파일 이름 접두사(`bgm_`, `sfx_`)로 정의를 자동 생성하는 임포트 후처리.
+
+### Addressables (선택)
+
+Addressables 로드를 참조 카운트로 관리하는 계층입니다.
+
+```csharp
+Sprite icon = await AssetLoader.Default.LoadAsync<Sprite>("icon_gold");
+//== 사용이 끝나면 같은 키로 한 번 해제합니다. 마지막 참조가 풀릴 때 실제로 언로드됩니다.
+AssetLoader.Default.Release<Sprite>("icon_gold");
+```
+
+- `AssetLoader`: 같은 에셋을 여러 곳에서 요청해도 핸들은 하나. 로드 중인 키에 대한 요청은 같은 로드를 함께 기다립니다. `ReleaseAll` 이 올리는 세대 값으로 늦게 도착한 해제가 새 항목을 건드리지 않게 합니다.
+- `AssetGroupManager`: 씬이나 컨텐츠 단위 그룹으로 묶어 `ReleaseGroup` 한 번으로 정리합니다.
+- `ResourceHandler`: async/await 없이 콜백으로 받는 로드 API.
+- `FactoryLoader<T>`, `AddressableSoundLoader`: 로드한 프리팹과 클립을 `Factory`, `SoundManager` 에 등록하고, 해제할 때 자신이 등록한 것만 정확히 걷어냅니다.
+
+### Network (선택)
+
+요청 하나를 도달성 확인 → 인증 → 전송 → 분류 → 재시도 순서로 처리하는 HTTP 파이프라인입니다. UI 를 띄우거나 앱을 종료하지 않고, 실패는 결과와 이벤트로만 알립니다.
+
+```csharp
+NetworkResult<Profile> result = await client.SendAsync<Profile>(
+    NetworkRequest.Post("/shop/purchase", receipt).WithTimeout(20).WithRetry(RetryPolicy.None));
+
+result.OnSuccess(Apply)
+      .OnFailure(error => ShowRejected(error))   //== 서버가 거부 (4xx)
+      .OnError(error => ShowRetry(error));       //== 통신 문제 (오프라인, 타임아웃, 5xx)
+```
+
+- `RetryPolicy`: 오프라인, 타임아웃, 연결 오류, 5xx 만 지수 백오프 + jitter 로 재시도합니다.
+- `JwtAuthProvider`: 만료가 가까운 토큰을 보내기 전에 갱신하고, 401 은 한 번 갱신한 뒤 재전송합니다. 동시에 받은 401 은 갱신 한 번으로 합치고, 로그인과 로그아웃 시 진행 중인 갱신을 무효화해 늦게 끝난 갱신이 세션을 되살리지 않게 합니다.
+- `ReachabilityMonitor`: HEAD 요청으로 온라인을 확인하고 짧게 캐시해, 요청이 몰려도 확인은 한 번만 보냅니다.
+- `ITransport`: 송수신만 맡는 계층을 분리해 테스트용 가짜 전송으로 바꿔 넣을 수 있습니다.
+
 ## 선택 모듈
 
 아래 어셈블리는 해당 패키지가 설치돼 있을 때만 컴파일됩니다 (asmdef versionDefines).
@@ -33,6 +170,8 @@ https://github.com/Cocoa-Double/Library.git#v0.4.0
 | `CocoaLib.Save.Newtonsoft` | `com.unity.nuget.newtonsoft-json` |
 | `CocoaLib.Tweening.PrimeTween` | `com.kyrylokuzyk.primetween` |
 | `CocoaLib.Tweening.DOTween` | `com.demigiant.dotween` (UPM 설치 시) |
+
+UniTask 가 설치돼 있으면 코어의 `Factory.Preload`, `AsyncSingleton.InitializeAsync` 도 `Task` 대신 `UniTask` 를 반환합니다. .unitypackage 로 넣은 패키지는 버전 정보가 없어 versionDefines 가 동작하지 않으므로, Scripting Define Symbols 에 해당 심볼(`COCOALIB_UNITASK` 등)을 직접 추가하세요.
 
 ## 업데이트 배포
 
