@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.5.0] - 2026-12-02
+
+### Added
+- 선택 모듈 `CocoaLib.Spine` (spine-unity 설치 시에만 컴파일, Spine 4.2 이하와 4.3 이상 지원). Spine 재생을 핸들로 추적해 콜백이 오지 않는 경우를 결과로 알려준다.
+  - `SpineAnimator`, `SpineHandle`: `Play`/`Queue` 가 돌려주는 핸들에 `OnEnd`/`OnComplete`/`OnInterrupt`/`OnEvent`/`OnAnyEvent` 를 이어 걸고, 재생이 끝나면 자동으로 해제한다. 재생 시작 도중 이전 재생의 콜백이 다시 `Play` 를 불러도 새 재생의 추적이 끊기지 않는다. UniTask 가 있으면 비활성 감시와 `WaitAsync` 를 쓸 수 있다.
+  - `SpinePlayResult`: 완료, 중단, 취소, 대상 비활성, 애니메이션 없음.
+  - `SpineAdapter`, `ISpineAnimator`: SkeletonAnimation 과 SkeletonGraphic 을 같은 계약으로 다룬다.
+  - `SpineDiagnostics`: 애니메이션과 이벤트 존재 여부, 이름 목록 조회.
+- README 에 모듈별 문서와 패키지별 수동 정의 심볼 표.
+
 ## [0.4.0] - 2026-12-02
 
 ### Added
