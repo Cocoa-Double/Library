@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.4.0] - 2026-12-02
+
+### Added
+- 선택 모듈 `CocoaLib.Network` (UniTask 설치 시에만 컴파일). 도달성 확인, 인증, 전송, 결과 분류, 재시도를 하나로 묶은 HTTP 요청 파이프라인.
+  - `NetworkClient`, `NetworkClientConfig`: 401 은 토큰을 한 번 갱신한 뒤 재전송, 5xx·연결 오류·타임아웃·오프라인은 `RetryPolicy` 에 따라 재시도, `ClassifyHttpError` 로 서버 에러 형식에 맞춘 분류.
+  - `NetworkRequest`, `RetryPolicy`, `HttpVerb`: 이어 쓰는 요청 빌더와 지수 백오프 + jitter 재시도 정책.
+  - `NetworkResult<T>`, `NetworkStatus`, `NetworkOutcome`, `NetworkError`, `NetworkResultExtensions`: 예외 대신 상태로 돌려주는 결과와 `OnSuccess`/`OnFailure`/`OnError` 체이닝.
+  - `ITransport`, `UnityWebRequestTransport`: 한 번의 송수신만 맡는 전송 계층.
+  - `IReachabilityMonitor`, `ReachabilityMonitor`: HEAD 요청 기반 온라인 확인. 동시 확인은 한 번으로 합친다.
+  - `IAuthProvider`, `JwtAuthProvider`, `ITokenStore`, `PlayerPrefsTokenStore`, `JwtHelper`, `AuthRefreshResult`: JWT 만료 선제 갱신, 동시 갱신 합치기, 갱신 제한 시간, 로그인·로그아웃 시 진행 중인 갱신 무효화.
+
+### Fixed
+- `AssetLoader`: 같은 키나 라벨을 로드 중에 다른 곳에서 또 요청하면 `InvalidOperationException` 이 나던 문제. 공유 로드 대기를 `Preserve` 대신 `UniTaskCompletionSource` 로 바꿨다.
+
 ## [0.3.0] - 2026-12-01
 
 ### Breaking
