@@ -1,6 +1,6 @@
 # CocoaLib
 
-라이브 서비스 모바일 게임에서 반복해서 만들게 되는 기반 코드(컬렉션, 이벤트, 세이브, 사운드, UI 스택, 마스터 테이블, 에셋 로딩, 네트워크)를 모은 Unity 라이브러리입니다. Unity 6000.0 이상을 대상으로 합니다.
+라이브 서비스 모바일 게임에서 반복해서 만들게 되는 기반 코드(컬렉션, 이벤트, 세이브, 사운드, UI 스택, 마스터 테이블, 에셋 로딩, 네트워크, Spine)를 모은 Unity 라이브러리입니다. Unity 6000.0 이상을 대상으로 합니다.
 
 ## 설계 원칙
 
@@ -44,6 +44,7 @@ https://github.com/Cocoa-Double/Library.git#v0.4.0
 | Sound | `Cocoa.Lib.Sound` | `CocoaLib`, `CocoaLib.Editor` | `SoundManager`, `SoundDefinition`, `SoundLibrary`, Sound Library 창 |
 | Addressables | `Cocoa.Lib.Assets` | `CocoaLib.Addressables` | `AssetLoader`, `AssetGroupManager`, `ResourceHandler`, `FactoryLoader<T>`, `AddressableSoundLoader` |
 | Network | `Cocoa.Lib.Network` | `CocoaLib.Network` | `NetworkClient`, `NetworkRequest`, `RetryPolicy`, `JwtAuthProvider`, `ReachabilityMonitor` |
+| Spine | `Cocoa.Lib.Spine` | `CocoaLib.Spine` | `SpineAnimator`, `SpineHandle`, `SpineAdapter`, `SpineDiagnostics` |
 
 ## 모듈 소개
 
@@ -159,6 +160,24 @@ result.OnSuccess(Apply)
 - `ReachabilityMonitor`: HEAD 요청으로 온라인을 확인하고 짧게 캐시해, 요청이 몰려도 확인은 한 번만 보냅니다.
 - `ITransport`: 송수신만 맡는 계층을 분리해 테스트용 가짜 전송으로 바꿔 넣을 수 있습니다.
 
+### Spine (선택)
+
+Spine 재생을 핸들로 추적해, 콜백이 오지 않는 경우를 결과로 바꿔 알려주는 계층입니다.
+
+```csharp
+_animator = new SpineAnimator(skeletonAnimation, () => !IsReturned);
+
+_animator.Play("attack")
+    .OnEvent("hit", ApplyDamage)
+    .OnEnd(result => { if (result == SpinePlayResult.Completed) ReturnToIdle(); });
+```
+
+- 같은 트랙을 덮어쓰면 Interrupted, 대상이 꺼지거나 풀에 반납되면 OwnerInactive, 없는 애니메이션은 AnimationNotFound 로 끝납니다. 끝나지 않는 대기가 생기지 않습니다.
+- 애니메이션에 없는 이벤트에 콜백을 걸면 등록하는 자리에서 그 애니메이션의 이벤트 목록과 함께 경고합니다(개발 빌드).
+- 재생을 시작하는 도중 이전 재생의 콜백이 다시 Play 를 불러도, 새 재생을 TrackEntry 에 연결한 뒤에 콜백을 불러 추적이 끊기지 않습니다.
+- `SpineAdapter` 로 SkeletonAnimation 과 SkeletonGraphic 을 같은 방식으로 다루며, 렌더링과 애니메이션이 분리된 Spine 4.3 도 지원합니다.
+- SkeletonDataAsset 을 Addressables 로 불러올 때는 `AssetGroupManager.Load<SkeletonDataAsset>(key, onLoaded, group)` 를 그대로 씁니다.
+
 ## 선택 모듈
 
 아래 어셈블리는 해당 패키지가 설치돼 있을 때만 컴파일됩니다 (asmdef versionDefines).
@@ -167,11 +186,21 @@ result.OnSuccess(Apply)
 |---|---|
 | `CocoaLib.Addressables` | `com.cysharp.unitask`, `com.unity.addressables` |
 | `CocoaLib.Network` | `com.cysharp.unitask` |
+| `CocoaLib.Spine` | `com.esotericsoftware.spine.spine-unity` (UniTask 가 있으면 비활성 감시와 `WaitAsync` 사용) |
 | `CocoaLib.Save.Newtonsoft` | `com.unity.nuget.newtonsoft-json` |
 | `CocoaLib.Tweening.PrimeTween` | `com.kyrylokuzyk.primetween` |
 | `CocoaLib.Tweening.DOTween` | `com.demigiant.dotween` (UPM 설치 시) |
 
-UniTask 가 설치돼 있으면 코어의 `Factory.Preload`, `AsyncSingleton.InitializeAsync` 도 `Task` 대신 `UniTask` 를 반환합니다. .unitypackage 로 넣은 패키지는 버전 정보가 없어 versionDefines 가 동작하지 않으므로, Scripting Define Symbols 에 해당 심볼(`COCOALIB_UNITASK` 등)을 직접 추가하세요.
+UniTask 가 설치돼 있으면 코어의 `Factory.Preload`, `AsyncSingleton.InitializeAsync` 도 `Task` 대신 `UniTask` 를 반환합니다. .unitypackage 로 넣은 패키지는 버전 정보가 없어 versionDefines 가 동작하지 않으므로, Scripting Define Symbols 에 해당 심볼을 직접 추가하세요.
+
+| 패키지 | 심볼 |
+|---|---|
+| UniTask | `COCOALIB_UNITASK` |
+| Addressables | `COCOALIB_ADDRESSABLES` |
+| Newtonsoft Json | `COCOALIB_NEWTONSOFT` |
+| DOTween | `COCOALIB_DOTWEEN` |
+| PrimeTween | `COCOALIB_PRIMETWEEN` |
+| Spine | `COCOALIB_SPINE`, 4.3 이상이면 `COCOALIB_SPINE_4_3_OR_NEWER` 도 |
 
 ## 업데이트 배포
 
