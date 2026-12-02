@@ -1,0 +1,25 @@
+{
+    "name": "CocoaLib.Push",
+    "rootNamespace": "Cocoa.Lib.Push",
+    "references": [
+        "CocoaLib",
+        "UniTask"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "COCOALIB_UNITASK"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.cysharp.unitask",
+            "expression": "2.3.0",
+            "define": "COCOALIB_UNITASK"
+        }
+    ],
+    "noEngineReferences": false
+}
