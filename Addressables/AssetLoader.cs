@@ -64,8 +64,9 @@ namespace Cocoa.Lib.Assets
             //== 항목이 만들어진 세대. ReleaseAll 이 세대를 올리므로 같은 키라도 세대가 다르면 다른 항목입니다.
             public int Generation;
 
-            //== 로드 완료를 기다리는 작업. Preserve 로 감싸 여러 요청자가 함께 await 할 수 있습니다.
-            public UniTask LoadTask;
+            //== 로드 완료 신호. UniTaskCompletionSource 는 완료 전에도 여러 요청자가 함께 await 할 수 있습니다.
+            //== (Preserve 는 완료 전에 두 번째 await 가 붙으면 InvalidOperationException 이 나므로 쓰지 않습니다.)
+            public UniTaskCompletionSource LoadCompletion;
 
             //== 단일 로드는 T, 라벨 로드는 IReadOnlyList{T} 입니다.
             public object Asset;
@@ -215,7 +216,8 @@ namespace Cocoa.Lib.Assets
             AssetEntry entry = AcquireEntry(AssetCacheKey.ForLabel<T>(label), out bool created);
             if (created)
             {
-                entry.LoadTask = RunLabelLoadAsync<T>(entry).Preserve();
+                entry.LoadCompletion = new UniTaskCompletionSource();
+                RunLabelLoadAsync<T>(entry).Forget();
             }
 
             if (!await WaitEntryAsync(entry, cancellationToken))
@@ -725,7 +727,8 @@ namespace Cocoa.Lib.Assets
             if (created)
             {
                 //== 로드 자체에는 요청자의 토큰을 넘기지 않습니다. 첫 요청자가 취소해도 같은 키를 기다리는 다른 요청자는 계속 받아야 합니다.
-                entry.LoadTask = RunLoadAsync<T>(entry).Preserve();
+                entry.LoadCompletion = new UniTaskCompletionSource();
+                RunLoadAsync<T>(entry).Forget();
             }
 
             return await WaitEntryAsync(entry, cancellationToken) ? entry : null;
@@ -759,7 +762,7 @@ namespace Cocoa.Lib.Assets
                 try
                 {
                     //== 취소되면 이 요청자만 빠지고 공유 로드는 계속됩니다.
-                    await entry.LoadTask.AttachExternalCancellation(cancellationToken);
+                    await entry.LoadCompletion.Task.AttachExternalCancellation(cancellationToken);
                 }
                 catch
                 {
@@ -822,7 +825,7 @@ namespace Cocoa.Lib.Assets
 
         #region Private Helpers - Load
 
-        private async UniTask RunLoadAsync<T>(AssetEntry entry) where T : Object
+        private async UniTaskVoid RunLoadAsync<T>(AssetEntry entry) where T : Object
         {
             object result = null;
             Exception error = null;
@@ -838,10 +841,18 @@ namespace Cocoa.Lib.Assets
                 error = e;
             }
 
-            CompleteLoad(entry, result, error);
+            try
+            {
+                CompleteLoad(entry, result, error);
+            }
+            finally
+            {
+                //== 상태를 정한 뒤에 알립니다. 기다리던 요청자는 깨어나자마자 State 를 읽습니다.
+                entry.LoadCompletion.TrySetResult();
+            }
         }
 
-        private async UniTask RunLabelLoadAsync<T>(AssetEntry entry) where T : Object
+        private async UniTaskVoid RunLabelLoadAsync<T>(AssetEntry entry) where T : Object
         {
             object result = null;
             Exception error = null;
@@ -863,7 +874,14 @@ namespace Cocoa.Lib.Assets
                 error = e;
             }
 
-            CompleteLoad(entry, result, error);
+            try
+            {
+                CompleteLoad(entry, result, error);
+            }
+            finally
+            {
+                entry.LoadCompletion.TrySetResult();
+            }
         }
 
         private void CompleteLoad(AssetEntry entry, object result, Exception error)
