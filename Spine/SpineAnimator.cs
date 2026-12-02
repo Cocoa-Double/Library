@@ -1,0 +1,798 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using Spine.Unity;
+#if COCOALIB_UNITASK
+using System.Threading;
+
+using Cysharp.Threading.Tasks;
+#endif
+
+using Cocoa.Lib.Util;
+
+using SpineEvent = Spine.Event;
+using SpineState = Spine.AnimationState;
+using SpineTrackEntry = Spine.TrackEntry;
+
+namespace Cocoa.Lib.Spine
+{
+    /// <summary>
+    /// Spine 대상 하나(ISpineAnimator)를 감싸 재생, 이벤트, 종료를 추적합니다. 대상마다 인스턴스를 하나씩 만듭니다.
+    /// </summary>
+    /// <remarks>
+    /// Spine 의 TrackEntry 이벤트를 직접 구독하면 콜백이 오지 않는 경우를 구분하기 어렵습니다. 이 클래스는 그 경우들을 결과로 바꿉니다.
+    /// <list type="bullet">
+    /// <item>같은 트랙에 다른 애니메이션을 설정하면 이전 재생은 Interrupted 로 끝납니다.</item>
+    /// <item>대상이 비활성화, 파괴되거나 owner 술어가 false 가 되면 OwnerInactive 로 끝납니다. 끝나지 않는 대기를 막습니다.</item>
+    /// <item>없는 애니메이션은 경고를 남기고 AnimationNotFound 로 바로 끝나며, 없는 이벤트에 콜백을 걸면 그 자리에서 경고합니다.</item>
+    /// <item>콜백은 재생이 끝나면 자동으로 해제되므로 TrackEntry 이벤트를 직접 빼지 않아도 됩니다.</item>
+    /// </list>
+    /// <para>
+    /// 비활성 감지는 UniTask 가 있을 때 매 프레임 확인합니다. UniTask 가 없으면 재생 시작과 Complete, Interrupt 시점에만 판정하므로,
+    /// 루프 재생 중에 대상이 사라지면 OwnerInactive 로 끝나지 않을 수 있습니다.
+    /// 풀링하는 대상은 owner 술어를 넘기거나 반납할 때 CancelAll 을 불러, 루프 재생의 감시가 끝나지 않고 남지 않게 하세요.
+    /// </para>
+    /// <para>
+    /// 재생을 시작하는 도중 이전 재생이 끝나면 그 콜백은 새 재생을 연결한 뒤에 부릅니다. 콜백 안에서 다시 Play 해도 새 재생의 추적이 끊기지 않습니다.
+    /// </para>
+    /// <para>모든 메서드는 메인 스레드에서 호출해야 합니다.</para>
+    /// </remarks>
+    public class SpineAnimator
+    {
+        #region Nested Types
+
+        //== 재생 하나의 기록. 끝난 기록은 다음 재생 때 정리되어 풀로 돌아가며, 핸들은 ID 로만 찾으므로 재사용해도 안전합니다.
+        //== TrackEntry 구독 델리게이트는 기록을 만들 때 한 번만 만들어 재사용합니다.
+        private sealed class PlayEntry
+        {
+            public readonly SpineAnimator Owner;
+            public readonly SpineState.TrackEntryDelegate CompleteHandler;
+            public readonly SpineState.TrackEntryDelegate InterruptHandler;
+            public readonly SpineState.TrackEntryDelegate DisposeHandler;
+            public readonly SpineState.TrackEntryEventDelegate EventFiredHandler;
+
+            public long Id;
+            public string AnimationName;
+            public int Track;
+            public bool Loop;
+            public int FrameStamp;
+
+            //== 이 재생에 적용하는 owner 유효성 술어. null 이면 대상 활성 여부만 봅니다.
+            public Func<bool> IsAlive;
+
+            //== 재생을 건 AnimationState. 대상이 다시 초기화되어 상태가 바뀌면 옛 TrackEntry 에는 종료 신호가 오지 않으므로 이 값으로 감지합니다.
+            public SpineState State;
+            public SpineTrackEntry TrackEntry;
+            public bool IsResolved;
+            public SpinePlayResult Result;
+
+            public Action<SpinePlayResult> OnEnd;
+            public Action OnComplete;
+            public Action OnInterrupt;
+            public Action<string> OnAnyEvent;
+
+            //== 이벤트 콜백은 거는 재생이 많지 않아 처음 등록할 때 만듭니다.
+            public Dictionary<string, Action> EventCallbacks;
+
+#if COCOALIB_UNITASK
+            //== WaitAsync 를 처음 부를 때 만듭니다. 여러 곳에서 함께 기다릴 수 있습니다.
+            public UniTaskCompletionSource<SpinePlayResult> Completion;
+#endif
+
+            public PlayEntry(SpineAnimator owner)
+            {
+                Owner = owner;
+                CompleteHandler = OnTrackComplete;
+                InterruptHandler = OnTrackInterrupt;
+                DisposeHandler = OnTrackDispose;
+                EventFiredHandler = OnTrackEvent;
+            }
+
+            public void Reset()
+            {
+                Id = 0;
+                AnimationName = null;
+                Track = 0;
+                Loop = false;
+                FrameStamp = 0;
+                IsAlive = null;
+                State = null;
+                TrackEntry = null;
+                IsResolved = false;
+                Result = default;
+                ClearCallbacks();
+#if COCOALIB_UNITASK
+                Completion = null;
+#endif
+            }
+
+            public void ClearCallbacks()
+            {
+                OnEnd = null;
+                OnComplete = null;
+                OnInterrupt = null;
+                OnAnyEvent = null;
+                EventCallbacks = null;
+            }
+
+            private void OnTrackComplete(SpineTrackEntry trackEntry)
+            {
+                //== 루프는 한 바퀴마다 Complete 가 오므로 끝으로 보지 않습니다.
+                if (!Loop)
+                {
+                    Owner.Resolve(this, SpinePlayResult.Completed);
+                }
+            }
+
+            private void OnTrackInterrupt(SpineTrackEntry trackEntry)
+            {
+                Owner.Resolve(this, SpinePlayResult.Interrupted);
+            }
+
+            //== 큐에서 시작하기 전에 지워진 항목은 Interrupt 없이 Dispose 만 옵니다.
+            private void OnTrackDispose(SpineTrackEntry trackEntry)
+            {
+                Owner.Resolve(this, SpinePlayResult.Interrupted);
+            }
+
+            private void OnTrackEvent(SpineTrackEntry trackEntry, SpineEvent spineEvent)
+            {
+                Owner.HandleEvent(this, spineEvent);
+            }
+        }
+
+        #endregion
+
+        #region Fields
+
+        private readonly ISpineAnimator _target;
+        private readonly Func<bool> _isOwnerAlive;
+        private readonly Dictionary<long, PlayEntry> _entries = new Dictionary<long, PlayEntry>();
+        private readonly List<long> _pruneBuffer = new List<long>();
+        private readonly Stack<PlayEntry> _entryPool = new Stack<PlayEntry>();
+        private long _idCounter;
+
+        //== StartPlay 안에서 끝난 재생의 콜백은 새 재생을 TrackEntry 에 연결한 뒤에 부릅니다.
+        //== SetAnimation 도중 이전 재생의 콜백이 다시 Play 를 부르면, 아직 연결하지 않은 새 TrackEntry 가 풀로 돌아간 뒤에 연결되는 일을 막습니다.
+        private readonly Queue<PlayEntry> _pendingNotifications = new Queue<PlayEntry>();
+        private int _startDepth;
+
+#if COCOALIB_UNITASK
+        //== 비활성 감시는 재생마다가 아니라 인스턴스당 루프 하나로 합니다. 진행 중인 재생이 없으면 루프를 멈춥니다.
+        private readonly List<PlayEntry> _monitorBuffer = new List<PlayEntry>();
+        private bool _isMonitoring;
+#endif
+
+        #endregion
+
+        #region Properties
+
+        /// <summary>감싸고 있는 대상.</summary>
+        public ISpineAnimator Target
+        {
+            get { return _target; }
+        }
+
+        /// <summary>대상이 활성 상태인지.</summary>
+        public bool IsTargetActive
+        {
+            get { return _target.IsActive; }
+        }
+
+        #endregion
+
+        #region Constructors
+
+        /// <param name="target">감쌀 대상.</param>
+        /// <param name="isOwnerAlive">
+        /// owner 가 아직 유효한지 판정하는 술어. 예: <c>() =&gt; !monster.IsReturned</c>
+        /// 풀 반납과 파괴를 여기서 잡습니다. false 가 되면 재생은 OwnerInactive 로 끝나고, OnComplete, OnInterrupt, OnEvent 는 호출되지 않습니다.
+        /// </param>
+        public SpineAnimator(ISpineAnimator target, Func<bool> isOwnerAlive = null)
+        {
+            _target = target ?? throw new ArgumentNullException(nameof(target));
+            _isOwnerAlive = isOwnerAlive;
+        }
+
+        /// <summary>SkeletonAnimation 을 감쌉니다.</summary>
+        public SpineAnimator(SkeletonAnimation skeletonAnimation, Func<bool> isOwnerAlive = null)
+            : this(new SpineAdapter(skeletonAnimation), isOwnerAlive)
+        {
+        }
+
+        /// <summary>SkeletonGraphic 을 감쌉니다.</summary>
+        public SpineAnimator(SkeletonGraphic skeletonGraphic, Func<bool> isOwnerAlive = null)
+            : this(new SpineAdapter(skeletonGraphic), isOwnerAlive)
+        {
+        }
+
+        #endregion
+
+        #region Public API - Play
+
+        /// <summary>애니메이션을 바로 재생하고 핸들을 돌려줍니다. 같은 트랙의 기존 재생은 Interrupted 로 끝납니다.</summary>
+        public SpineHandle Play(string animationName, bool loop = false, int track = 0)
+        {
+            return StartPlay(animationName, loop, track, false, 0f, null);
+        }
+
+        /// <summary>현재 트랙의 재생이 끝난 뒤 이어서 재생하도록 큐에 넣습니다.</summary>
+        public SpineHandle Queue(string animationName, bool loop = false, int track = 0, float delay = 0f)
+        {
+            return StartPlay(animationName, loop, track, true, delay, null);
+        }
+
+        /// <summary>이 재생에만 생성자의 owner 술어 대신 isOwnerAlive 를 적용해 바로 재생합니다.</summary>
+        public SpineHandle PlayFor(Func<bool> isOwnerAlive, string animationName, bool loop = false, int track = 0)
+        {
+            return StartPlay(animationName, loop, track, false, 0f, isOwnerAlive);
+        }
+
+        /// <summary>이 재생에만 생성자의 owner 술어 대신 isOwnerAlive 를 적용해 큐에 넣습니다.</summary>
+        public SpineHandle QueueFor(Func<bool> isOwnerAlive, string animationName, bool loop = false, int track = 0, float delay = 0f)
+        {
+            return StartPlay(animationName, loop, track, true, delay, isOwnerAlive);
+        }
+
+        #endregion
+
+        #region Public API - Control
+
+        /// <summary>
+        /// 진행 중인 모든 재생의 추적을 취소합니다. 결과는 Canceled 이며 애니메이션 자체는 멈추지 않습니다.
+        /// 대상을 풀에 반납하거나 버리기 전에 부르면 남은 콜백과 감시가 정리됩니다.
+        /// </summary>
+        public void CancelAll()
+        {
+            //== 취소 콜백 안에서 Play 가 불려도 순회가 깨지지 않도록 목록을 먼저 떠 둡니다.
+            List<PlayEntry> active = null;
+            foreach (PlayEntry entry in _entries.Values)
+            {
+                if (!entry.IsResolved)
+                {
+                    (active ?? (active = new List<PlayEntry>())).Add(entry);
+                }
+            }
+
+            if (active == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < active.Count; i++)
+            {
+                Resolve(active[i], SpinePlayResult.Canceled);
+            }
+        }
+
+        #endregion
+
+        #region Public API - Query
+
+        /// <summary>트랙에서 지금 재생 중인 애니메이션 이름. 없으면 빈 문자열입니다.</summary>
+        public string GetCurrentAnimationName(int track = 0)
+        {
+            SpineState state = _target.AnimationState;
+            if (state == null)
+            {
+                return string.Empty;
+            }
+
+#if COCOALIB_SPINE_4_3_OR_NEWER
+            SpineTrackEntry current = state.GetTrack(track);
+#else
+            SpineTrackEntry current = state.GetCurrent(track);
+#endif
+            return current != null && current.Animation != null ? current.Animation.Name : string.Empty;
+        }
+
+        #endregion
+
+        #region Internal API - SpineHandle
+
+        internal bool IsActiveEntry(long id)
+        {
+            return _entries.TryGetValue(id, out PlayEntry entry) && !entry.IsResolved;
+        }
+
+        internal void AddEnd(long id, Action<SpinePlayResult> callback)
+        {
+            if (callback == null || !_entries.TryGetValue(id, out PlayEntry entry))
+            {
+                return;
+            }
+
+            if (entry.IsResolved)
+            {
+                SafeInvoke(callback, entry.Result);
+                return;
+            }
+
+            entry.OnEnd += callback;
+        }
+
+        internal void AddComplete(long id, Action callback)
+        {
+            if (callback == null || !_entries.TryGetValue(id, out PlayEntry entry))
+            {
+                return;
+            }
+
+            if (entry.IsResolved)
+            {
+                if (entry.Result == SpinePlayResult.Completed)
+                {
+                    SafeInvoke(callback);
+                }
+
+                return;
+            }
+
+            entry.OnComplete += callback;
+        }
+
+        internal void AddInterrupt(long id, Action callback)
+        {
+            if (callback == null || !_entries.TryGetValue(id, out PlayEntry entry))
+            {
+                return;
+            }
+
+            if (entry.IsResolved)
+            {
+                if (entry.Result == SpinePlayResult.Interrupted)
+                {
+                    SafeInvoke(callback);
+                }
+
+                return;
+            }
+
+            entry.OnInterrupt += callback;
+        }
+
+        internal void AddEvent(long id, string eventName, Action callback)
+        {
+            if (callback == null || string.IsNullOrEmpty(eventName) || !_entries.TryGetValue(id, out PlayEntry entry))
+            {
+                return;
+            }
+
+            //== 이벤트는 재생 중에만 발생하므로 끝난 재생에는 걸 의미가 없습니다.
+            if (entry.IsResolved)
+            {
+                return;
+            }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            //== 오타나 빠진 이벤트로 콜백이 영영 불리지 않는 일을 등록 시점에 알립니다. 타임라인을 훑으므로 개발 빌드에서만 확인합니다.
+            var data = _target.SkeletonData;
+            if (data != null && !SpineDiagnostics.HasEvent(data, entry.AnimationName, eventName))
+            {
+                List<string> available = SpineDiagnostics.GetEventNames(data, entry.AnimationName);
+                string list = available.Count > 0 ? string.Join(", ", available) : "(없음)";
+                Log.Warning($"[SpineAnimator] '{entry.AnimationName}' 에 '{eventName}' 이벤트가 없어 콜백이 호출되지 않습니다. 있는 이벤트: {list}", LogColor.Yellow);
+            }
+#endif
+
+            if (entry.EventCallbacks == null)
+            {
+                entry.EventCallbacks = new Dictionary<string, Action>();
+            }
+
+            entry.EventCallbacks.TryGetValue(eventName, out Action existing);
+            entry.EventCallbacks[eventName] = existing + callback;
+        }
+
+        internal void AddAnyEvent(long id, Action<string> callback)
+        {
+            if (callback == null || !_entries.TryGetValue(id, out PlayEntry entry) || entry.IsResolved)
+            {
+                return;
+            }
+
+            entry.OnAnyEvent += callback;
+        }
+
+        internal void Cancel(long id)
+        {
+            if (_entries.TryGetValue(id, out PlayEntry entry))
+            {
+                Resolve(entry, SpinePlayResult.Canceled);
+            }
+        }
+
+#if COCOALIB_UNITASK
+        internal UniTask<SpinePlayResult> WaitAsync(long id, CancellationToken cancellationToken)
+        {
+            if (!_entries.TryGetValue(id, out PlayEntry entry))
+            {
+                return UniTask.FromResult(SpinePlayResult.Canceled);
+            }
+
+            if (entry.IsResolved)
+            {
+                return UniTask.FromResult(entry.Result);
+            }
+
+            if (entry.Completion == null)
+            {
+                entry.Completion = new UniTaskCompletionSource<SpinePlayResult>();
+            }
+
+            return entry.Completion.Task.AttachExternalCancellation(cancellationToken);
+        }
+#endif
+
+        #endregion
+
+        #region Private Helpers - Play
+
+        private SpineHandle StartPlay(string animationName, bool loop, int track, bool isQueue, float delay, Func<bool> overrideAlive)
+        {
+            SpineHandle handle;
+
+            _startDepth++;
+            try
+            {
+                handle = StartPlayCore(animationName, loop, track, isQueue, delay, overrideAlive ?? _isOwnerAlive);
+            }
+            finally
+            {
+                _startDepth--;
+            }
+
+            //== 바깥쪽 StartPlay 에서만 밀린 콜백을 부릅니다. 콜백 안에서 다시 Play 해도 그 재생은 이미 연결된 상태입니다.
+            if (_startDepth == 0)
+            {
+                FlushNotifications();
+            }
+
+            return handle;
+        }
+
+        private SpineHandle StartPlayCore(string animationName, bool loop, int track, bool isQueue, float delay, Func<bool> alivePredicate)
+        {
+            PruneResolved();
+
+            PlayEntry entry = RentEntry();
+            entry.Id = ++_idCounter;
+            entry.AnimationName = animationName;
+            entry.Track = track;
+            entry.Loop = loop;
+            entry.FrameStamp = Time.frameCount;
+            entry.IsAlive = alivePredicate;
+            _entries[entry.Id] = entry;
+
+            //== 재생할 수 없으면 바로 끝난 재생으로 돌려줘 끝나지 않는 대기를 막습니다.
+            SpineState state = _target.AnimationState;
+            if (state == null)
+            {
+                Log.Warning($"[SpineAnimator] '{_target.Name}' 에 AnimationState 가 없어 '{animationName}' 을 재생할 수 없습니다.", LogColor.Yellow);
+                Resolve(entry, SpinePlayResult.AnimationNotFound);
+                return new SpineHandle(this, entry.Id);
+            }
+
+            var data = _target.SkeletonData;
+            if (!SpineDiagnostics.HasAnimation(data, animationName))
+            {
+                List<string> names = SpineDiagnostics.GetAnimationNames(data);
+                string list = names.Count > 0 ? string.Join(", ", names) : "(조회 불가)";
+                Log.Warning($"[SpineAnimator] '{_target.Name}' 에 '{animationName}' 애니메이션이 없습니다. 있는 애니메이션: {list}", LogColor.Yellow);
+                Resolve(entry, SpinePlayResult.AnimationNotFound);
+                return new SpineHandle(this, entry.Id);
+            }
+
+            //== 같은 프레임에 같은 트랙을 다시 설정하면 직전 재생이 바로 Interrupted 로 끝납니다. 흔한 실수라 알립니다.
+            if (!isQueue && TryFindActiveOnTrack(track, entry, out PlayEntry previous) && previous.FrameStamp == Time.frameCount)
+            {
+                Log.Warning($"[SpineAnimator] 같은 프레임에 트랙 {track} 을 다시 설정했습니다 ('{previous.AnimationName}' → '{animationName}'). 이전 재생은 Interrupted 로 끝납니다.", LogColor.Yellow);
+            }
+
+            entry.State = state;
+            entry.TrackEntry = isQueue
+                ? state.AddAnimation(track, animationName, loop, delay)
+                : state.SetAnimation(track, animationName, loop);
+
+            Wire(entry);
+
+            //== 이미 사라진 대상이면 감시 루프를 기다리지 않고 바로 끝냅니다.
+            if (!IsOwnerAlive(entry))
+            {
+                Resolve(entry, SpinePlayResult.OwnerInactive);
+            }
+#if COCOALIB_UNITASK
+            else
+            {
+                EnsureMonitoring();
+            }
+#endif
+
+            return new SpineHandle(this, entry.Id);
+        }
+
+        private PlayEntry RentEntry()
+        {
+            return _entryPool.Count > 0 ? _entryPool.Pop() : new PlayEntry(this);
+        }
+
+        private static void Wire(PlayEntry entry)
+        {
+            SpineTrackEntry trackEntry = entry.TrackEntry;
+            trackEntry.Complete += entry.CompleteHandler;
+            trackEntry.Interrupt += entry.InterruptHandler;
+            trackEntry.Dispose += entry.DisposeHandler;
+            trackEntry.Event += entry.EventFiredHandler;
+        }
+
+        private static void Unwire(PlayEntry entry)
+        {
+            SpineTrackEntry trackEntry = entry.TrackEntry;
+            if (trackEntry == null)
+            {
+                return;
+            }
+
+            trackEntry.Complete -= entry.CompleteHandler;
+            trackEntry.Interrupt -= entry.InterruptHandler;
+            trackEntry.Dispose -= entry.DisposeHandler;
+            trackEntry.Event -= entry.EventFiredHandler;
+
+            //== Spine 은 TrackEntry 를 풀에서 재사용하므로 참조를 끊어 다른 재생의 항목을 건드리지 않게 합니다.
+            entry.TrackEntry = null;
+        }
+
+        private void HandleEvent(PlayEntry entry, SpineEvent spineEvent)
+        {
+            if (entry.IsResolved || spineEvent == null || spineEvent.Data == null)
+            {
+                return;
+            }
+
+            //== owner 가 사라졌으면 이벤트 콜백도 부르지 않습니다. 재사용된 객체를 건드리지 않기 위해서입니다.
+            if (!IsOwnerAlive(entry))
+            {
+                return;
+            }
+
+            string name = spineEvent.Data.Name;
+            if (entry.EventCallbacks != null && entry.EventCallbacks.TryGetValue(name, out Action callback))
+            {
+                SafeInvoke(callback);
+            }
+
+            if (entry.OnAnyEvent != null)
+            {
+                SafeInvoke(entry.OnAnyEvent, name);
+            }
+        }
+
+        private void Resolve(PlayEntry entry, SpinePlayResult result)
+        {
+            if (entry.IsResolved)
+            {
+                return;
+            }
+
+            //== 완료나 중단이어도 owner 가 사라졌으면 OwnerInactive 로 바꿉니다. OnComplete, OnInterrupt 가 재사용된 객체를 건드리지 않게 합니다.
+            if ((result == SpinePlayResult.Completed || result == SpinePlayResult.Interrupted) && !IsOwnerAlive(entry))
+            {
+                result = SpinePlayResult.OwnerInactive;
+            }
+
+            entry.IsResolved = true;
+            entry.Result = result;
+            Unwire(entry);
+
+            if (_startDepth > 0)
+            {
+                _pendingNotifications.Enqueue(entry);
+                return;
+            }
+
+            Notify(entry);
+        }
+
+        private void Notify(PlayEntry entry)
+        {
+            //== 콜백 안에서 다시 Play 하면 이 기록이 정리되어 풀로 돌아갈 수 있으므로, 필요한 값을 모두 먼저 떼어 냅니다.
+            SpinePlayResult result = entry.Result;
+#if COCOALIB_UNITASK
+            UniTaskCompletionSource<SpinePlayResult> completion = entry.Completion;
+#endif
+            Action onInterrupt = entry.OnInterrupt;
+            Action onComplete = entry.OnComplete;
+            Action<SpinePlayResult> onEnd = entry.OnEnd;
+            entry.ClearCallbacks();
+
+            if (result == SpinePlayResult.Interrupted)
+            {
+                SafeInvoke(onInterrupt);
+            }
+            else if (result == SpinePlayResult.Completed)
+            {
+                SafeInvoke(onComplete);
+            }
+
+            SafeInvoke(onEnd, result);
+
+#if COCOALIB_UNITASK
+            completion?.TrySetResult(result);
+#endif
+        }
+
+        private void FlushNotifications()
+        {
+            while (_pendingNotifications.Count > 0)
+            {
+                Notify(_pendingNotifications.Dequeue());
+            }
+        }
+
+        private bool IsOwnerAlive(PlayEntry entry)
+        {
+            if (!_target.IsActive)
+            {
+                return false;
+            }
+
+            if (entry.IsAlive == null)
+            {
+                return true;
+            }
+
+            try
+            {
+                return entry.IsAlive();
+            }
+            catch (Exception e)
+            {
+                Log.Error($"[SpineAnimator] owner 유효성 술어에서 예외 발생: {e}", LogColor.Red);
+                return false;
+            }
+        }
+
+        private bool TryFindActiveOnTrack(int track, PlayEntry exclude, out PlayEntry found)
+        {
+            foreach (PlayEntry entry in _entries.Values)
+            {
+                if (entry != exclude && !entry.IsResolved && entry.Track == track && entry.TrackEntry != null)
+                {
+                    found = entry;
+                    return true;
+                }
+            }
+
+            found = null;
+            return false;
+        }
+
+        //== 끝났고 콜백까지 마친 기록을 정리해 풀로 돌려줍니다. 정리된 ID 의 핸들은 아무 일도 하지 않습니다.
+        private void PruneResolved()
+        {
+            if (_entries.Count == 0)
+            {
+                return;
+            }
+
+            _pruneBuffer.Clear();
+            foreach (KeyValuePair<long, PlayEntry> pair in _entries)
+            {
+                if (pair.Value.IsResolved && !_pendingNotifications.Contains(pair.Value))
+                {
+                    _pruneBuffer.Add(pair.Key);
+                }
+            }
+
+            for (int i = 0; i < _pruneBuffer.Count; i++)
+            {
+                if (_entries.Remove(_pruneBuffer[i], out PlayEntry entry))
+                {
+                    entry.Reset();
+                    _entryPool.Push(entry);
+                }
+            }
+        }
+
+#if COCOALIB_UNITASK
+        private void EnsureMonitoring()
+        {
+            if (_isMonitoring)
+            {
+                return;
+            }
+
+            _isMonitoring = true;
+            MonitorAsync().Forget();
+        }
+
+        //== Complete 가 영영 오지 않는 경우를 매 프레임 확인해 끝냅니다.
+        //== 대상이 비활성화되거나 owner 술어가 false 가 되면 OwnerInactive, 대상이 다시 초기화되어 AnimationState 가 바뀌면 Interrupted 입니다.
+        private async UniTaskVoid MonitorAsync()
+        {
+            try
+            {
+                while (true)
+                {
+                    await UniTask.Yield();
+
+                    //== 콜백 안에서 Play 가 불려 _entries 가 바뀔 수 있으므로 먼저 목록을 떠 둡니다.
+                    _monitorBuffer.Clear();
+                    foreach (PlayEntry entry in _entries.Values)
+                    {
+                        if (!entry.IsResolved)
+                        {
+                            _monitorBuffer.Add(entry);
+                        }
+                    }
+
+                    if (_monitorBuffer.Count == 0)
+                    {
+                        return;
+                    }
+
+                    SpineState currentState = _target.AnimationState;
+                    for (int i = 0; i < _monitorBuffer.Count; i++)
+                    {
+                        PlayEntry entry = _monitorBuffer[i];
+                        if (entry.IsResolved)
+                        {
+                            continue;
+                        }
+
+                        if (!IsOwnerAlive(entry))
+                        {
+                            Resolve(entry, SpinePlayResult.OwnerInactive);
+                        }
+                        else if (!ReferenceEquals(entry.State, currentState))
+                        {
+                            Resolve(entry, SpinePlayResult.Interrupted);
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                _monitorBuffer.Clear();
+                _isMonitoring = false;
+            }
+        }
+#endif
+
+        private static void SafeInvoke(Action callback)
+        {
+            if (callback == null)
+            {
+                return;
+            }
+
+            try
+            {
+                callback();
+            }
+            catch (Exception e)
+            {
+                Log.Error($"[SpineAnimator] 콜백에서 예외 발생: {e}", LogColor.Red);
+            }
+        }
+
+        private static void SafeInvoke<T>(Action<T> callback, T arg)
+        {
+            if (callback == null)
+            {
+                return;
+            }
+
+            try
+            {
+                callback(arg);
+            }
+            catch (Exception e)
+            {
+                Log.Error($"[SpineAnimator] 콜백에서 예외 발생: {e}", LogColor.Red);
+            }
+        }
+
+        #endregion
+    }
+}
