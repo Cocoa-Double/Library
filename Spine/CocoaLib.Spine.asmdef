@@ -1,0 +1,37 @@
+{
+    "name": "CocoaLib.Spine",
+    "rootNamespace": "Cocoa.Lib.Spine",
+    "references": [
+        "CocoaLib",
+        "spine-csharp",
+        "spine-unity",
+        "UniTask"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "COCOALIB_SPINE"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.esotericsoftware.spine.spine-unity",
+            "expression": "",
+            "define": "COCOALIB_SPINE"
+        },
+        {
+            "name": "com.esotericsoftware.spine.spine-unity",
+            "expression": "4.3.0",
+            "define": "COCOALIB_SPINE_4_3_OR_NEWER"
+        },
+        {
+            "name": "com.cysharp.unitask",
+            "expression": "2.3.0",
+            "define": "COCOALIB_UNITASK"
+        }
+    ],
+    "noEngineReferences": false
+}
