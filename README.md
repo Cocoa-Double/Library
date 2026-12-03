@@ -1,6 +1,6 @@
 # CocoaLib
 
-라이브 서비스 모바일 게임에서 반복해서 만들게 되는 기반 코드(컬렉션, 이벤트, 세이브, 사운드, UI 스택, 마스터 테이블, 에셋 로딩, 네트워크, Spine)를 모은 Unity 라이브러리입니다. Unity 6000.0 이상을 대상으로 합니다.
+라이브 서비스 모바일 게임에서 반복해서 만들게 되는 기반 코드(컬렉션, 이벤트, 세이브, 사운드, UI 스택, 마스터 테이블, 에셋 로딩, 네트워크, 푸시, Spine)를 모은 Unity 라이브러리입니다. Unity 6000.0 이상을 대상으로 합니다.
 
 ## 설계 원칙
 
@@ -21,13 +21,13 @@ https://github.com/Cocoa-Double/Library.git
 특정 버전 고정 (태그):
 
 ```
-https://github.com/Cocoa-Double/Library.git#v0.5.0
+https://github.com/Cocoa-Double/Library.git#v0.6.0
 ```
 
 또는 `Packages/manifest.json` 에 직접 추가:
 
 ```json
-"com.cocoa.lib": "https://github.com/Cocoa-Double/Library.git#v0.5.0"
+"com.cocoa.lib": "https://github.com/Cocoa-Double/Library.git#v0.6.0"
 ```
 
 ## 모듈 한눈에 보기
@@ -44,7 +44,12 @@ https://github.com/Cocoa-Double/Library.git#v0.5.0
 | Sound | `Cocoa.Lib.Sound` | `CocoaLib`, `CocoaLib.Editor` | `SoundManager`, `SoundDefinition`, `SoundLibrary`, Sound Library 창 |
 | Addressables | `Cocoa.Lib.Assets` | `CocoaLib.Addressables` | `AssetLoader`, `AssetGroupManager`, `ResourceHandler`, `FactoryLoader<T>`, `AddressableSoundLoader` |
 | Network | `Cocoa.Lib.Network` | `CocoaLib.Network` | `NetworkClient`, `NetworkRequest`, `RetryPolicy`, `JwtAuthProvider`, `ReachabilityMonitor` |
-| Spine | `Cocoa.Lib.Spine` | `CocoaLib.Spine` | `SpineAnimator`, `SpineHandle`, `SpineAdapter`, `SpineDiagnostics` |
+| Push | `Cocoa.Lib.Push` | `CocoaLib.Push` + SDK 별 | `PushManager`, `FirebaseMessagingProvider`, `UnityLocalNotifier`, `NetworkClientTokenSink` |
+| Spine | `Cocoa.Lib.Spine` | `CocoaLib.Push` | `com.cysharp.unitask` |
+| `CocoaLib.Push.Firebase` | `com.cysharp.unitask`, `com.google.firebase.messaging` |
+| `CocoaLib.Push.MobileNotifications` | `com.cysharp.unitask`, `com.unity.mobile.notifications` |
+| `CocoaLib.Push.Network` | `com.cysharp.unitask` (CocoaLib.Network 사용) |
+| `CocoaLib.Spine` | `SpineAnimator`, `SpineHandle`, `SpineAdapter`, `SpineDiagnostics` |
 
 ## 모듈 소개
 
@@ -160,6 +165,27 @@ result.OnSuccess(Apply)
 - `ReachabilityMonitor`: HEAD 요청으로 온라인을 확인하고 짧게 캐시해, 요청이 몰려도 확인은 한 번만 보냅니다.
 - `ITransport`: 송수신만 맡는 계층을 분리해 테스트용 가짜 전송으로 바꿔 넣을 수 있습니다.
 
+### Push (선택)
+
+푸시 SDK, 토큰 전송, 포그라운드 로컬 알림, 토픽별 정책을 조립하는 계층입니다. SDK 와 알림 패키지는 각각 별도 어셈블리라 쓰는 것만 컴파일됩니다.
+
+```csharp
+//== 꺼진 앱을 알림으로 실행하면 초기화 도중에 메시지가 오므로 구독을 먼저 합니다.
+PushManager.Default.NotificationOpened += message => Route(message.GetData("screen"));
+
+bool isReady = await PushManager.Default.InitializeAsync(new PushManager.Config
+{
+    Provider = new FirebaseMessagingProvider(),
+    LocalNotifier = new UnityLocalNotifier("알림", "게임 알림"),
+    TokenSink = new NetworkClientTokenSink(client, "/push/register"),
+});
+```
+
+- `PushManager`: 초기화 성공 여부를 돌려주고, 동시 호출은 결과를 함께 받습니다. 구독자가 없을 때 도착한 알림 열기 메시지는 보관해 `TryConsumeOpenedMessage` 로 꺼낼 수 있습니다. 로그인 뒤에는 `ResendTokenAsync` 로 토큰을 다시 보냅니다.
+- `FirebaseMessagingProvider` (`CocoaLib.Push.Firebase`): 알림을 눌러 들어온 메시지를 구분하고, SDK 이벤트가 다른 스레드에서 오면 메인 스레드로 넘깁니다. Firebase 는 권한 요청 결과를 알려주지 않아 `Unknown` 을 돌려줍니다.
+- `UnityLocalNotifier` (`CocoaLib.Push.MobileNotifications`): 포그라운드에서 받은 푸시를 Unity Mobile Notifications 로 띄웁니다.
+- `NetworkClientTokenSink` (`CocoaLib.Push.Network`): 토큰을 `INetworkClient` 로 등록합니다. 같은 토큰은 다시 보내지 않고, 늦게 끝난 옛 토큰이 최신 기록을 덮지 않습니다.
+
 ### Spine (선택)
 
 Spine 재생을 핸들로 추적해, 콜백이 오지 않는 경우를 결과로 바꿔 알려주는 계층입니다.
@@ -200,6 +226,8 @@ UniTask 가 설치돼 있으면 코어의 `Factory.Preload`, `AsyncSingleton.Ini
 | Newtonsoft Json | `COCOALIB_NEWTONSOFT` |
 | DOTween | `COCOALIB_DOTWEEN` |
 | PrimeTween | `COCOALIB_PRIMETWEEN` |
+| Firebase Messaging | `COCOALIB_FIREBASE_MESSAGING` |
+| Mobile Notifications | `COCOALIB_MOBILE_NOTIFICATIONS` |
 | Spine | `COCOALIB_SPINE`, 4.3 이상이면 `COCOALIB_SPINE_4_3_OR_NEWER` 도 |
 
 ## 업데이트 배포

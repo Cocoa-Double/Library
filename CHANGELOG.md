@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.0] - 2026-12-03
+
+### Added
+- 선택 모듈 `CocoaLib.Push` (UniTask 설치 시에만 컴파일). 푸시 SDK, 토큰 전송, 포그라운드 로컬 알림, 토픽 정책을 조립한다.
+  - `PushManager`: `InitializeAsync` 는 성공 여부를 돌려주고 동시 호출은 결과를 공유한다. 구독자가 없을 때 도착한 알림 열기 메시지를 보관하는 `TryConsumeOpenedMessage`, 로그인 뒤 재전송용 `ResendTokenAsync`, `Shutdown`.
+  - `PushMessage`, `PushPermissionStatus`(SDK 가 결과를 주지 않는 `Unknown` 포함), `TopicResult`, `ForegroundAction`.
+  - 계약 `IPushProvider`, `IPushTokenSink`, `ILocalNotifier`, `ITopicPolicy`.
+- `CocoaLib.Push.Firebase`: `FirebaseMessagingProvider` (Firebase Messaging 설치 시). 알림을 눌러 들어온 메시지를 `NotificationOpened` 로 구분하고, 다른 스레드의 SDK 이벤트는 메인 스레드로 넘긴다.
+- `CocoaLib.Push.MobileNotifications`: `UnityLocalNotifier` (Unity Mobile Notifications 설치 시).
+- `CocoaLib.Push.Network`: `NetworkClientTokenSink`. 인증 필요 여부를 선택할 수 있고, 진행 중이거나 이미 등록한 토큰은 다시 보내지 않는다.
+
+### Fixed
+- `NetworkClient`, `ReachabilityMonitor`: 이벤트 구독자 하나가 예외를 던지면 나머지 구독자가 호출되지 않던 문제. 구독자마다 따로 호출하고 예외를 기록한다.
+
 ## [0.5.0] - 2026-12-02
 
 ### Added
