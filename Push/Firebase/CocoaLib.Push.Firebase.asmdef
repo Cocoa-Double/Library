@@ -1,0 +1,32 @@
+{
+    "name": "CocoaLib.Push.Firebase",
+    "rootNamespace": "Cocoa.Lib.Push",
+    "references": [
+        "CocoaLib",
+        "CocoaLib.Push",
+        "UniTask"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "COCOALIB_UNITASK",
+        "COCOALIB_FIREBASE_MESSAGING"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.cysharp.unitask",
+            "expression": "2.3.0",
+            "define": "COCOALIB_UNITASK"
+        },
+        {
+            "name": "com.google.firebase.messaging",
+            "expression": "",
+            "define": "COCOALIB_FIREBASE_MESSAGING"
+        }
+    ],
+    "noEngineReferences": false
+}
