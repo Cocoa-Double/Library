@@ -1,0 +1,33 @@
+{
+    "name": "CocoaLib.Push.MobileNotifications",
+    "rootNamespace": "Cocoa.Lib.Push",
+    "references": [
+        "CocoaLib",
+        "CocoaLib.Push",
+        "Unity.Notifications.Android",
+        "Unity.Notifications.iOS"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "COCOALIB_UNITASK",
+        "COCOALIB_MOBILE_NOTIFICATIONS"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.cysharp.unitask",
+            "expression": "2.3.0",
+            "define": "COCOALIB_UNITASK"
+        },
+        {
+            "name": "com.unity.mobile.notifications",
+            "expression": "",
+            "define": "COCOALIB_MOBILE_NOTIFICATIONS"
+        }
+    ],
+    "noEngineReferences": false
+}
