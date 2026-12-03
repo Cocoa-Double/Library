@@ -172,13 +172,24 @@ namespace Cocoa.Lib.Network
                 return;
             }
 
-            try
+            //== 구독자 하나의 예외가 나머지 구독자를 막지 않도록 개별로 호출합니다. 상태가 바뀔 때만 불리므로 배열 할당은 문제되지 않습니다.
+            Action<bool> handlers = Changed;
+            if (handlers == null)
             {
-                Changed?.Invoke(online);
+                return;
             }
-            catch (Exception e)
+
+            Delegate[] list = handlers.GetInvocationList();
+            for (int i = 0; i < list.Length; i++)
             {
-                Log.Error($"[ReachabilityMonitor] Changed 구독자에서 예외 발생: {e}", LogColor.Red);
+                try
+                {
+                    ((Action<bool>)list[i]).Invoke(online);
+                }
+                catch (Exception e)
+                {
+                    Log.Error($"[ReachabilityMonitor] Changed 구독자에서 예외 발생: {e}", LogColor.Red);
+                }
             }
         }
 

@@ -514,33 +514,46 @@ namespace Cocoa.Lib.Network
 
         private NetworkResult<T> FailUnauthorized<T>(NetworkError error)
         {
-            try
+            Action handlers = Unauthorized;
+            if (handlers != null)
             {
-                Unauthorized?.Invoke();
-            }
-            catch (Exception e)
-            {
-                Log.Error($"[NetworkClient] Unauthorized 구독자에서 예외 발생: {e}", LogColor.Red);
+                Delegate[] list = handlers.GetInvocationList();
+                for (int i = 0; i < list.Length; i++)
+                {
+                    try
+                    {
+                        ((Action)list[i]).Invoke();
+                    }
+                    catch (Exception e)
+                    {
+                        Log.Error($"[NetworkClient] {nameof(Unauthorized)} 구독자에서 예외 발생: {e}", LogColor.Red);
+                    }
+                }
             }
 
             return Fail<T>(error);
         }
 
-        //== 구독자의 예외가 파이프라인을 끊지 않도록 잡아서 기록만 합니다.
-        private static void Raise<T>(Action<T> handler, T arg, string eventName)
+        //== 구독자 하나의 예외가 나머지 구독자와 파이프라인을 막지 않도록 개별로 호출하고 기록만 합니다.
+        //== GetInvocationList 는 배열을 만들지만 실패 이벤트에서만 불리므로 문제되지 않습니다.
+        private static void Raise<T>(Action<T> handlers, T arg, string eventName)
         {
-            if (handler == null)
+            if (handlers == null)
             {
                 return;
             }
 
-            try
+            Delegate[] list = handlers.GetInvocationList();
+            for (int i = 0; i < list.Length; i++)
             {
-                handler.Invoke(arg);
-            }
-            catch (Exception e)
-            {
-                Log.Error($"[NetworkClient] {eventName} 구독자에서 예외 발생: {e}", LogColor.Red);
+                try
+                {
+                    ((Action<T>)list[i]).Invoke(arg);
+                }
+                catch (Exception e)
+                {
+                    Log.Error($"[NetworkClient] {eventName} 구독자에서 예외 발생: {e}", LogColor.Red);
+                }
             }
         }
 
