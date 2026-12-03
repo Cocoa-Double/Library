@@ -1,0 +1,27 @@
+{
+    "name": "CocoaLib.Push.Network",
+    "rootNamespace": "Cocoa.Lib.Push",
+    "references": [
+        "CocoaLib",
+        "CocoaLib.Push",
+        "CocoaLib.Network",
+        "UniTask"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "COCOALIB_UNITASK"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.cysharp.unitask",
+            "expression": "2.3.0",
+            "define": "COCOALIB_UNITASK"
+        }
+    ],
+    "noEngineReferences": false
+}
