@@ -1,8 +1,8 @@
 {
   "name": "com.cocoa.lib",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "displayName": "CocoaLib",
-  "description": "Unity 공용 라이브러리: 컬렉션, 이벤트 버스, 저장(Save), 사운드, Addressables 에셋 로딩, HTTP 네트워크, 푸시 알림, Spine 재생 추적, UI 스택, 마스터 테이블, 트윈 추상화, 유틸리티.",
+  "description": "Unity 공용 라이브러리: 컬렉션, 이벤트 버스, 저장(Save), 사운드, Addressables 에셋 로딩, HTTP 네트워크, 푸시 알림, Spine 재생 추적, 치트 방지(메모리 변조·속도·시각 조작 감지), UI 스택, 마스터 테이블, 트윈 추상화, 유틸리티.",
   "unity": "6000.0",
   "author": {
     "name": "Cocoa-Double",
@@ -12,7 +12,7 @@
     "type": "git",
     "url": "https://github.com/Cocoa-Double/Library.git"
   },
-  "keywords": ["utility", "save", "sound", "ui", "eventbus", "collection", "addressables", "network", "push", "spine"],
+  "keywords": ["utility", "save", "sound", "ui", "eventbus", "collection", "addressables", "network", "push", "spine", "security", "anticheat"],
   "dependencies": {
     "com.unity.modules.audio": "1.0.0",
     "com.unity.modules.jsonserialize": "1.0.0",

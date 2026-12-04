@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.7.0] - 2026-12-04
+
+### Added
+- `Security` 모듈 (코어, 외부 의존 없음). 메모리 변조, 속도 조작, 시각 조작을 감지한다.
+  - `ProtectedInt`, `ProtectedLong`, `ProtectedFloat`, `ProtectedDouble`, `ProtectedBool`, `ProtectedString`: 쓸 때마다 새 키로 XOR 마스크하고 직렬화되는 평문 미끼로 변조를 감지한다. `TryGetTampered` 로 신고 없이 확인할 수 있다.
+  - `TamperDetector`, `TamperInfo`: 메모리 변조를 한 번만 알리고 구독자 예외를 격리한다.
+  - `ProtectedValueDrawer`: Protected 값을 인스펙터에서 원래 값으로 표시하고 편집한다.
+  - `ICheatDetector`, `CheatDetectorBase`, `CheatDetection`: 실행 중 감지기의 공통 계약과 주기 검사 기반 클래스.
+  - `SpeedHackDetector`, `TimeScaleGuard`: 허용 배속을 넘는 timeScale 과 서버 시각 대비 빨라진 게임 시계를 감지한다. 개발자가 `TimeScaleGuard.Set` 으로 바꾼 배속은 감지하지 않는다.
+  - `TimeCheatDetector`, `TimeCheckResult`: 실행 중 기기 시계를 크게 옮기면 감지하고, 처음부터 틀린 시계는 `WrongClock` 으로 알린다.
+  - `ITrustedTimeProvider`, `ServerTimeAnchor`: 믿을 수 있는 시각 공급 계약과 서버 시각 기반 구현. 백그라운드 전환, 기기 절전, `MaxAge` 초과 시 기준점을 버린다.
+- `SystemPower`: 기기 절전 진입과 복귀를 운영체제 신호로 받는다(Windows 8 이상, 그 밖의 플랫폼은 `IsSupported` false).
+
+### Fixed
+- README 모듈 표에서 Spine 행과 Push 어셈블리 행이 섞여 있던 문제. Push 어셈블리는 선택 모듈 표로 옮겼다.
+
 ## [0.6.0] - 2026-12-03
 
 ### Added

@@ -21,13 +21,13 @@ https://github.com/Cocoa-Double/Library.git
 특정 버전 고정 (태그):
 
 ```
-https://github.com/Cocoa-Double/Library.git#v0.6.0
+https://github.com/Cocoa-Double/Library.git#v0.7.0
 ```
 
 또는 `Packages/manifest.json` 에 직접 추가:
 
 ```json
-"com.cocoa.lib": "https://github.com/Cocoa-Double/Library.git#v0.6.0"
+"com.cocoa.lib": "https://github.com/Cocoa-Double/Library.git#v0.7.0"
 ```
 
 ## 모듈 한눈에 보기
@@ -36,20 +36,17 @@ https://github.com/Cocoa-Double/Library.git#v0.6.0
 |---|---|---|---|
 | Collection | `Cocoa.Lib.Collection` | `CocoaLib` | `UniDictionary`, `UniHashSet`, `UniEnumMap`, `UniArray2D`, `UniObservableList`, `UniReactiveList` |
 | Event | `Cocoa.Lib.Event` | `CocoaLib` | `EventBus` |
-| Util | `Cocoa.Lib.Util` | `CocoaLib` | `Log`, `Scheduler`, `CoroutineHandler`, `Factory<T>`, `Singleton<T>`, `AsyncSingleton<T>`, `AppLifecycle`, `EnumStringCache`, `WaitCache` |
+| Util | `Cocoa.Lib.Util` | `CocoaLib` | `Log`, `Scheduler`, `CoroutineHandler`, `Factory<T>`, `Singleton<T>`, `AsyncSingleton<T>`, `AppLifecycle`, `SystemPower`, `EnumStringCache`, `WaitCache` |
 | UI | `Cocoa.Lib.UI` | `CocoaLib`, `CocoaLib.UI.Unity` | `UIStack`, `BaseUI`, `UIBackHelper` |
 | Tweening | `Cocoa.Lib.Tweening` | `CocoaLib` + 백엔드별 | `TweenHandle`, `DOTweenHandler`, `PrimeTweenHandler` |
 | MasterTable | `Cocoa.Lib.MasterTable` | `CocoaLib`, `CocoaLib.Editor` | `MasterTableSO<TKey, T>`, Table Generator 창 |
 | Save | `Cocoa.Lib.Save` | `CocoaLib` (+ Newtonsoft) | `SaveManager`, `FileSaveStorage`, `PlayerPrefsSaveStorage`, `NewtonsoftSerializer` |
 | Sound | `Cocoa.Lib.Sound` | `CocoaLib`, `CocoaLib.Editor` | `SoundManager`, `SoundDefinition`, `SoundLibrary`, Sound Library 창 |
+| Security | `Cocoa.Lib.Security` | `CocoaLib`, `CocoaLib.Editor` | `ProtectedInt` 외 값 타입, `TamperDetector`, `SpeedHackDetector`, `TimeCheatDetector`, `TimeScaleGuard`, `ServerTimeAnchor` |
 | Addressables | `Cocoa.Lib.Assets` | `CocoaLib.Addressables` | `AssetLoader`, `AssetGroupManager`, `ResourceHandler`, `FactoryLoader<T>`, `AddressableSoundLoader` |
 | Network | `Cocoa.Lib.Network` | `CocoaLib.Network` | `NetworkClient`, `NetworkRequest`, `RetryPolicy`, `JwtAuthProvider`, `ReachabilityMonitor` |
 | Push | `Cocoa.Lib.Push` | `CocoaLib.Push` + SDK 별 | `PushManager`, `FirebaseMessagingProvider`, `UnityLocalNotifier`, `NetworkClientTokenSink` |
-| Spine | `Cocoa.Lib.Spine` | `CocoaLib.Push` | `com.cysharp.unitask` |
-| `CocoaLib.Push.Firebase` | `com.cysharp.unitask`, `com.google.firebase.messaging` |
-| `CocoaLib.Push.MobileNotifications` | `com.cysharp.unitask`, `com.unity.mobile.notifications` |
-| `CocoaLib.Push.Network` | `com.cysharp.unitask` (CocoaLib.Network 사용) |
-| `CocoaLib.Spine` | `SpineAnimator`, `SpineHandle`, `SpineAdapter`, `SpineDiagnostics` |
+| Spine | `Cocoa.Lib.Spine` | `CocoaLib.Spine` | `SpineAnimator`, `SpineHandle`, `SpineAdapter`, `SpineDiagnostics` |
 
 ## 모듈 소개
 
@@ -84,6 +81,7 @@ EventBus.Default.Publish(new GoldChanged(1200));
 - `CoroutineHandler`: MonoBehaviour 가 아닌 객체에서 코루틴을 실행하고 일시정지, 재개합니다.
 - `Factory<T>`: ID 별 프리팹 풀. 미리 만들기(`Preload`), 개수 맞추기(`EnsureCount`), 자동 파괴 한도, 개별 등록 제거(`RemoveData`)를 지원합니다.
 - `AppLifecycle`: 종료와 백그라운드 전환을 MonoBehaviour 없이 구독합니다.
+- `SystemPower`: 노트북 덮개 닫기 같은 기기 절전 진입과 복귀를 운영체제 신호로 받습니다(Windows 8 이상).
 - `EnumStringCache`, `WaitCache`: enum 문자열 변환과 `WaitForSeconds` 생성의 GC 할당을 없앱니다.
 - 인스펙터 어트리뷰트 `ShowIf`, `ReadOnly`, `ArrayTitle`.
 
@@ -131,6 +129,39 @@ if (loaded.Status == SaveStatus.NotFound)
 
 - `SoundDefinition` 에셋에 ID, 채널, 클립, 기본 볼륨을 담고 `SoundLibrary` 로 묶어 한 번에 등록합니다.
 - 에디터 도구: 채널별 Sound Library 창(검색, 순차 미리듣기, ID 중복 검사), 파일 이름 접두사(`bgm_`, `sfx_`)로 정의를 자동 생성하는 임포트 후처리.
+
+### Security
+
+메모리 검색기로 값을 고치는 치트, 게임 속도를 올리는 치트, 기기 시계를 옮기는 치트를 감지합니다. 감지 후 대응(서버 신고, 경고, 차단)은 게임이 정합니다.
+
+```csharp
+[SerializeField] private ProtectedInt _gold = 100;   // int 처럼 그대로 씁니다
+
+TamperDetector.Detected += info => Report(info.ToString());
+
+var anchor = new ServerTimeAnchor();
+var speed = new SpeedHackDetector();
+var time = new TimeCheatDetector(anchor);
+speed.Detected += d => Report(d.ToString());
+time.Detected += d => Report(d.ToString());
+speed.Start();
+time.Start();
+
+// 서버 응답마다
+anchor.SetServerTime(res.ServerUnixTime);
+speed.SubmitTrustedTime(res.ServerUnixTime);
+time.CheckNow();
+
+// 배속 기능
+TimeScaleGuard.Set(2f);
+```
+
+- `ProtectedInt`, `ProtectedLong`, `ProtectedFloat`, `ProtectedDouble`, `ProtectedBool`, `ProtectedString`: 실제 값은 쓸 때마다 새 키로 XOR 마스크하고, 평문 미끼를 함께 둡니다. 검색기로 찾은 미끼를 고치면 읽는 순간 `TamperDetector` 가 알립니다. 인스펙터에서는 원래 값으로 보이고 편집됩니다.
+- `SpeedHackDetector`: `Time.timeScale` 이 `TimeScaleGuard` 로 정한 허용 배속을 넘는지, 서버 시각이 흐른 만큼 게임 시계가 더 빨리 흐르는지 봅니다.
+- `TimeCheatDetector`: 기기 시계와 믿을 수 있는 시각(`ITrustedTimeProvider`)의 차이가 실행 중에 크게 바뀌면 감지합니다. 처음부터 틀린 시계는 `WrongClock` 결과로만 알리고, 틀린 시계를 바로잡은 것은 감지하지 않습니다.
+- `ServerTimeAnchor`: 서버 시각에 단조 시계로 흐른 시간을 더해 현재 시각을 추정합니다. 백그라운드 전환, 기기 절전, 오래된 기준점(`MaxAge`)에서는 판단을 보류해 오탐을 막습니다.
+- 감지기는 `ICheatDetector` 계약을 따르고, 한 번 감지하면 `Reset` 전까지 다시 알리지 않습니다.
+- 메모리를 직접 고치는 도구를 막는 장치이지, 디버거나 코드 변조까지 막지는 않습니다. 중요한 값은 서버에서 다시 검증하세요.
 
 ### Addressables (선택)
 
@@ -212,6 +243,10 @@ _animator.Play("attack")
 |---|---|
 | `CocoaLib.Addressables` | `com.cysharp.unitask`, `com.unity.addressables` |
 | `CocoaLib.Network` | `com.cysharp.unitask` |
+| `CocoaLib.Push` | `com.cysharp.unitask` |
+| `CocoaLib.Push.Firebase` | `com.cysharp.unitask`, `com.google.firebase.messaging` |
+| `CocoaLib.Push.MobileNotifications` | `com.cysharp.unitask`, `com.unity.mobile.notifications` |
+| `CocoaLib.Push.Network` | `com.cysharp.unitask` (CocoaLib.Network 사용) |
 | `CocoaLib.Spine` | `com.esotericsoftware.spine.spine-unity` (UniTask 가 있으면 비활성 감시와 `WaitAsync` 사용) |
 | `CocoaLib.Save.Newtonsoft` | `com.unity.nuget.newtonsoft-json` |
 | `CocoaLib.Tweening.PrimeTween` | `com.kyrylokuzyk.primetween` |
