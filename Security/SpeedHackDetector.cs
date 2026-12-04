@@ -7,7 +7,8 @@ namespace Cocoa.Lib.Security
     /// 게임 속도를 빠르게 만드는 치트를 감지합니다. 두 가지를 봅니다.
     /// </summary>
     /// <remarks>
-    /// 1. Time.timeScale 감시: 치트 도구가 Unity 게임의 배속 값을 직접 올리는 경우입니다. 주기 검사마다 MaxTimeScale 을 넘는지 봅니다.
+    /// 1. Time.timeScale 감시: 치트 도구가 Unity 게임의 배속 값을 직접 올리는 경우입니다. 주기 검사마다 TimeScaleGuard.Allowed 를 넘는지 봅니다.
+    /// 게임이 배속을 바꿀 때 TimeScaleGuard.Set 을 쓰면 그 배속까지는 감지하지 않습니다.
     /// <para>
     /// 2. 서버 시각 대비 시계 비율: 치트 도구가 운영체제의 시간 함수를 가로채 게임 안의 시계 전체를 빠르게 만드는 경우입니다. timeScale 은 그대로라 1번으로는 못 잡습니다.
     /// 서버 응답을 받을 때마다 SubmitTrustedTime 으로 서버 시각을 넘기면, 서버 시각이 흐른 만큼 게임 시계(Time.realtimeSinceStartupAsDouble)가 얼마나 흘렀는지 비교합니다.
@@ -41,9 +42,6 @@ namespace Cocoa.Lib.Security
         #endregion
 
         #region Properties
-
-        /// <summary>게임이 정상적으로 쓰는 가장 큰 timeScale. 기본값 1. 배속 기능이 있는 게임은 그 최대 배속으로 올리고, 감시를 끄려면 float.PositiveInfinity 를 넣으세요.</summary>
-        public float MaxTimeScale { get; set; } = 1f;
 
         /// <summary>서버 시각 1초에 게임 시계가 이보다 많이 흐르면 속도 조작으로 봅니다. 기본값 1.5.</summary>
         public double MaxClockRatio { get; set; } = 1.5d;
@@ -127,9 +125,10 @@ namespace Cocoa.Lib.Security
         protected override void Check()
         {
             float timeScale = Time.timeScale;
-            if (timeScale > MaxTimeScale + TimeScaleTolerance)
+            float allowed = TimeScaleGuard.Allowed;
+            if (timeScale > allowed + TimeScaleTolerance)
             {
-                Raise(timeScale, $"timeScale {timeScale:F2} 가 최대 {MaxTimeScale:F2} 를 넘음");
+                Raise(timeScale, $"timeScale {timeScale:F2} 가 허용 배속 {allowed:F2} 를 넘음");
             }
         }
 
