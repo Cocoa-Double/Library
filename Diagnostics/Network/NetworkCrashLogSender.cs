@@ -12,7 +12,7 @@ namespace Cocoa.Lib.Diagnostics
     /// </summary>
     /// <remarks>
     /// 본문은 보고서 정보와 세션 로그 전체를 담은 JSON 입니다.
-    /// { "sessionId", "startedAtUtc", "detectedAtUtc", "appVersion", "unityVersion", "platform", "deviceModel", "operatingSystem", "log" }
+    /// { "reportId", "kind", "reason", "sessionId", "startedAtUtc", "detectedAtUtc", "appVersion", "unityVersion", "platform", "deviceModel", "operatingSystem", "log" }
     /// 시각은 ISO 8601(UTC) 문자열입니다. 서버 스키마가 다르면 ICrashLogSender 를 직접 구현하세요.
     /// 로그는 끝에서부터 MaxLogBytes(기본 256KB)만 보냅니다. 크래시 원인은 보통 끝에 있고, 서버 본문 크기 제한(nginx 기본 1MB 등)에 걸려 계속 실패하는 것을 막습니다.
     /// 로그에 계정 ID, 토큰 같은 값이 찍힐 수 있다면 Redactor 로 지운 뒤 보내세요.
@@ -29,6 +29,9 @@ namespace Cocoa.Lib.Diagnostics
         [Serializable]
         private sealed class Payload
         {
+            public string reportId;
+            public string kind;
+            public string reason;
             public string sessionId;
             public string startedAtUtc;
             public string detectedAtUtc;
@@ -109,6 +112,9 @@ namespace Cocoa.Lib.Diagnostics
 
                 Payload payload = new Payload
                 {
+                    reportId = report.ReportId,
+                    kind = report.Kind.ToString(),
+                    reason = report.Reason,
                     sessionId = report.SessionId,
                     startedAtUtc = report.StartedAtUtc.ToString("o"),
                     detectedAtUtc = report.DetectedAtUtc.ToString("o"),
@@ -126,7 +132,7 @@ namespace Cocoa.Lib.Diagnostics
             }
             catch (Exception exception)
             {
-                Log.Error($"[NetworkCrashLogSender] 보고서 {report.SessionId} 전송 중 예외 발생.\n{exception}", LogColor.Red);
+                Log.Error($"[NetworkCrashLogSender] 보고서 {report.ReportId} 전송 중 예외 발생.\n{exception}", LogColor.Red);
             }
 
             onCompleted?.Invoke(isSuccess);
