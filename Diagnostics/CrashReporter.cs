@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Threading;
 using UnityEngine;
 
 using Cocoa.Lib.Util;
@@ -10,6 +11,7 @@ namespace Cocoa.Lib.Diagnostics
 {
     /// <summary>
     /// 직전 실행이 비정상 종료됐는지 알아내고, 그 실행의 로그를 보고서로 보냅니다. 첫 씬의 루트 오브젝트에 붙여 두면 됩니다.
+    /// 게임 코드나 플레이어가 문제를 직접 보고하는 경로(ReportIssue)와 메인 스레드 멈춤 감지도 함께 제공합니다.
     /// </summary>
     /// <remarks>
     /// 실행 중 표시(running flag)를 씁니다. 시작하면 1, 정상 종료하면 0 이고, 모바일에서 앱을 내리면 0, 다시 올라오면 1 입니다.
@@ -31,6 +33,23 @@ namespace Cocoa.Lib.Diagnostics
     /// 수집 동의를 약관에서 받는다면 인스펙터에서 켜 두고, 팝업으로 받는다면 동의한 뒤 코드에서 HasConsent 를 true 로 바꾸세요. 그때 쌓인 보고서를 보냅니다.
     /// 보내지 못한 보고서는 MaxPendingReports 개까지 남겨 다음 실행에서 다시 보내고, MaxSendAttempts 번의 실행에서 실패한 보고서는 버립니다(실패는 실행마다 한 번만 셉니다). 너무 큰 보고서 하나가 뒤의 보고서를 영영 막지 않게 하기 위해서입니다.
     /// 보내는 중에 HasConsent 를 false 로 바꿔도 이미 시작한 전송은 취소하지 않습니다.
+    /// </para>
+    /// <para>
+    /// 직접 보고: 게임이 이상 상태를 알아챘을 때(예: 일시정지가 아닌데 캐릭터가 10초 넘게 멈춤)나 문의 화면의 "로그 보내기" 버튼에서 부릅니다.
+    /// <code>
+    /// CrashReporter.TryReportIssue("캐릭터가 Idle 이 아닌 상태로 10초 정지", userConsented: false);
+    /// </code>
+    /// 지금까지의 세션 로그를 사본으로 떠서 보고서로 만들고, 비정상 종료 보고서와 같은 경로로 보냅니다. 게임 루프에서 반복 호출해도 MinIssueInterval 안에서는 한 번만 만듭니다.
+    /// 플레이어가 버튼을 눌러 직접 보내는 경우처럼 그 보고서에 대한 동의가 분명하면 userConsented 를 true 로 넘기세요. HasConsent 와 상관없이 그 보고서만 보냅니다.
+    /// 보고서가 MaxPendingReports 를 넘으면 동의 없는 직접 보고와 멈춤 보고, 비정상 종료 보고, 플레이어가 동의한 보고 순으로 오래된 것부터 지웁니다.
+    /// 모든 공개 메서드는 메인 스레드에서 부르세요.
+    /// </para>
+    /// <para>
+    /// 메인 스레드 멈춤 감지(Hang Threshold Seconds, 기본 0 = 꺼짐): 게임 전체가 멈추면 게임 코드가 ReportIssue 를 부를 수조차 없으므로 별도 스레드가 매 프레임의 신호를 지켜봅니다.
+    /// 신호가 정해 둔 시간 넘게 끊기면 세션 로그에 기록하고, 메인 스레드가 회복하면 Hang 보고서를 만듭니다. 회복하지 못하고 강제 종료되면 다음 실행의 비정상 종료 보고서에 그 기록이 남습니다.
+    /// 감시는 첫 프레임이 돈 뒤에 시작해, 첫 씬 로드와 셰이더 준비로 첫 프레임이 늦는 것은 멈춤으로 세지 않습니다.
+    /// 동기 씬 로드처럼 오래 걸리는 작업 동안에는 IsHangDetectionSuspended 를 켜 두세요. 앱이 백그라운드에 있는 동안은 자동으로 쉽니다.
+    /// 에디터의 일시정지 버튼, 디버거 중단점, Windows 에서 창을 끌거나 크기를 바꾸는 동안도 프레임이 멈춰 멈춤으로 보이니, 임계값은 넉넉하게(10초 이상) 잡으세요.
     /// </para>
     /// <para>
     /// 데스크톱에서 게임을 두 개 띄우면 먼저 실행된 쪽이 남긴 1 을 비정상 종료로 착각하고 같은 파일을 함께 쓰게 됩니다.
@@ -55,6 +74,9 @@ namespace Cocoa.Lib.Diagnostics
 
         //== 전송 구현이 끝내 결과를 알리지 않으면 이 시간 뒤에 다시 보낼 수 있게 풀어 줍니다.
         private const float SendTimeoutSeconds = 120f;
+
+        //== 멈춤 감시 스레드가 신호를 확인하는 간격(밀리초).
+        private const int WatchdogIntervalMilliseconds = 500;
 
         //== 일반 로그를 모아 두는 최대 시간. 짧을수록 크래시 직전 일반 로그가 더 남지만 파일 쓰기가 잦아집니다.
         private const float FlushIntervalSeconds = 0.5f;
@@ -88,6 +110,12 @@ namespace Cocoa.Lib.Diagnostics
         [Tooltip("보고서 하나를 몇 번의 실행에 걸쳐 보내 볼지. 실패는 실행마다 한 번만 셉니다. 넘으면 버립니다.")]
         [SerializeField] private int _maxSendAttempts = 5;
 
+        [Tooltip("직접 보고(ReportIssue)의 최소 간격(초). 게임 루프에서 반복 호출해도 이 간격 안에서는 한 번만 보고서를 만듭니다.")]
+        [SerializeField] private float _minIssueIntervalSeconds = 60f;
+
+        [Tooltip("메인 스레드가 이 시간(초) 넘게 응답하지 않으면 멈춤으로 기록합니다. 0 이면 끕니다.")]
+        [SerializeField] private float _hangThresholdSeconds;
+
         #endregion
 
         #region Fields
@@ -108,6 +136,7 @@ namespace Cocoa.Lib.Diagnostics
         private bool _isMarkerRunning;
         private bool _isSending;
         private float _sendStartedTime;
+        private string _sendingReportId;
 
         //== 전송마다 올립니다. 시간 초과로 풀린 뒤 늦게 온 결과가 새 전송의 상태를 건드리지 않게 합니다.
         private int _sendGeneration;
@@ -115,6 +144,18 @@ namespace Cocoa.Lib.Diagnostics
         //== 이번 실행에서 이미 실패를 센 보고서. 동의나 Sender 를 다시 정할 때마다 실패 횟수가 늘지 않게 실행당 한 번만 셉니다.
         private readonly HashSet<string> _failedThisRun = new HashSet<string>();
         private bool _hasStarted;
+        private float _lastIssueTime = float.NegativeInfinity;
+
+        //== 멈춤 감시. 메인 스레드가 매 프레임 신호(Stopwatch 시각)를 남기고, 감시 스레드가 끊긴 시간을 잽니다.
+        private Thread _watchdog;
+        private ManualResetEventSlim _watchdogStop;
+        private volatile bool _isWatchdogArmed;
+        private float _lastHangReportTime = float.NegativeInfinity;
+        private volatile bool _isAppPaused;
+        private volatile bool _isHangSuspended;
+        private long _heartbeat;
+        private long _hangStartHeartbeat;
+        private int _hangState;
 
         #endregion
 
@@ -149,6 +190,23 @@ namespace Cocoa.Lib.Diagnostics
         public IReadOnlyList<CrashReport> PendingReports
         {
             get { return _pendingReports; }
+        }
+
+        /// <summary>
+        /// 메인 스레드 멈춤 감지를 잠시 쉴지. 동기 씬 로드, 큰 에셋 일괄 생성처럼 일부러 오래 멈추는 작업 앞뒤로 켜고 끄세요.
+        /// 끌 때 그동안의 시간은 멈춤으로 세지 않습니다.
+        /// </summary>
+        public bool IsHangDetectionSuspended
+        {
+            get { return _isHangSuspended; }
+            set
+            {
+                //== 메인 스레드에서 불렸다면 이미 회복한 것이므로 진행 중이던 멈춤을 여기서 마무리합니다. 쉬는 동안의 시간이 멈춤에 더해지지 않습니다.
+                long timestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+                ResolveHang(timestamp);
+                Interlocked.Exchange(ref _heartbeat, timestamp);
+                _isHangSuspended = value;
+            }
         }
 
         /// <summary>이번 실행의 세션 로그 경로. 고객 지원에 "로그 보내기" 버튼을 둘 때 씁니다.</summary>
@@ -237,6 +295,18 @@ namespace Cocoa.Lib.Diagnostics
                 return;
             }
 
+            if (_watchdog != null)
+            {
+                long timestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+
+                //== 신호를 갱신하기 전에 회복한 멈춤의 시간을 잽니다.
+                ResolveHang(timestamp);
+                Interlocked.Exchange(ref _heartbeat, timestamp);
+
+                //== 첫 프레임이 돈 뒤부터 감시합니다. 첫 씬의 초기화와 셰이더 준비로 첫 프레임이 늦는 것은 멈춤이 아닙니다.
+                _isWatchdogArmed = true;
+            }
+
             float now = Time.unscaledTime;
             if (now - _lastFlushTime >= FlushIntervalSeconds)
             {
@@ -251,6 +321,13 @@ namespace Cocoa.Lib.Diagnostics
             {
                 return;
             }
+
+            //== 백그라운드에서는 프레임이 돌지 않으므로 멈춤 감지를 쉽니다. 이 콜백이 불렸다면 메인 스레드는 돌고 있으므로 진행 중이던 멈춤은 여기서 마무리합니다.
+            //== 그래야 백그라운드에 있던 시간이 멈춘 시간에 더해지지 않습니다. 돌아올 때는 신호를 먼저 새로 남긴 뒤 다시 켭니다.
+            long timestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+            ResolveHang(timestamp);
+            Interlocked.Exchange(ref _heartbeat, timestamp);
+            _isAppPaused = isPaused;
 
             //== 모바일은 백그라운드에서 OS 가 앱을 정리하는 것이 크래시가 아니므로 내려갈 때 0 으로 바꿉니다.
             //== 데스크톱은 OS 가 정리하지 않으므로 표시를 바꾸지 않습니다. 포커스를 잃은 동안의 크래시도 잡기 위해서입니다.
@@ -288,23 +365,81 @@ namespace Cocoa.Lib.Diagnostics
 
         #region Public API
 
-        /// <summary>동의했고 Sender 가 있으면 쌓인 보고서를 오래된 것부터 하나씩 보냅니다. 실패하면 거기서 멈추고 다음에 다시 시도합니다.</summary>
+        /// <summary>
+        /// 동작 중인 CrashReporter 가 있으면 ReportIssue 를 부르고, 없으면 null 을 돌려줍니다. 게임 코드 어디서든 인스턴스 확인 없이 부를 수 있습니다.
+        /// </summary>
+        public static CrashReport TryReportIssue(string reason, bool userConsented = false)
+        {
+            CrashReporter instance = Instance;
+            return instance != null ? instance.ReportIssue(reason, userConsented) : null;
+        }
+
+        /// <summary>
+        /// 지금까지의 세션 로그로 보고서를 만들어 보냅니다. 게임이 이상 상태를 알아챘거나 플레이어가 "로그 보내기"를 눌렀을 때 부릅니다.
+        /// </summary>
+        /// <param name="reason">무엇이 이상했는지. 서버에서 보고서를 분류하는 데 씁니다. 예: "캐릭터 10초 정지 (state=Attack)"</param>
+        /// <param name="userConsented">플레이어가 이 보고서를 보내는 데 직접 동의했으면 true. HasConsent 와 상관없이 이 보고서는 보냅니다.</param>
+        /// <returns>만든 보고서. 동작 중이 아니거나 MinIssueInterval 안에 다시 불렀으면 null.</returns>
+        /// <remarks>
+        /// 플레이어가 직접 누른 보고는 간격 제한을 받지 않게 userConsented 를 true 로 넘기세요. 간격 제한은 게임 루프의 반복 호출을 막기 위한 것입니다.
+        /// </remarks>
+        public CrashReport ReportIssue(string reason, bool userConsented = false)
+        {
+            if (!userConsented && Time.realtimeSinceStartup - _lastIssueTime < _minIssueIntervalSeconds)
+            {
+                return null;
+            }
+
+            CrashReport report = CreateIssueReport(ReportKind.Issue, reason, userConsented);
+            if (report != null && !userConsented)
+            {
+                _lastIssueTime = Time.realtimeSinceStartup;
+            }
+
+            return report;
+        }
+
+        /// <summary>동의한 보고서를 오래된 것부터 하나씩 보냅니다. 실패하면 거기서 멈추고 다음에 다시 시도합니다.</summary>
+        /// <remarks>HasConsent 가 true 면 모든 보고서를, false 면 플레이어가 직접 동의한(userConsented) 보고서만 보냅니다.</remarks>
         public void SendPending()
         {
             if (_isSending && Time.realtimeSinceStartup - _sendStartedTime > SendTimeoutSeconds)
             {
-                Log.Warning("[CrashReporter] 전송 구현이 결과를 알리지 않아 다시 보낼 수 있게 풉니다.", LogColor.Yellow);
+                Log.Warning("[CrashReporter] 전송 구현이 결과를 알리지 않아 다시 보낼 수 있게 풉니다. 그 보고서는 다음 실행에서 다시 보냅니다.", LogColor.Yellow);
                 _isSending = false;
+
+                //== 늦게라도 성공했을 수 있어 같은 실행에서 다시 보내지 않고, 늘 응답하지 않는 경우에 대비해 실패로 셉니다.
+                CrashReport stuck = _pendingReports.Find(r => r.ReportId == _sendingReportId);
+                _sendingReportId = null;
+                if (stuck != null)
+                {
+                    RecordFailure(stuck);
+                }
             }
 
-            if (!_hasStarted || !_hasConsent || _sender == null || _isSending || _pendingReports.Count == 0)
+            if (!_hasStarted || _sender == null || _isSending)
             {
                 return;
             }
 
-            CrashReport report = _pendingReports[0];
+            CrashReport report = null;
+            for (int i = 0; i < _pendingReports.Count; i++)
+            {
+                if ((_hasConsent || _pendingReports[i].IsUserConsented) && !_failedThisRun.Contains(_pendingReports[i].ReportId))
+                {
+                    report = _pendingReports[i];
+                    break;
+                }
+            }
+
+            if (report == null)
+            {
+                return;
+            }
+
             _isSending = true;
             _sendStartedTime = Time.realtimeSinceStartup;
+            _sendingReportId = report.ReportId;
             int generation = ++_sendGeneration;
 
             bool isCompleted = false;
@@ -417,6 +552,7 @@ namespace Cocoa.Lib.Diagnostics
             Application.logMessageReceivedThreaded += OnLogMessageReceived;
             IsActive = true;
             WriteMarker(true);
+            StartWatchdog();
 
             if (_newReports.Count > 0)
             {
@@ -427,6 +563,7 @@ namespace Cocoa.Lib.Diagnostics
         private void Shutdown(bool markStopped)
         {
             Application.logMessageReceivedThreaded -= OnLogMessageReceived;
+            StopWatchdog();
 
             //== 이 실행이 1 을 쓴 적이 있을 때만 0 으로 되돌립니다. 쓰기 전에 실패했다면 직전 실행의 표시를 건드리지 않습니다.
             if (markStopped && _isMarkerRunning)
@@ -567,6 +704,8 @@ namespace Cocoa.Lib.Diagnostics
                 CrashReport.Data data = new CrashReport.Data
                 {
                     sendAttempts = previousAttempts,
+                    reportId = sessionId,
+                    kind = (int)ReportKind.Crash,
                     sessionId = sessionId,
                     startedAtUtcTicks = previous.StartedAtUtcTicks,
                     detectedAtUtcTicks = DateTime.UtcNow.Ticks,
@@ -584,6 +723,70 @@ namespace Cocoa.Lib.Diagnostics
             {
                 Log.Error($"[CrashReporter] 보고서 준비 실패.\n{exception}", LogColor.Red);
                 return null;
+            }
+        }
+
+        //== 지금까지의 세션 로그를 사본으로 떠 보고서를 만들고 대기열에 넣습니다. 메인 스레드에서만 부릅니다.
+        private CrashReport CreateIssueReport(ReportKind kind, string reason, bool userConsented)
+        {
+            if (!IsActive)
+            {
+                Log.Warning($"[CrashReporter] 동작 중이 아니라 보고서를 만들지 않습니다: {reason}", LogColor.Yellow);
+                return null;
+            }
+
+            string reportId = Guid.NewGuid().ToString("N");
+            string reportDirectory = Path.Combine(_directory, PendingFolderName, reportId);
+
+            try
+            {
+                //== 보고 사실을 로그에 먼저 남기고 내보내, 사본 끝에 어느 시점의 보고인지 보이게 합니다.
+                _logWriter.WriteNotice($"[CrashReporter] {kind} 보고: {reason}");
+
+                Directory.CreateDirectory(reportDirectory);
+                CopySharedFile(Path.Combine(_directory, SessionLogFileName), Path.Combine(reportDirectory, SessionLogFileName));
+
+                CrashReport.Data data = new CrashReport.Data
+                {
+                    reportId = reportId,
+                    kind = (int)kind,
+                    reason = reason ?? string.Empty,
+                    userConsented = userConsented,
+                    sessionId = _sessionId,
+                    startedAtUtcTicks = _startedAtUtcTicks,
+                    detectedAtUtcTicks = DateTime.UtcNow.Ticks,
+                    appVersion = Application.version,
+                    unityVersion = Application.unityVersion,
+                    platform = Application.platform.ToString(),
+                    deviceModel = SystemInfo.deviceModel,
+                    operatingSystem = SystemInfo.operatingSystem
+                };
+
+                File.WriteAllText(Path.Combine(reportDirectory, ReportFileName), JsonUtility.ToJson(data), new UTF8Encoding(false));
+
+                CrashReport report = new CrashReport(data, reportDirectory);
+                _pendingReports.Add(report);
+                PrunePendingReports();
+
+                Log.Info($"[CrashReporter] 보고서를 만들었습니다: {report}");
+                SendPending();
+                return report;
+            }
+            catch (Exception exception)
+            {
+                Log.Error($"[CrashReporter] 보고서 만들기 실패.\n{exception}", LogColor.Red);
+                DeleteDirectory(reportDirectory);
+                return null;
+            }
+        }
+
+        //== 세션 로그는 기록 중이라 쓰기 공유를 허용해 열어 복사합니다. File.Copy 는 쓰기 중인 파일을 열지 못할 수 있습니다.
+        private static void CopySharedFile(string source, string destination)
+        {
+            using (FileStream input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            using (FileStream output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                input.CopyTo(output);
             }
         }
 
@@ -628,64 +831,88 @@ namespace Cocoa.Lib.Diagnostics
             _pendingReports.Sort((a, b) => a.DetectedAtUtc.CompareTo(b.DetectedAtUtc));
         }
 
-        //== 오래된 것부터 지워 최신 보고서를 남깁니다.
+        //== 넘친 만큼 지웁니다. 동의 없는 직접 보고와 멈춤 보고, 비정상 종료 보고, 플레이어가 동의한 보고 순으로, 같은 등급 안에서는 오래된 것부터 지웁니다.
         private void PrunePendingReports()
         {
             int max = Math.Max(1, _maxPendingReports);
             while (_pendingReports.Count > max)
             {
-                CrashReport oldest = _pendingReports[0];
-                _pendingReports.RemoveAt(0);
-                _newReports.Remove(oldest);
-                DeleteDirectory(oldest.Directory);
+                int victim = 0;
+                for (int i = 1; i < _pendingReports.Count; i++)
+                {
+                    if (PrunePriority(_pendingReports[i]) < PrunePriority(_pendingReports[victim]))
+                    {
+                        victim = i;
+                    }
+                }
+
+                CrashReport removed = _pendingReports[victim];
+                _pendingReports.RemoveAt(victim);
+                _newReports.Remove(removed);
+                DeleteDirectory(removed.Directory);
             }
+        }
+
+        //== 작을수록 먼저 지웁니다.
+        private static int PrunePriority(CrashReport report)
+        {
+            if (report.IsUserConsented)
+            {
+                return 2;
+            }
+
+            return report.Kind == ReportKind.Crash ? 1 : 0;
         }
 
         private void OnSendCompleted(CrashReport report, bool isSuccess)
         {
             _isSending = false;
+            _sendingReportId = null;
 
-            if (!isSuccess)
+            if (isSuccess)
             {
-                CrashReport.Data data = report.GetData();
-                if (!_failedThisRun.Add(report.SessionId))
-                {
-                    Log.Warning($"[CrashReporter] 보고서 {report.SessionId} 전송 실패. 다음 실행에서 다시 보냅니다.", LogColor.Yellow);
-                    return;
-                }
+                _pendingReports.Remove(report);
+                DeleteDirectory(report.Directory);
+                Log.Info($"[CrashReporter] 보고서 {report.ReportId} 를 보냈습니다.");
+            }
+            else
+            {
+                RecordFailure(report);
+            }
 
-                data.sendAttempts++;
+            //== 다음 보고서를 이어서 보냅니다. 실패한 보고서는 이번 실행에서 건너뜁니다.
+            SendPending();
+        }
 
-                if (data.sendAttempts >= Math.Max(1, _maxSendAttempts))
-                {
-                    Log.Warning($"[CrashReporter] 보고서 {report.SessionId} 를 {data.sendAttempts}번 보내지 못해 버립니다.", LogColor.Yellow);
-                    _pendingReports.Remove(report);
-                    DeleteDirectory(report.Directory);
-
-                    //== 버린 보고서 뒤에 남은 것을 이어서 보냅니다.
-                    SendPending();
-                    return;
-                }
-
-                try
-                {
-                    File.WriteAllText(Path.Combine(report.Directory, ReportFileName), JsonUtility.ToJson(data), new UTF8Encoding(false));
-                }
-                catch (Exception exception)
-                {
-                    Log.Warning($"[CrashReporter] 전송 실패 횟수 기록 실패: {exception.Message}", LogColor.Yellow);
-                }
-
-                Log.Warning($"[CrashReporter] 보고서 {report.SessionId} 전송 실패({data.sendAttempts}번째). 다음 실행에서 다시 보냅니다.", LogColor.Yellow);
+        //== 실패를 실행마다 한 번만 세고, MaxSendAttempts 에 닿으면 버립니다. 너무 큰 보고서나 늘 실패하는 보고서가 뒤의 보고서를 막지 않게 하기 위해서입니다.
+        private void RecordFailure(CrashReport report)
+        {
+            if (!_failedThisRun.Add(report.ReportId))
+            {
                 return;
             }
 
-            _pendingReports.Remove(report);
-            DeleteDirectory(report.Directory);
-            Log.Info($"[CrashReporter] 보고서 {report.SessionId} 를 보냈습니다.");
+            CrashReport.Data data = report.GetData();
+            data.sendAttempts++;
 
-            //== 다음 보고서를 이어서 보냅니다.
-            SendPending();
+            if (data.sendAttempts >= Math.Max(1, _maxSendAttempts))
+            {
+                Log.Warning($"[CrashReporter] 보고서 {report.ReportId} 를 {data.sendAttempts}번 보내지 못해 버립니다.", LogColor.Yellow);
+                _pendingReports.Remove(report);
+                DeleteDirectory(report.Directory);
+                return;
+            }
+
+            try
+            {
+                File.WriteAllText(Path.Combine(report.Directory, ReportFileName), JsonUtility.ToJson(data), new UTF8Encoding(false));
+            }
+            catch (Exception exception)
+            {
+                Log.Warning($"[CrashReporter] 전송 실패 횟수 기록 실패: {exception.Message}", LogColor.Yellow);
+            }
+
+            Log.Warning($"[CrashReporter] 보고서 {report.ReportId} 전송 실패({data.sendAttempts}번째). 다음 실행에서 다시 보냅니다.", LogColor.Yellow);
         }
 
         private void RaiseCrashDetected(CrashReport report)
@@ -706,6 +933,113 @@ namespace Cocoa.Lib.Diagnostics
                 catch (Exception exception)
                 {
                     Log.Error($"[CrashReporter] CrashDetected 구독자에서 예외 발생: {exception}", LogColor.Red);
+                }
+            }
+        }
+
+        #endregion
+
+        #region Private Helpers - Hang Watchdog
+
+        //== 메인 스레드에서 부릅니다. 감시 스레드가 멈춤을 기록했다면 회복한 것으로 보고 멈춘 시간을 재어 보고서를 만듭니다.
+        private void ResolveHang(long timestamp)
+        {
+            if (Interlocked.CompareExchange(ref _hangState, 0, 1) != 1)
+            {
+                return;
+            }
+
+            double stalledSeconds = (timestamp - Interlocked.Read(ref _hangStartHeartbeat)) / (double)System.Diagnostics.Stopwatch.Frequency;
+
+            //== 멈춤이 잦은 기기에서 보고서가 쏟아지지 않게 간격 제한을 둡니다. 직접 보고와 따로 셉니다. 로그 기록은 감시 스레드가 이미 남겼습니다.
+            if (Time.realtimeSinceStartup - _lastHangReportTime < _minIssueIntervalSeconds)
+            {
+                return;
+            }
+
+            _lastHangReportTime = Time.realtimeSinceStartup;
+            CreateIssueReport(ReportKind.Hang, $"메인 스레드가 {stalledSeconds:F1}초 멈췄다가 회복", false);
+        }
+
+        private void StartWatchdog()
+        {
+            if (_hangThresholdSeconds <= 0f || _watchdog != null)
+            {
+                return;
+            }
+
+            Interlocked.Exchange(ref _heartbeat, System.Diagnostics.Stopwatch.GetTimestamp());
+            Interlocked.Exchange(ref _hangState, 0);
+            _isWatchdogArmed = false;
+            _watchdogStop = new ManualResetEventSlim(false);
+
+            try
+            {
+                _watchdog = new Thread(RunWatchdog)
+                {
+                    IsBackground = true,
+                    Name = "CocoaLib.CrashReporter.Watchdog"
+                };
+                _watchdog.Start();
+            }
+            catch (Exception exception)
+            {
+                Log.Warning($"[CrashReporter] 멈춤 감시 스레드를 시작하지 못했습니다: {exception.Message}", LogColor.Yellow);
+                _watchdog = null;
+            }
+        }
+
+        private void StopWatchdog()
+        {
+            if (_watchdog == null)
+            {
+                return;
+            }
+
+            //== 기다리던 감시 스레드를 바로 깨웁니다. 끝나지 않아도 백그라운드 스레드라 종료를 막지 않습니다.
+            _watchdogStop.Set();
+            if (_watchdog.Join(WatchdogIntervalMilliseconds * 2))
+            {
+                //== 스레드가 끝났을 때만 해제합니다. 아직 기다리는 중에 해제하면 그 스레드에서 예외가 납니다.
+                _watchdogStop.Dispose();
+            }
+
+            _watchdog = null;
+            _watchdogStop = null;
+        }
+
+        //== 감시 스레드에서 돕니다. 유니티 API 를 쓰지 않고, 세션 로그 기록과 상태 표시만 합니다.
+        private void RunWatchdog()
+        {
+            long thresholdTicks = (long)(_hangThresholdSeconds * System.Diagnostics.Stopwatch.Frequency);
+            ManualResetEventSlim stop = _watchdogStop;
+
+            //== Wait 가 true 면 멈추라는 신호입니다.
+            while (!stop.Wait(WatchdogIntervalMilliseconds))
+            {
+                if (!_isWatchdogArmed || _isAppPaused || _isHangSuspended || Volatile.Read(ref _hangState) == 1)
+                {
+                    continue;
+                }
+
+                long last = Interlocked.Read(ref _heartbeat);
+                long stalled = System.Diagnostics.Stopwatch.GetTimestamp() - last;
+                if (stalled < thresholdTicks)
+                {
+                    continue;
+                }
+
+                Interlocked.Exchange(ref _hangStartHeartbeat, last);
+                Interlocked.Exchange(ref _hangState, 1);
+
+                try
+                {
+                    double seconds = stalled / (double)System.Diagnostics.Stopwatch.Frequency;
+                    _logWriter?.WriteNotice($"[CrashReporter] 메인 스레드가 {seconds:F1}초째 응답하지 않습니다.");
+                }
+                catch (Exception)
+                {
+                    //== 감시 스레드의 예외가 앱을 종료시키지 않게 삼킵니다.
                 }
             }
         }

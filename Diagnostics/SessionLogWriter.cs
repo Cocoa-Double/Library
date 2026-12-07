@@ -90,6 +90,23 @@ namespace Cocoa.Lib.Diagnostics
             }
         }
 
+        /// <summary>크기 한도와 상관없이 한 줄을 쓰고 바로 내보냅니다. 보고 시점이나 멈춤처럼 반드시 남아야 하는 기록에 씁니다.</summary>
+        public void WriteNotice(string text)
+        {
+            lock (_gate)
+            {
+                //== 한도와 상관없이 쓰되, 반복 호출로 끝없이 커지지 않게 세 배에서는 멈춥니다.
+                if (_writer == null || _bytes >= _maxBytes * 3)
+                {
+                    return;
+                }
+
+                WriteLineCore($"[{DateTime.UtcNow:HH:mm:ss.fff}] [Notice] {text}");
+                _writer.Flush();
+                _isDirty = false;
+            }
+        }
+
         /// <summary>모아 둔 일반 로그를 내보냅니다.</summary>
         public void Flush()
         {

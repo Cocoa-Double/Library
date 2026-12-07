@@ -7,7 +7,7 @@ using Cocoa.Lib.Util;
 namespace Cocoa.Lib.Diagnostics
 {
     /// <summary>
-    /// 비정상 종료된 세션 하나의 보고서입니다. 그 세션의 정보와 세션 로그 파일 위치를 담습니다.
+    /// 보고서 하나입니다. 비정상 종료, 직접 보고한 문제, 메인 스레드 멈춤 중 하나이며, 그 세션의 정보와 세션 로그 사본 위치를 담습니다.
     /// </summary>
     /// <remarks>
     /// 보고서는 보낼 때까지 persistentDataPath 아래 pending 폴더에 남습니다. 보내는 데 성공하면 CrashReporter 가 지웁니다.
@@ -29,6 +29,10 @@ namespace Cocoa.Lib.Diagnostics
             public string deviceModel;
             public string operatingSystem;
             public int sendAttempts;
+            public string reportId;
+            public int kind;
+            public string reason;
+            public bool userConsented;
         }
 
         #endregion
@@ -42,7 +46,31 @@ namespace Cocoa.Lib.Diagnostics
 
         #region Properties
 
-        /// <summary>비정상 종료된 세션의 ID.</summary>
+        /// <summary>보고서 ID. 비정상 종료 보고서는 세션 ID 와 같습니다.</summary>
+        public string ReportId
+        {
+            get { return string.IsNullOrEmpty(_data.reportId) ? SessionId : _data.reportId; }
+        }
+
+        /// <summary>보고서 종류.</summary>
+        public ReportKind Kind
+        {
+            get { return (ReportKind)_data.kind; }
+        }
+
+        /// <summary>보고한 까닭. 비정상 종료 보고서는 비어 있습니다.</summary>
+        public string Reason
+        {
+            get { return _data.reason ?? string.Empty; }
+        }
+
+        /// <summary>플레이어가 이 보고서를 보내는 데 직접 동의했는지. true 면 HasConsent 와 상관없이 보냅니다.</summary>
+        public bool IsUserConsented
+        {
+            get { return _data.userConsented; }
+        }
+
+        /// <summary>보고서를 만든 세션의 ID.</summary>
         public string SessionId
         {
             get { return _data.sessionId ?? string.Empty; }
@@ -54,7 +82,7 @@ namespace Cocoa.Lib.Diagnostics
             get { return new DateTime(_data.startedAtUtcTicks, DateTimeKind.Utc); }
         }
 
-        /// <summary>다음 실행에서 비정상 종료를 알아챈 시각(UTC).</summary>
+        /// <summary>보고서를 만든 시각(UTC). 비정상 종료는 다음 실행에서 알아챈 시각입니다.</summary>
         public DateTime DetectedAtUtc
         {
             get { return new DateTime(_data.detectedAtUtcTicks, DateTimeKind.Utc); }
@@ -214,7 +242,9 @@ namespace Cocoa.Lib.Diagnostics
 
         public override string ToString()
         {
-            return $"{SessionId} ({AppVersion}, {Platform}, 시작 {StartedAtUtc:yyyy-MM-dd HH:mm:ss} UTC)";
+            return string.IsNullOrEmpty(Reason)
+                ? $"{Kind} {ReportId} ({AppVersion}, {Platform}, 시작 {StartedAtUtc:yyyy-MM-dd HH:mm:ss} UTC)"
+                : $"{Kind} {ReportId} ({AppVersion}, {Platform}): {Reason}";
         }
 
         #endregion
