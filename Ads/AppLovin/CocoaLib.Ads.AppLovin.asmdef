@@ -1,0 +1,33 @@
+{
+    "name": "CocoaLib.Ads.AppLovin",
+    "rootNamespace": "Cocoa.Lib.Ads",
+    "references": [
+        "CocoaLib",
+        "CocoaLib.Ads",
+        "UniTask",
+        "MaxSdk.Scripts"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "COCOALIB_UNITASK",
+        "COCOALIB_APPLOVIN_MAX"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.cysharp.unitask",
+            "expression": "2.3.0",
+            "define": "COCOALIB_UNITASK"
+        },
+        {
+            "name": "com.applovin.mediation.ads",
+            "expression": "",
+            "define": "COCOALIB_APPLOVIN_MAX"
+        }
+    ],
+    "noEngineReferences": false
+}
