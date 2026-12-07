@@ -21,13 +21,13 @@ https://github.com/Cocoa-Double/Library.git
 특정 버전 고정 (태그):
 
 ```
-https://github.com/Cocoa-Double/Library.git#v0.7.0
+https://github.com/Cocoa-Double/Library.git#v0.8.0
 ```
 
 또는 `Packages/manifest.json` 에 직접 추가:
 
 ```json
-"com.cocoa.lib": "https://github.com/Cocoa-Double/Library.git#v0.7.0"
+"com.cocoa.lib": "https://github.com/Cocoa-Double/Library.git#v0.8.0"
 ```
 
 ## 모듈 한눈에 보기
@@ -40,9 +40,9 @@ https://github.com/Cocoa-Double/Library.git#v0.7.0
 | UI | `Cocoa.Lib.UI` | `CocoaLib`, `CocoaLib.UI.Unity` | `UIStack`, `BaseUI`, `UIBackHelper` |
 | Tweening | `Cocoa.Lib.Tweening` | `CocoaLib` + 백엔드별 | `TweenHandle`, `DOTweenHandler`, `PrimeTweenHandler` |
 | MasterTable | `Cocoa.Lib.MasterTable` | `CocoaLib`, `CocoaLib.Editor` | `MasterTableSO<TKey, T>`, Table Generator 창 |
-| Save | `Cocoa.Lib.Save` | `CocoaLib` (+ Newtonsoft) | `SaveManager`, `FileSaveStorage`, `PlayerPrefsSaveStorage`, `NewtonsoftSerializer` |
+| Save | `Cocoa.Lib.Save` | `CocoaLib` (+ Newtonsoft) | `SaveManager`, `FileSaveStorage`, `PlayerPrefsSaveStorage`, `EncryptedSaveStorage`, `SaveArchive`, `NewtonsoftSerializer` |
 | Sound | `Cocoa.Lib.Sound` | `CocoaLib`, `CocoaLib.Editor` | `SoundManager`, `SoundDefinition`, `SoundLibrary`, Sound Library 창 |
-| Security | `Cocoa.Lib.Security` | `CocoaLib`, `CocoaLib.Editor` | `ProtectedInt` 외 값 타입, `TamperDetector`, `SpeedHackDetector`, `TimeCheatDetector`, `TimeScaleGuard`, `ServerTimeAnchor` |
+| Security | `Cocoa.Lib.Security` | `CocoaLib`, `CocoaLib.Editor` | `ProtectedInt` 외 값 타입, `TamperDetector`, `SpeedHackDetector`, `TimeCheatDetector`, `TimeScaleGuard`, `ServerTimeAnchor`, `AuthenticatedCipher` |
 | Addressables | `Cocoa.Lib.Assets` | `CocoaLib.Addressables` | `AssetLoader`, `AssetGroupManager`, `ResourceHandler`, `FactoryLoader<T>`, `AddressableSoundLoader` |
 | Network | `Cocoa.Lib.Network` | `CocoaLib.Network` | `NetworkClient`, `NetworkRequest`, `RetryPolicy`, `JwtAuthProvider`, `ReachabilityMonitor` |
 | Push | `Cocoa.Lib.Push` | `CocoaLib.Push` + SDK 별 | `PushManager`, `FirebaseMessagingProvider`, `UnityLocalNotifier`, `NetworkClientTokenSink` |
@@ -122,6 +122,24 @@ if (loaded.Status == SaveStatus.NotFound)
 - `FileSaveStorage`: 임시 파일에 끝까지 쓰고 디스크로 내린 뒤 이름을 바꾸는 원자적 쓰기. 직전 기록본을 백업으로 남겨, 읽은 데이터를 해석하지 못하면 백업을 한 번 더 시도합니다.
 - 버전 봉투와 마이그레이터 체인(v1 → v2 → v3), 자동 저장, 백그라운드 저장.
 - `NewtonsoftSerializer`, `PooledJsonSerializer`: Unity 직렬화 규칙을 따르는 ContractResolver 를 써서 JsonUtility 로 저장하던 데이터와 호환됩니다.
+
+**암호화와 시간별 백업**
+
+```csharp
+var fileStorage = new FileSaveStorage();
+var keys = new DerivedSaveKeyProvider(AppSecret, () => accountId);
+var encrypted = new EncryptedSaveStorage(fileStorage, keys);
+encrypted.IntegrityFailed += key => Report(key);
+SaveManager.Default.Configure(storage: encrypted);
+
+var archive = new SaveArchive(fileStorage, "archive_" + accountId);  // 암호화된 원문 그대로 보관
+archive.Take();
+```
+
+- `EncryptedSaveStorage`: 다른 저장소를 감싸 AES-256 으로 암호화하고 HMAC-SHA256 서명을 붙입니다(`AuthenticatedCipher`). 파일을 고치거나 다른 키, 다른 계정의 파일을 옮겨 오면 열리지 않고 `IntegrityFailed` 가 발생합니다. 계정 연동처럼 소유자가 바뀌면 `fallbackKeyProvider` 로 이전 키를 넘기고, 평문 세이브를 이전할 때는 `allowPlaintextRead` 를 잠시 켭니다.
+- `DerivedSaveKeyProvider`: 앱 비밀값과 소유자 ID 로 키를 만듭니다. 소유자가 준비되지 않았으면 키를 주지 않아 틀린 키로 저장하지 않습니다.
+- `SaveArchive`: 최근 48시간은 시간마다, 30일까지는 하루에 하나씩 세이브 사본을 남기고 원하는 시점으로 복구합니다(`TryRestore`, 복구 되돌리기 `PreRestore`). 기기 시계가 틀려도 최신 사본은 지우지 않습니다.
+- 클라이언트에 있는 키는 결국 꺼낼 수 있습니다. 파일 조작과 계정 간 세이브 이동을 막는 장치이므로 중요한 값은 서버에서 다시 검증하세요.
 
 ### Sound
 

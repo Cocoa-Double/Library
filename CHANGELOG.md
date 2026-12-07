@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.0] - 2026-12-07
+
+### Added
+- `AuthenticatedCipher` (Security): AES-256-CBC 암호화 뒤 HMAC-SHA256 으로 서명하는 인증 암호화. 서명을 먼저 상수 시간으로 확인하고, associatedData 로 다른 맥락의 데이터 바꿔치기를 거부한다.
+- `EncryptedSaveStorage` (Save): 다른 저장소를 감싸 쓸 때 암호화하고 읽을 때 변조를 확인한다. 세이브 키 이름을 서명에 넣고, 실패하면 백업으로 한 번 더 시도한 뒤 `IntegrityFailed` 를 알린다. `fallbackKeyProvider` 로 소유자가 바뀐 세이브를, `allowPlaintextRead` 로 기존 평문 세이브를 이전한다.
+- `ISaveKeyProvider`, `DerivedSaveKeyProvider`: 앱 비밀값과 소유자 ID 로 세이브 키를 만든다. 소유자가 준비되지 않으면 키를 주지 않는다.
+- `SaveArchive`, `SaveArchivePolicy`, `SaveArchiveInfo`: 시간별 세이브 사본 보관과 복구. 48시간은 시간마다, 30일은 하루에 하나를 남기고, 복구 직전 상태를 `PreRestore` 로 남긴다. 백그라운드 쓰기와 원자적 파일 교체를 지원한다.
+
 ## [0.7.0] - 2026-12-04
 
 ### Added
