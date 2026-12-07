@@ -21,13 +21,13 @@ https://github.com/Cocoa-Double/Library.git
 특정 버전 고정 (태그):
 
 ```
-https://github.com/Cocoa-Double/Library.git#v0.8.0
+https://github.com/Cocoa-Double/Library.git#v0.8.1
 ```
 
 또는 `Packages/manifest.json` 에 직접 추가:
 
 ```json
-"com.cocoa.lib": "https://github.com/Cocoa-Double/Library.git#v0.8.0"
+"com.cocoa.lib": "https://github.com/Cocoa-Double/Library.git#v0.8.1"
 ```
 
 ## 모듈 한눈에 보기
@@ -47,6 +47,7 @@ https://github.com/Cocoa-Double/Library.git#v0.8.0
 | Network | `Cocoa.Lib.Network` | `CocoaLib.Network` | `NetworkClient`, `NetworkRequest`, `RetryPolicy`, `JwtAuthProvider`, `ReachabilityMonitor` |
 | Push | `Cocoa.Lib.Push` | `CocoaLib.Push` + SDK 별 | `PushManager`, `FirebaseMessagingProvider`, `UnityLocalNotifier`, `NetworkClientTokenSink` |
 | Spine | `Cocoa.Lib.Spine` | `CocoaLib.Spine` | `SpineAnimator`, `SpineHandle`, `SpineAdapter`, `SpineDiagnostics` |
+| Diagnostics | `Cocoa.Lib.Diagnostics` | `CocoaLib` (+ `CocoaLib.Diagnostics.Network`) | `CrashReporter`, `CrashReport`, `NetworkCrashLogSender` |
 
 ## 모듈 소개
 
@@ -181,6 +182,28 @@ TimeScaleGuard.Set(2f);
 - 감지기는 `ICheatDetector` 계약을 따르고, 한 번 감지하면 `Reset` 전까지 다시 알리지 않습니다.
 - 메모리를 직접 고치는 도구를 막는 장치이지, 디버거나 코드 변조까지 막지는 않습니다. 중요한 값은 서버에서 다시 검증하세요.
 
+### Diagnostics
+
+비정상 종료, 게임이 알아챈 이상 상태, 메인 스레드 멈춤을 세션 로그와 함께 보고서로 보냅니다. 첫 씬의 루트 오브젝트에 `CrashReporter` 를 붙입니다.
+
+```csharp
+CrashReporter.Instance.Sender = new NetworkCrashLogSender(client, "/diagnostics/crash");
+CrashReporter.Instance.CrashDetected += report => ShowConsentPopup();   // 동의 후 HasConsent = true
+
+// 게임이 이상 상태를 알아챘을 때
+CrashReporter.TryReportIssue($"캐릭터 10초 정지 (state={state})");
+
+// 문의 화면의 "로그 보내기" 버튼
+CrashReporter.TryReportIssue("플레이어 문의", userConsented: true);
+```
+
+- 비정상 종료: 실행 중 표시(running flag)를 시작하면 1, 정상 종료하면 0, 모바일에서 앱을 내리면 0 으로 바꿉니다. 다음 실행에서 1 이 남아 있으면 비정상 종료입니다. 백그라운드에서 OS 가 앱을 정리하는 것은 크래시로 보지 않고, 데스크톱 다중 실행은 잠금 파일로 구분합니다.
+- 세션 로그: 모바일에는 Unity 로그 파일이 없어 직접 기록합니다. 에러는 즉시 디스크로 내려 크래시 직전 로그가 남습니다.
+- 직접 보고(`ReportIssue`): 지금까지의 세션 로그 사본으로 보고서를 만듭니다. 게임 루프의 반복 호출은 간격 제한으로 막습니다.
+- 멈춤 감지(`HangThresholdSeconds`, 기본 꺼짐): 감시 스레드가 메인 스레드 신호를 지켜보고, 회복하면 Hang 보고서를 만듭니다. 동기 씬 로드처럼 일부러 멈추는 동안은 `IsHangDetectionSuspended` 로 제외합니다.
+- 전송은 동의(`HasConsent`, 인스펙터 또는 코드)가 있을 때만 하고, 실패한 보고서는 남겨 다음 실행에서 다시 보냅니다. `NetworkCrashLogSender` 는 로그 끝 256KB 만 보내고 `Redactor` 로 개인정보를 지울 수 있습니다.
+- WebGL 은 종료 신호가 없어 동작하지 않고, 에디터에서는 기본으로 꺼져 있습니다.
+
 ### Addressables (선택)
 
 Addressables 로드를 참조 카운트로 관리하는 계층입니다.
@@ -265,6 +288,7 @@ _animator.Play("attack")
 | `CocoaLib.Push.Firebase` | `com.cysharp.unitask`, `com.google.firebase.messaging` |
 | `CocoaLib.Push.MobileNotifications` | `com.cysharp.unitask`, `com.unity.mobile.notifications` |
 | `CocoaLib.Push.Network` | `com.cysharp.unitask` (CocoaLib.Network 사용) |
+| `CocoaLib.Diagnostics.Network` | `com.cysharp.unitask` (CocoaLib.Network 사용) |
 | `CocoaLib.Spine` | `com.esotericsoftware.spine.spine-unity` (UniTask 가 있으면 비활성 감시와 `WaitAsync` 사용) |
 | `CocoaLib.Save.Newtonsoft` | `com.unity.nuget.newtonsoft-json` |
 | `CocoaLib.Tweening.PrimeTween` | `com.kyrylokuzyk.primetween` |

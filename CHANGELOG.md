@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.8.1] - 2026-12-08
+
+### Added
+- `Diagnostics` 모듈 (코어). 비정상 종료와 이상 상태를 세션 로그와 함께 보고서로 보낸다.
+  - `CrashReporter`: 실행 중 표시로 직전 실행의 비정상 종료를 감지한다. 모바일은 백그라운드 전환 시 표시를 내려 OS 정리를 오탐하지 않고, 데스크톱 다중 실행은 잠금 파일과 프로세스 확인으로 구분한다. 세션 로그를 직접 기록하고 에러는 즉시 내보낸다.
+  - `ReportIssue`, `TryReportIssue`: 게임 코드나 플레이어가 이상 상태를 직접 보고한다. 반복 호출은 간격 제한으로 막고, 플레이어가 동의한 보고는 `HasConsent` 와 상관없이 보낸다.
+  - 메인 스레드 멈춤 감지: 감시 스레드가 `HangThresholdSeconds` 넘게 신호가 끊긴 것을 기록하고 회복하면 Hang 보고서를 만든다. 백그라운드와 `IsHangDetectionSuspended` 동안은 쉰다.
+  - `CrashReport`, `ReportKind`, `ICrashLogSender`: 보고서와 전송 계약. 동의가 있을 때만 보내고, 실패한 보고서는 `MaxPendingReports` 개까지 남겨 `MaxSendAttempts` 번의 실행에 걸쳐 다시 보낸다.
+- `CocoaLib.Diagnostics.Network`: `NetworkCrashLogSender` (UniTask 설치 시). 보고서 정보와 로그 끝부분(기본 256KB)을 JSON 으로 POST 하고, `Redactor` 로 개인정보를 지울 수 있다.
+
 ## [0.8.0] - 2026-12-07
 
 ### Added
