@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.9.0] - 2026-12-08
+
+### Added
+- 선택 모듈 `CocoaLib.Ads` (UniTask 설치 시에만 컴파일). 여러 광고 SDK 를 우선순위대로 묶어 보여 주고, 결과를 콜백 대신 `AdResult` 로 돌려준다.
+  - `AdManager`: 먼저 추가한 공급자부터 고르고 실패하면 다음 공급자로 넘긴다. 나중에 추가한 공급자는 `InitializeAsync` 를 다시 부를 때 초기화한다.
+  - 배치 위치별 대기 시간(`SetCooldown`)을 저장소에 남겨 재실행 뒤에도 이어 가고, `TimeProvider` 로 서버 시각을 써서 기기 시계 조작으로 건너뛰지 못하게 한다. `RequireTrustedTime` 을 켜면 서버 시각이 없는 동안 막는다.
+  - 광고 제거 상태(`IsAdFree`)에서 보상형은 광고 없이 보상을 주고 전면은 띄우지 않는다.
+  - 광고가 화면에 뜬 뒤에는 취소해도 결과를 끝까지 기다려 이미 본 광고의 보상이 사라지지 않는다. 결과가 오지 않으면 포그라운드 시간만 세어 `ShowTimeout` 뒤 Timeout 으로 끝낸다.
+  - 보여 주는 동안 게임 소리를 멈추고, `RevenuePaid`·`AdShowing`·`AdCompleted` 이벤트로 매출과 분석 로그를 넘긴다.
+  - `AdResult`, `AdShowStatus`, `AdFormat`, `AdRevenue`, 계약 `IAdProvider`, 테스트용 `SimulatedAdProvider`.
+- `CocoaLib.Ads.AppLovin`: `AppLovinMaxProvider` (AppLovin MAX 설치 시). 광고 단위별 로드 재시도, 닫힌 뒤 늦게 오는 보상 이벤트 대기(`RewardGraceSeconds`), 자신의 광고 단위 매출만 전달한다.
+- `Reddot` 모듈 (코어). 레드닷 목록 에셋에 키와 부모를 적어 두면 정적 매니저가 개수를 부모로 전파한다.
+  - `ReddotManager`: `On`/`Off`/`SetCount`/`Add`/`Subtract`/`Clear`/`ClearAll`, `GetCount`/`IsOn`, `Subscribe`, `Link`, `Changed`. 부모가 여럿인 구조에서 같은 조상에 중복으로 더하지 않고, 순환 관계는 거부한다.
+  - `On("NewItem", 22)` 처럼 ID 를 붙인 레드닷을 지원하고, 꺼져 있고 보는 컴포넌트가 없는 ID 레드닷은 자동으로 해제한다.
+  - 알림 도중 구독 해제·재바인딩·재생성이 일어나도 마지막 값이 맞도록 처리했다. 메인 스레드가 아닌 곳의 호출은 거부한다.
+  - `ReddotRegistry`, `ReddotKeyAttribute`: 레드닷 목록과 키 선택 어트리뷰트.
+- `CocoaLib.Reddot.Unity` (ugui 설치 시): `ReddotBadge` 로 레드닷을 표시하고 `ReddotAction` 으로 클릭·창 열기·창 닫기에 개수를 바꾼다. 나중에 생성되거나 꺼져 있던 UI 도 등록 즉시 현재 개수로 맞춘다.
+- 레드닷 에디터 도구: 키 드롭다운(설명, 부모 사슬, 플레이 중 개수), 목록 검사와 관계 미리보기, 키 상수 생성, 디버거 창(`Window > Cocoa > Reddot Debugger`).
+
 ## [0.8.1] - 2026-12-08
 
 ### Added

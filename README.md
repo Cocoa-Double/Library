@@ -1,6 +1,6 @@
 # CocoaLib
 
-라이브 서비스 모바일 게임에서 반복해서 만들게 되는 기반 코드(컬렉션, 이벤트, 세이브, 사운드, UI 스택, 마스터 테이블, 에셋 로딩, 네트워크, 푸시, Spine)를 모은 Unity 라이브러리입니다. Unity 6000.0 이상을 대상으로 합니다.
+라이브 서비스 모바일 게임에서 반복해서 만들게 되는 기반 코드(컬렉션, 이벤트, 세이브, 사운드, UI 스택, 마스터 테이블, 에셋 로딩, 네트워크, 푸시, Spine, 광고, 레드닷)를 모은 Unity 라이브러리입니다. Unity 6000.0 이상을 대상으로 합니다.
 
 ## 설계 원칙
 
@@ -21,13 +21,13 @@ https://github.com/Cocoa-Double/Library.git
 특정 버전 고정 (태그):
 
 ```
-https://github.com/Cocoa-Double/Library.git#v0.8.1
+https://github.com/Cocoa-Double/Library.git#v0.9.0
 ```
 
 또는 `Packages/manifest.json` 에 직접 추가:
 
 ```json
-"com.cocoa.lib": "https://github.com/Cocoa-Double/Library.git#v0.8.1"
+"com.cocoa.lib": "https://github.com/Cocoa-Double/Library.git#v0.9.0"
 ```
 
 ## 모듈 한눈에 보기
@@ -48,6 +48,8 @@ https://github.com/Cocoa-Double/Library.git#v0.8.1
 | Push | `Cocoa.Lib.Push` | `CocoaLib.Push` + SDK 별 | `PushManager`, `FirebaseMessagingProvider`, `UnityLocalNotifier`, `NetworkClientTokenSink` |
 | Spine | `Cocoa.Lib.Spine` | `CocoaLib.Spine` | `SpineAnimator`, `SpineHandle`, `SpineAdapter`, `SpineDiagnostics` |
 | Diagnostics | `Cocoa.Lib.Diagnostics` | `CocoaLib` (+ `CocoaLib.Diagnostics.Network`) | `CrashReporter`, `CrashReport`, `NetworkCrashLogSender` |
+| Reddot | `Cocoa.Lib.Reddot` | `CocoaLib`, `CocoaLib.Reddot.Unity`, `CocoaLib.Editor` | `ReddotManager`, `ReddotRegistry`, `ReddotBadge`, `ReddotAction`, Reddot Debugger 창 |
+| Ads | `Cocoa.Lib.Ads` | `CocoaLib.Ads` + SDK 별 | `AdManager`, `AdResult`, `AppLovinMaxProvider`, `SimulatedAdProvider` |
 
 ## 모듈 소개
 
@@ -204,6 +206,32 @@ CrashReporter.TryReportIssue("플레이어 문의", userConsented: true);
 - 전송은 동의(`HasConsent`, 인스펙터 또는 코드)가 있을 때만 하고, 실패한 보고서는 남겨 다음 실행에서 다시 보냅니다. `NetworkCrashLogSender` 는 로그 끝 256KB 만 보내고 `Redactor` 로 개인정보를 지울 수 있습니다.
 - WebGL 은 종료 신호가 없어 동작하지 않고, 에디터에서는 기본으로 꺼져 있습니다.
 
+### Reddot
+
+레드닷 목록 에셋에 키와 부모를 적어 두면, 레드닷을 켜고 끌 때 부모 레드닷의 개수가 함께 바뀝니다. 상태는 매니저가 들고 있어 UI 가 아직 없거나 꺼져 있어도 개수가 정확히 쌓입니다.
+
+`Create > Cocoa > Lib > Reddot Registry` 로 목록을 만들어 `Resources/ReddotRegistry` 에 두면 자동으로 읽습니다. 맨 위 레드닷(Hamburger)도 부모 없이 항목으로 추가합니다.
+
+| key | parents |
+|---|---|
+| Hamburger | |
+| Inventory | Hamburger |
+| NewItem | Inventory |
+| Mail | Hamburger |
+
+```csharp
+ReddotManager.On("NewItem", 22);    // NewItem#22 → NewItem, Inventory, Hamburger 가 1 씩 오름
+ReddotManager.SetCount("Mail", 3);  // 서버에서 받은 우편 3통 → Mail 3, Hamburger 4
+ReddotManager.Subtract("Mail");     // 우편 하나 읽음 → Mail 2, Hamburger 3
+ReddotManager.Clear("Inventory");   // 인벤토리를 닫음 → 아래 레드닷이 모두 꺼지고 Hamburger 에서 그만큼 빠짐
+```
+
+- `ReddotBadge`: 레드닷을 보여 주는 컴포넌트. Awake 에서 등록하므로 나중에 생성되거나 비동기로 만들어진 UI 도 현재 개수로 맞춥니다. 점 오브젝트를 꺼 둔 채 저장하려면 항상 켜진 부모에 붙이고 Target 을 지정하세요. 아이템 칸은 Use Id 를 켜고 `SetId(itemId)` 를 부릅니다.
+- `ReddotAction`: 클릭, 창 열기, 창 닫기에 개수를 바꾸는 컴포넌트. 창 닫기는 기본으로 그 오브젝트 자신이 꺼질 때만 실행해 씬 전환이나 앱 종료로 레드닷이 지워지지 않습니다.
+- `On` 은 꺼져 있을 때만 1 로 켜고, `Subtract`/`Off` 는 자기 개수만 바꿉니다. 아래 레드닷 때문에 켜진 부모를 끄려면 `Clear` 를 씁니다.
+- 부모가 여럿이어도 같은 조상에는 한 번만 세고, 순환 관계는 거부합니다. 알림 도중 구독이 풀리거나 다시 바인딩돼도 마지막 표시 값이 맞습니다.
+- 에디터: 키 칸 드롭다운(설명, 부모 사슬, 플레이 중 개수), 목록 검사와 관계 미리보기, 키 상수 생성, `Window > Cocoa > Reddot Debugger`.
+
 ### Addressables (선택)
 
 Addressables 로드를 참조 카운트로 관리하는 계층입니다.
@@ -276,6 +304,28 @@ _animator.Play("attack")
 - `SpineAdapter` 로 SkeletonAnimation 과 SkeletonGraphic 을 같은 방식으로 다루며, 렌더링과 애니메이션이 분리된 Spine 4.3 도 지원합니다.
 - SkeletonDataAsset 을 Addressables 로 불러올 때는 `AssetGroupManager.Load<SkeletonDataAsset>(key, onLoaded, group)` 를 그대로 씁니다.
 
+### Ads (선택)
+
+여러 광고 SDK 를 우선순위대로 묶어 보여 주고, 결과를 콜백 대신 `AdResult` 로 돌려주는 계층입니다.
+
+```csharp
+AdManager ads = AdManager.Default;
+ads.AddProvider(new AppLovinMaxProvider(rewardedAdUnitId));
+ads.SetCooldown("stage_reward", TimeSpan.FromSeconds(60));
+ads.TimeProvider = serverTimeAnchor;   //== 기기 시계를 돌려 대기 시간을 건너뛰지 못하게 합니다.
+await ads.InitializeAsync();
+
+AdResult result = await ads.ShowRewardedAsync("stage_reward");
+if (result.ShouldGrantReward) { GiveReward(); }
+```
+
+- 준비된 공급자 중 먼저 추가한 것부터 고르고, 하나가 광고를 못 받아 오면 다음 공급자로 넘어갑니다.
+- 보상은 `ShouldGrantReward` 가 true 일 때만 줍니다. 끝까지 보지 않고 닫은 광고, 시간 초과, 실패는 보상이 없고, 광고 제거 상태(`IsAdFree`)의 보상형 요청은 광고 없이 보상을 줍니다.
+- 배치 위치별 대기 시간은 저장소에 남아 재실행 뒤에도 이어집니다. `RequireTrustedTime` 을 켜면 서버 시각이 없는 동안 대기 시간이 있는 배치 위치를 막습니다.
+- 광고가 화면에 뜬 뒤에는 취소해도 결과를 끝까지 기다려 이미 본 광고의 보상이 사라지지 않습니다. 결과가 오지 않으면 포그라운드 시간만 세어 `ShowTimeout` 뒤 Timeout 으로 끝냅니다.
+- `AppLovinMaxProvider` (`CocoaLib.Ads.AppLovin`): 광고 단위별 로드 재시도, 닫힌 뒤 늦게 오는 보상 이벤트 대기, 자신의 광고 단위 매출만 `RevenuePaid` 로 넘깁니다.
+- `SimulatedAdProvider`: SDK 없이 보상, 닫힘, NotReady 흐름을 확인하는 테스트용 공급자입니다.
+
 ## 선택 모듈
 
 아래 어셈블리는 해당 패키지가 설치돼 있을 때만 컴파일됩니다 (asmdef versionDefines).
@@ -289,6 +339,9 @@ _animator.Play("attack")
 | `CocoaLib.Push.MobileNotifications` | `com.cysharp.unitask`, `com.unity.mobile.notifications` |
 | `CocoaLib.Push.Network` | `com.cysharp.unitask` (CocoaLib.Network 사용) |
 | `CocoaLib.Diagnostics.Network` | `com.cysharp.unitask` (CocoaLib.Network 사용) |
+| `CocoaLib.Ads` | `com.cysharp.unitask` |
+| `CocoaLib.Ads.AppLovin` | `com.cysharp.unitask`, `com.applovin.mediation.ads` |
+| `CocoaLib.Reddot.Unity` | `com.unity.ugui` 2.0 이상 (TextMeshPro 포함) |
 | `CocoaLib.Spine` | `com.esotericsoftware.spine.spine-unity` (UniTask 가 있으면 비활성 감시와 `WaitAsync` 사용) |
 | `CocoaLib.Save.Newtonsoft` | `com.unity.nuget.newtonsoft-json` |
 | `CocoaLib.Tweening.PrimeTween` | `com.kyrylokuzyk.primetween` |
@@ -306,6 +359,7 @@ UniTask 가 설치돼 있으면 코어의 `Factory.Preload`, `AsyncSingleton.Ini
 | Firebase Messaging | `COCOALIB_FIREBASE_MESSAGING` |
 | Mobile Notifications | `COCOALIB_MOBILE_NOTIFICATIONS` |
 | Spine | `COCOALIB_SPINE`, 4.3 이상이면 `COCOALIB_SPINE_4_3_OR_NEWER` 도 |
+| AppLovin MAX | `COCOALIB_APPLOVIN_MAX` |
 
 ## 업데이트 배포
 
