@@ -9,11 +9,11 @@ namespace Cocoa.Lib.SpriteAnimation
     /// <code>
     /// [SpriteAnimationName] [SerializeField] private string _idle;
     /// </code>
-    /// 시트는 같은 오브젝트의 애니메이터 컴포넌트에서 찾고, 없으면 sheetField 로 이름을 준 같은 깊이의 필드에서 찾습니다.
+    /// 시트는 sheetField 로 이름을 준 같은 깊이의 필드, 같은 객체의 _sheet 필드, 같은 오브젝트의 애니메이터 컴포넌트 순서로 찾습니다.
     /// </remarks>
     public sealed class SpriteAnimationNameAttribute : PropertyAttribute
     {
-        /// <summary>시트를 담은 같은 깊이의 필드 이름. 비우면 같은 오브젝트의 애니메이터에서 찾습니다.</summary>
+        /// <summary>시트를 담은 같은 깊이의 필드 이름. 비우면 같은 객체의 _sheet, 같은 오브젝트의 애니메이터에서 찾습니다.</summary>
         public string SheetField { get; }
 
         public SpriteAnimationNameAttribute(string sheetField = null)
