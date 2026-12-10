@@ -1,0 +1,233 @@
+using System.Collections.Generic;
+using UnityEditor;
+using UnityEngine;
+
+using Cocoa.Lib.SpriteAnimation;
+
+namespace Cocoa.Lib.Editor.SpriteAnimation
+{
+    /// <summary>
+    /// 스프라이트 시트 인스펙터입니다. 위쪽에서 원본 폴더와 굽기 설정을 정하고 굽고, 아래쪽에서 프레임과 애니메이션을 봅니다.
+    /// </summary>
+    /// <remarks>원본 이미지나 설정이 마지막 굽기 뒤에 바뀌면 "다시 굽기 필요" 를 표시합니다.</remarks>
+    [CustomEditor(typeof(SpriteSheetAsset))]
+    public sealed class SpriteSheetAssetEditor : UnityEditor.Editor
+    {
+        #region Fields
+
+        private SerializedProperty _bakeSettings;
+        private SerializedProperty _defaultFps;
+        private SerializedProperty _frames;
+        private SerializedProperty _clips;
+        private SerializedProperty _pages;
+        private bool _isStale;
+        private int _sourceCount;
+        private SpriteSheetBaker.Report _lastReport;
+        private bool _showFrames;
+
+        #endregion
+
+        #region Unity Messages
+
+        private void OnEnable()
+        {
+            _bakeSettings = serializedObject.FindProperty("_bakeSettings");
+            _defaultFps = serializedObject.FindProperty("_defaultFps");
+            _frames = serializedObject.FindProperty("_frames");
+            _clips = serializedObject.FindProperty("_clips");
+            _pages = serializedObject.FindProperty("_pages");
+            RefreshStatus();
+            EditorApplication.projectChanged += RefreshStatus;
+        }
+
+        private void OnDisable()
+        {
+            EditorApplication.projectChanged -= RefreshStatus;
+        }
+
+        public override void OnInspectorGUI()
+        {
+            serializedObject.Update();
+            SpriteSheetAsset sheet = (SpriteSheetAsset)target;
+
+            DrawBakeSection(sheet);
+            EditorGUILayout.Space();
+
+            EditorGUILayout.LabelField("애니메이션", EditorStyles.boldLabel);
+            EditorGUILayout.PropertyField(_defaultFps);
+            EditorGUILayout.PropertyField(_clips, true);
+            EditorGUILayout.Space();
+
+            _showFrames = EditorGUILayout.Foldout(_showFrames, $"프레임 ({sheet.Frames.Count})", true);
+            if (_showFrames)
+            {
+                EditorGUI.indentLevel++;
+                EditorGUILayout.PropertyField(_frames, true);
+                EditorGUI.indentLevel--;
+            }
+
+            using (new EditorGUI.DisabledScope(true))
+            {
+                EditorGUILayout.PropertyField(_pages, true);
+            }
+
+            serializedObject.ApplyModifiedProperties();
+        }
+
+        #endregion
+
+        #region Private Helpers
+
+        private void DrawBakeSection(SpriteSheetAsset sheet)
+        {
+            EditorGUILayout.LabelField("시트 굽기", EditorStyles.boldLabel);
+
+            SerializedProperty folderProperty = _bakeSettings.FindPropertyRelative("sourceFolder");
+            DefaultAsset folder = string.IsNullOrEmpty(folderProperty.stringValue) ? null : AssetDatabase.LoadAssetAtPath<DefaultAsset>(folderProperty.stringValue);
+
+            EditorGUI.BeginChangeCheck();
+            DefaultAsset picked = (DefaultAsset)EditorGUILayout.ObjectField(new GUIContent("Source Folder", "프레임 이미지가 들어 있는 폴더. Project 창에서 폴더를 끌어다 놓으세요."), folder, typeof(DefaultAsset), false);
+            if (EditorGUI.EndChangeCheck())
+            {
+                string path = picked != null ? AssetDatabase.GetAssetPath(picked) : string.Empty;
+                if (picked == null || AssetDatabase.IsValidFolder(path))
+                {
+                    folderProperty.stringValue = path;
+                    serializedObject.ApplyModifiedProperties();
+                    RefreshStatus();
+                }
+                else
+                {
+                    Debug.LogWarning("[SpriteSheet] 폴더를 넣어 주세요.");
+                }
+            }
+
+            //== 폴더 칸을 뺀 나머지 굽기 설정을 그립니다.
+            SerializedProperty iterator = _bakeSettings.Copy();
+            SerializedProperty end = iterator.GetEndProperty();
+            bool enterChildren = true;
+            EditorGUI.BeginChangeCheck();
+            while (iterator.NextVisible(enterChildren) && !SerializedProperty.EqualContents(iterator, end))
+            {
+                enterChildren = false;
+                if (iterator.name == "sourceFolder")
+                {
+                    continue;
+                }
+
+                if (iterator.name == "customPivot" && _bakeSettings.FindPropertyRelative("pivotMode").enumValueIndex != (int)SpritePivotMode.Custom)
+                {
+                    continue;
+                }
+
+                EditorGUILayout.PropertyField(iterator, true);
+            }
+
+            if (EditorGUI.EndChangeCheck())
+            {
+                serializedObject.ApplyModifiedProperties();
+                RefreshStatus();
+            }
+
+            DrawStatus(sheet);
+
+            using (new EditorGUI.DisabledScope(string.IsNullOrEmpty(folderProperty.stringValue)))
+            {
+                if (GUILayout.Button(_isStale ? "굽기 (다시 굽기 필요)" : "굽기", GUILayout.Height(26f)))
+                {
+                    serializedObject.ApplyModifiedProperties();
+                    _lastReport = SpriteSheetBaker.Bake(sheet);
+                    serializedObject.Update();
+                    RefreshStatus();
+                    LogReport(sheet, _lastReport);
+
+                    //== 오래 걸린 작업과 진행 표시줄 뒤에는 레이아웃이 어긋나므로 이번 그리기를 끝냅니다.
+                    GUIUtility.ExitGUI();
+                }
+            }
+
+            DrawReport(_lastReport);
+        }
+
+        private void DrawStatus(SpriteSheetAsset sheet)
+        {
+            if (string.IsNullOrEmpty(sheet.BakeSettings.sourceFolder))
+            {
+                EditorGUILayout.HelpBox("Source Folder 에 프레임 이미지 폴더를 넣고 굽기를 누르세요.", MessageType.Info);
+                return;
+            }
+
+            if (_isStale)
+            {
+                string message = string.IsNullOrEmpty(sheet.BakedSignature)
+                    ? $"아직 굽지 않았습니다. 원본 이미지 {_sourceCount} 장."
+                    : $"원본 이미지나 설정이 바뀌었습니다. 다시 구워야 합니다. 원본 이미지 {_sourceCount} 장.";
+                EditorGUILayout.HelpBox(message, MessageType.Warning);
+                return;
+            }
+
+            EditorGUILayout.HelpBox($"최신 상태입니다. 프레임 {sheet.Frames.Count} 개, 텍스처 {sheet.Pages.Count} 장.", MessageType.None);
+        }
+
+        private static void DrawReport(SpriteSheetBaker.Report report)
+        {
+            if (report == null)
+            {
+                return;
+            }
+
+            if (!report.Success)
+            {
+                EditorGUILayout.HelpBox("굽기 실패: " + report.Error, MessageType.Error);
+                return;
+            }
+
+            List<string> lines = new List<string>
+            {
+                $"프레임 {report.FrameCount} 개 (텍스처에 들어간 이미지 {report.UniqueCount} 개), 텍스처 {report.PageCount} 장."
+            };
+
+            if (report.Added.Count > 0)
+            {
+                lines.Add("새 프레임: " + string.Join(", ", report.Added));
+            }
+
+            if (report.Removed.Count > 0)
+            {
+                lines.Add("사라진 프레임(이 이름을 쓰는 애니메이션 칸은 비어 보입니다): " + string.Join(", ", report.Removed));
+            }
+
+            lines.AddRange(report.Warnings);
+            EditorGUILayout.HelpBox(string.Join("\n", lines), report.Removed.Count > 0 || report.Warnings.Count > 0 ? MessageType.Warning : MessageType.Info);
+        }
+
+        private static void LogReport(SpriteSheetAsset sheet, SpriteSheetBaker.Report report)
+        {
+            if (report.Success)
+            {
+                Debug.Log($"[SpriteSheet] '{sheet.name}' 을 구웠습니다. 프레임 {report.FrameCount} 개, 텍스처 {report.PageCount} 장.", sheet);
+            }
+            else
+            {
+                Debug.LogError($"[SpriteSheet] '{sheet.name}' 굽기 실패: {report.Error}", sheet);
+            }
+        }
+
+        private void RefreshStatus()
+        {
+            if (target == null)
+            {
+                return;
+            }
+
+            SpriteSheetAsset sheet = (SpriteSheetAsset)target;
+            List<string> sources = SpriteSheetBaker.FindSourceImages(sheet);
+            _sourceCount = sources.Count;
+            _isStale = !string.IsNullOrEmpty(sheet.BakeSettings.sourceFolder)
+                && (string.IsNullOrEmpty(sheet.BakedSignature) || sheet.BakedSignature != SpriteSheetBaker.ComputeSignature(sheet, sources));
+            Repaint();
+        }
+
+        #endregion
+    }
+}

@@ -41,6 +41,11 @@ namespace Cocoa.Lib.SpriteAnimation
         [Tooltip("구운 텍스처. 프레임이 많으면 여러 장입니다.")]
         [SerializeField] private List<Texture2D> _pages = new List<Texture2D>();
 
+        [SerializeField] private SpriteSheetBakeSettings _bakeSettings = new SpriteSheetBakeSettings();
+
+        //== 마지막으로 구웠을 때의 원본 파일과 설정 요약. 원본이 바뀌었는지 판단하는 데 씁니다.
+        [SerializeField] private string _bakedSignature;
+
         #endregion
 
         #region Fields
@@ -75,6 +80,27 @@ namespace Cocoa.Lib.SpriteAnimation
         public List<Texture2D> Pages
         {
             get { return _pages; }
+        }
+
+        /// <summary>시트를 구울 때의 설정. 에디터 굽기 도구가 씁니다.</summary>
+        public SpriteSheetBakeSettings BakeSettings
+        {
+            get
+            {
+                if (_bakeSettings == null)
+                {
+                    _bakeSettings = new SpriteSheetBakeSettings();
+                }
+
+                return _bakeSettings;
+            }
+        }
+
+        /// <summary>마지막으로 구웠을 때의 원본 요약. 에디터 굽기 도구가 씁니다.</summary>
+        public string BakedSignature
+        {
+            get { return _bakedSignature; }
+            set { _bakedSignature = value; }
         }
 
         #endregion
