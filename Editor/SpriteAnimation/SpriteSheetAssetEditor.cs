@@ -50,25 +50,33 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             serializedObject.Update();
             SpriteSheetAsset sheet = (SpriteSheetAsset)target;
 
+            if (GUILayout.Button("편집 창 열기", GUILayout.Height(28f)))
+            {
+                SpriteAnimationWindow.Open(sheet);
+                GUIUtility.ExitGUI();
+            }
+
+            EditorGUILayout.HelpBox($"애니메이션 {sheet.Clips.Count} 개, 프레임 {sheet.Frames.Count} 개. 애니메이션과 이벤트, 기준점은 편집 창에서 다룹니다(메뉴 Cocoa > Lib > Sprite Animation, 또는 시트 더블클릭).", MessageType.None);
+            EditorGUILayout.Space();
+
             DrawBakeSection(sheet);
             EditorGUILayout.Space();
 
-            EditorGUILayout.LabelField("애니메이션", EditorStyles.boldLabel);
             EditorGUILayout.PropertyField(_defaultFps);
-            EditorGUILayout.PropertyField(_clips, true);
-            EditorGUILayout.Space();
 
-            _showFrames = EditorGUILayout.Foldout(_showFrames, $"프레임 ({sheet.Frames.Count})", true);
+            //== 원본 데이터는 접어 두고, 필요할 때만 직접 고칩니다.
+            _showFrames = EditorGUILayout.Foldout(_showFrames, "원본 데이터 (애니메이션, 프레임, 텍스처)", true);
             if (_showFrames)
             {
                 EditorGUI.indentLevel++;
+                EditorGUILayout.PropertyField(_clips, true);
                 EditorGUILayout.PropertyField(_frames, true);
-                EditorGUI.indentLevel--;
-            }
+                using (new EditorGUI.DisabledScope(true))
+                {
+                    EditorGUILayout.PropertyField(_pages, true);
+                }
 
-            using (new EditorGUI.DisabledScope(true))
-            {
-                EditorGUILayout.PropertyField(_pages, true);
+                EditorGUI.indentLevel--;
             }
 
             serializedObject.ApplyModifiedProperties();

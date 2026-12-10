@@ -1,0 +1,424 @@
+using System;
+using System.Collections.Generic;
+using UnityEditor;
+using UnityEditorInternal;
+using UnityEngine;
+
+using Cocoa.Lib.SpriteAnimation;
+
+namespace Cocoa.Lib.Editor.SpriteAnimation
+{
+    //== 오른쪽 패널. 애니메이션 목록, 고른 애니메이션의 설정과 칸 목록(끌어서 순서 바꾸기, 프레임 놓기)을 다룹니다.
+    public sealed partial class SpriteAnimationWindow
+    {
+        #region Fields
+
+        private Vector2 _clipListScroll;
+        private Vector2 _clipFrameScroll;
+        private ReorderableList _clipFrameList;
+        private int _clipFrameListClip = -1;
+
+        #endregion
+
+        #region Private Helpers - Clip Panel
+
+        private void DrawClipPanel(Rect area)
+        {
+            GUILayout.BeginArea(new Rect(area.x + 6f, area.y + 2f, area.width - 10f, area.height - 4f));
+
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Label("애니메이션", EditorStyles.boldLabel);
+                GUILayout.FlexibleSpace();
+                if (GUILayout.Button(new GUIContent("+", "빈 애니메이션 추가"), EditorStyles.miniButtonLeft, GUILayout.Width(24f)))
+                {
+                    AddClip("new", new List<string>());
+                }
+
+                using (new EditorGUI.DisabledScope(SelectedClip == null))
+                {
+                    if (GUILayout.Button(new GUIContent("복제", "고른 애니메이션 복제"), EditorStyles.miniButtonMid, GUILayout.Width(40f)))
+                    {
+                        DuplicateSelectedClip();
+                    }
+
+                    if (GUILayout.Button(new GUIContent("-", "고른 애니메이션 삭제"), EditorStyles.miniButtonRight, GUILayout.Width(24f)))
+                    {
+                        DeleteSelectedClip();
+                    }
+                }
+            }
+
+            DrawClipList();
+            EditorGUILayout.Space(4f);
+
+            SerializedProperty clipProperty = SelectedClipProperty;
+            if (clipProperty != null)
+            {
+                if (!IsSelectedClipValid)
+                {
+                    EditorGUILayout.HelpBox("이름이 비었거나 다른 애니메이션과 겹쳐 미리보기와 재생이 되지 않습니다. 이름을 고치세요.", MessageType.Warning);
+                }
+
+                DrawClipSettings(clipProperty);
+                EditorGUILayout.Space(4f);
+                DrawClipFrames(clipProperty);
+            }
+            else
+            {
+                EditorGUILayout.HelpBox("가운데에서 프레임을 골라 \"새 애니메이션\" 을 누르세요.", MessageType.Info);
+            }
+
+            GUILayout.EndArea();
+        }
+
+        private void DrawClipList()
+        {
+            _clipListScroll = EditorGUILayout.BeginScrollView(_clipListScroll, GUILayout.Height(120f));
+            for (int i = 0; i < _sheet.Clips.Count; i++)
+            {
+                SpriteClip clip = _sheet.Clips[i];
+                string name = string.IsNullOrEmpty(clip?.name) ? "(이름 없음)" : clip.name;
+                int count = clip?.frames?.Count ?? 0;
+                string label = $"{name}   {count} 칸{(clip != null && clip.loop ? " · 반복" : string.Empty)}";
+                Rect row = GUILayoutUtility.GetRect(new GUIContent(label), EditorStyles.label, GUILayout.ExpandWidth(true));
+                if (i == _selectedClip)
+                {
+                    EditorGUI.DrawRect(row, new Color(0.24f, 0.48f, 0.9f, 0.3f));
+                }
+
+                //== 같은 이름이 앞에 있거나 이름이 비면 빨간색으로 보여 줍니다.
+                bool isInvalid = clip == null || string.IsNullOrEmpty(clip.name) || _sheet.FindClip(clip.name) != clip;
+                Color previous = GUI.color;
+                if (isInvalid)
+                {
+                    GUI.color = new Color(1f, 0.55f, 0.55f);
+                }
+
+                if (GUI.Button(row, new GUIContent(label, isInvalid ? "이름이 비었거나 다른 애니메이션과 겹칩니다. 이 이름으로는 재생되지 않습니다." : string.Empty), i == _selectedClip ? EditorStyles.boldLabel : EditorStyles.label))
+                {
+                    ClearFocus();
+                    _selectedClip = i;
+                    _selectedClipFrame = -1;
+                    _clipFrameList = null;
+                    _previewLoop = clip == null || clip.loop;
+                    RestartPreview();
+                }
+
+                GUI.color = previous;
+            }
+
+            EditorGUILayout.EndScrollView();
+        }
+
+        private void DrawClipSettings(SerializedProperty clipProperty)
+        {
+            SerializedProperty nameProperty = clipProperty.FindPropertyRelative("name");
+            EditorGUI.BeginChangeCheck();
+            string newName = EditorGUILayout.DelayedTextField("이름", nameProperty.stringValue);
+            if (EditorGUI.EndChangeCheck())
+            {
+                newName = newName.Trim();
+                List<string> others = SpriteEditorGui.GetClipNames(_sheet);
+                others.Remove(nameProperty.stringValue);
+                if (newName.Length == 0)
+                {
+                    ShowNotification(new GUIContent("이름을 비울 수 없습니다."));
+                }
+                else if (others.Contains(newName))
+                {
+                    ShowNotification(new GUIContent($"'{newName}' 은 이미 있습니다."));
+                }
+                else
+                {
+                    nameProperty.stringValue = newName;
+                }
+            }
+
+            EditorGUILayout.PropertyField(clipProperty.FindPropertyRelative("fps"), new GUIContent("FPS", $"0 이하면 시트 기본값 {_sheet.DefaultFps} 을 씁니다."));
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                SerializedProperty loop = clipProperty.FindPropertyRelative("loop");
+                SerializedProperty pingPong = clipProperty.FindPropertyRelative("pingPong");
+                EditorGUILayout.PropertyField(loop, new GUIContent("반복", "미리보기와 자동 재생에서 반복합니다."), GUILayout.Width(110f));
+                EditorGUILayout.PropertyField(pingPong, new GUIContent("왕복", "끝까지 간 뒤 거꾸로 돌아옵니다."), GUILayout.Width(110f));
+                GUILayout.FlexibleSpace();
+                if (IsSelectedClipValid)
+                {
+                    GUILayout.Label($"{_sheet.GetClipDuration(SelectedClip.name):0.###} 초", EditorStyles.miniLabel);
+                }
+            }
+        }
+
+        private void DrawClipFrames(SerializedProperty clipProperty)
+        {
+            SerializedProperty frames = clipProperty.FindPropertyRelative("frames");
+            if (_clipFrameList == null || _clipFrameListClip != _selectedClip || _clipFrameList.serializedProperty.serializedObject != _serialized)
+            {
+                BuildClipFrameList(frames);
+            }
+            else
+            {
+                _clipFrameList.serializedProperty = frames;
+            }
+
+            _clipFrameList.index = _selectedClipFrame;
+            _clipFrameScroll = EditorGUILayout.BeginScrollView(_clipFrameScroll);
+            _clipFrameList.DoLayoutList();
+            EditorGUILayout.EndScrollView();
+
+            //== 프레임 격자에서 끌어온 프레임을 놓으면 끝에 추가합니다.
+            Rect dropArea = GUILayoutUtility.GetLastRect();
+            HandleFrameDrop(dropArea);
+        }
+
+        private void BuildClipFrameList(SerializedProperty frames)
+        {
+            _clipFrameListClip = _selectedClip;
+            _clipFrameList = new ReorderableList(_serialized, frames, true, true, true, true)
+            {
+                elementHeight = 40f,
+                drawHeaderCallback = rect => GUI.Label(rect, "칸 (끌어서 순서 변경, 프레임을 여기로 끌어다 놓기)", EditorStyles.miniLabel),
+                drawElementCallback = DrawClipFrameElement,
+                onChangedCallback = list => _isListChanged = true,
+                onSelectCallback = list =>
+                {
+                    ClearFocus();
+                    _selectedClipFrame = list.index;
+                    SeekPreviewToClipFrame(list.index);
+                },
+                onReorderCallbackWithDetails = (list, oldIndex, newIndex) => _selectedClipFrame = newIndex,
+                onAddCallback = list =>
+                {
+                    //== 격자에서 고른 프레임이 있으면 그것을, 없으면 마지막 칸의 프레임을 하나 더 붙입니다.
+                    List<string> names = GetSelectedFrameNames();
+                    if (names.Count == 0)
+                    {
+                        if (_sheet.Frames.Count == 0)
+                        {
+                            ShowNotification(new GUIContent("시트에 프레임이 없습니다. 먼저 구우세요."));
+                            return;
+                        }
+
+                        SpriteClip clip = SelectedClip;
+                        string last = clip != null && clip.frames.Count > 0 ? clip.frames[clip.frames.Count - 1].frame : (_sheet.Frames.Count > 0 ? _sheet.Frames[0].name : string.Empty);
+                        names.Add(last);
+                    }
+
+                    AppendFramesToClip(names);
+                },
+                onRemoveCallback = list =>
+                {
+                    ReorderableList.defaultBehaviours.DoRemoveButton(list);
+                    _selectedClipFrame = Mathf.Min(list.index, list.serializedProperty.arraySize - 1);
+                },
+            };
+        }
+
+        private void DrawClipFrameElement(Rect rect, int index, bool isActive, bool isFocused)
+        {
+            SerializedProperty element = _clipFrameList.serializedProperty.GetArrayElementAtIndex(index);
+            SerializedProperty frameName = element.FindPropertyRelative("frame");
+            SerializedProperty duration = element.FindPropertyRelative("duration");
+            SerializedProperty events = element.FindPropertyRelative("events");
+
+            Rect thumb = new Rect(rect.x, rect.y + 3f, 34f, 34f);
+            SpriteEditorGui.DrawChecker(thumb);
+            int sheetFrame = _sheet.FindFrameIndex(frameName.stringValue);
+            SpriteEditorGui.DrawSpriteFit(thumb, _sheet.GetFrame(sheetFrame)?.sprite);
+
+            float line = EditorGUIUtility.singleLineHeight;
+            Rect nameRect = new Rect(thumb.xMax + 6f, rect.y + 2f, rect.width - thumb.width - 100f, line);
+            Color previous = GUI.color;
+            if (sheetFrame < 0)
+            {
+                GUI.color = new Color(1f, 0.55f, 0.55f);
+            }
+
+            if (GUI.Button(nameRect, new GUIContent($"{index}. {frameName.stringValue}", sheetFrame < 0 ? "시트에 없는 프레임입니다. 이 칸은 비어 보입니다." : "눌러서 프레임 바꾸기"), EditorStyles.popup))
+            {
+                ShowFramePicker(frameName);
+            }
+
+            GUI.color = previous;
+
+            Rect durationRect = new Rect(nameRect.xMax + 4f, rect.y + 2f, 88f, line);
+            float labelWidth = EditorGUIUtility.labelWidth;
+            EditorGUIUtility.labelWidth = 34f;
+            EditorGUI.BeginChangeCheck();
+            float value = EditorGUI.FloatField(durationRect, new GUIContent("길이", "이 칸의 길이(프레임 단위). 2 면 두 프레임 동안 멈춥니다. 0 이하는 1 로 봅니다."), duration.floatValue);
+            if (EditorGUI.EndChangeCheck())
+            {
+                duration.floatValue = value > 0f && !float.IsInfinity(value) ? value : 1f;
+            }
+            EditorGUIUtility.labelWidth = labelWidth;
+
+            if (events.arraySize > 0)
+            {
+                List<string> names = new List<string>();
+                for (int i = 0; i < events.arraySize; i++)
+                {
+                    names.Add(events.GetArrayElementAtIndex(i).FindPropertyRelative("name").stringValue);
+                }
+
+                GUI.Label(new Rect(nameRect.x, rect.y + line + 4f, rect.width - thumb.width - 6f, line), "⚑ " + string.Join(", ", names), EditorStyles.miniLabel);
+            }
+        }
+
+        private void ShowFramePicker(SerializedProperty frameName)
+        {
+            string path = frameName.propertyPath;
+            GenericMenu menu = new GenericMenu();
+            foreach (SpriteFrame frame in _sheet.Frames)
+            {
+                if (frame == null || string.IsNullOrEmpty(frame.name))
+                {
+                    continue;
+                }
+
+                string value = frame.name;
+                menu.AddItem(new GUIContent(value.Replace('/', '∕')), value == frameName.stringValue, () =>
+                {
+                    _serialized.Update();
+                    _serialized.FindProperty(path).stringValue = value;
+                    if (_serialized.ApplyModifiedProperties())
+                    {
+                        OnSheetEdited();
+                    }
+                });
+            }
+
+            menu.ShowAsContext();
+        }
+
+        private void HandleFrameDrop(Rect dropArea)
+        {
+            UnityEngine.Event current = UnityEngine.Event.current;
+            if (!dropArea.Contains(current.mousePosition) || !(DragAndDrop.GetGenericData(DragKey) is List<string> names))
+            {
+                return;
+            }
+
+            if (current.type == EventType.DragUpdated)
+            {
+                DragAndDrop.visualMode = DragAndDropVisualMode.Copy;
+                current.Use();
+            }
+            else if (current.type == EventType.DragPerform)
+            {
+                DragAndDrop.AcceptDrag();
+                AppendFramesToClip(names);
+                current.Use();
+            }
+        }
+
+        #endregion
+
+        #region Private Helpers - Clip Edits
+
+        private void CreateClipFromSelection()
+        {
+            List<string> names = GetSelectedFrameNames();
+            string name = SpriteEditorGui.MakeUnique(SpriteEditorGui.SuggestClipName(names), SpriteEditorGui.GetClipNames(_sheet));
+            AddClip(name, names);
+        }
+
+        private void AddClip(string name, List<string> frameNames)
+        {
+            ClearFocus();
+            name = SpriteEditorGui.MakeUnique(name, SpriteEditorGui.GetClipNames(_sheet));
+            SerializedProperty clips = _serialized.FindProperty("_clips");
+            int index = clips.arraySize;
+            clips.InsertArrayElementAtIndex(index);
+
+            //== 새 요소는 마지막 요소를 복사해 만들어지므로 값을 모두 직접 정합니다.
+            SerializedProperty clip = clips.GetArrayElementAtIndex(index);
+            clip.FindPropertyRelative("name").stringValue = name;
+            clip.FindPropertyRelative("fps").floatValue = 0f;
+            clip.FindPropertyRelative("loop").boolValue = true;
+            clip.FindPropertyRelative("pingPong").boolValue = false;
+            SerializedProperty frames = clip.FindPropertyRelative("frames");
+            frames.ClearArray();
+            for (int i = 0; i < frameNames.Count; i++)
+            {
+                frames.InsertArrayElementAtIndex(i);
+                InitClipFrame(frames.GetArrayElementAtIndex(i), frameNames[i]);
+            }
+
+            _serialized.ApplyModifiedProperties();
+            _selectedClip = index;
+            _selectedClipFrame = -1;
+            _clipFrameList = null;
+            _previewLoop = true;
+            _sheet.MarkDirty();
+            RestartPreview();
+        }
+
+        private void AppendFramesToClip(List<string> frameNames)
+        {
+            SerializedProperty clip = SelectedClipProperty;
+            if (clip == null || frameNames.Count == 0)
+            {
+                return;
+            }
+
+            SerializedProperty frames = clip.FindPropertyRelative("frames");
+            foreach (string frameName in frameNames)
+            {
+                int index = frames.arraySize;
+                frames.InsertArrayElementAtIndex(index);
+                InitClipFrame(frames.GetArrayElementAtIndex(index), frameName);
+            }
+
+            _serialized.ApplyModifiedProperties();
+            _selectedClipFrame = frames.arraySize - 1;
+            OnSheetEdited();
+        }
+
+        private static void InitClipFrame(SerializedProperty element, string frameName)
+        {
+            element.FindPropertyRelative("frame").stringValue = frameName;
+            element.FindPropertyRelative("duration").floatValue = 1f;
+            element.FindPropertyRelative("events").ClearArray();
+        }
+
+        private void DuplicateSelectedClip()
+        {
+            ClearFocus();
+            SerializedProperty clips = _serialized.FindProperty("_clips");
+            string name = SpriteEditorGui.MakeUnique(SelectedClip.name + "_copy", SpriteEditorGui.GetClipNames(_sheet));
+            clips.InsertArrayElementAtIndex(_selectedClip);
+
+            //== 복제본은 바로 뒤에 들어가며 내용이 같으므로 이름만 바꿉니다.
+            int index = _selectedClip + 1;
+            clips.GetArrayElementAtIndex(index).FindPropertyRelative("name").stringValue = name;
+            _serialized.ApplyModifiedProperties();
+            _selectedClip = index;
+            _clipFrameList = null;
+            _sheet.MarkDirty();
+            RestartPreview();
+        }
+
+        private void DeleteSelectedClip()
+        {
+            ClearFocus();
+            if (!EditorUtility.DisplayDialog("애니메이션 삭제", $"'{SelectedClip.name}' 을 지울까요? Undo 로 되돌릴 수 있습니다.", "삭제", "취소"))
+            {
+                GUIUtility.ExitGUI();
+                return;
+            }
+
+            SerializedProperty clips = _serialized.FindProperty("_clips");
+            clips.DeleteArrayElementAtIndex(_selectedClip);
+            _serialized.ApplyModifiedProperties();
+            _selectedClip = Mathf.Min(_selectedClip, clips.arraySize - 1);
+            _selectedClipFrame = -1;
+            _clipFrameList = null;
+            _sheet.MarkDirty();
+            RestartPreview();
+            GUIUtility.ExitGUI();
+        }
+
+        #endregion
+    }
+}

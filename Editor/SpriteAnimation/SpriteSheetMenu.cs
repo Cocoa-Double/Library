@@ -6,7 +6,7 @@ using Cocoa.Lib.SpriteAnimation;
 namespace Cocoa.Lib.Editor.SpriteAnimation
 {
     /// <summary>
-    /// Project 창에서 프레임 이미지 폴더를 우클릭해 스프라이트 시트를 바로 만들고 굽습니다.
+    /// Project 창에서 프레임 이미지 폴더를 우클릭해 스프라이트 시트를 바로 만들고 굽습니다. 만든 뒤 편집 창을 엽니다.
     /// </summary>
     public static class SpriteSheetMenu
     {
@@ -18,14 +18,29 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         #region Menu Items
 
-        //== 폴더 옆에 "폴더이름.asset" 시트를 만들고 굽습니다. 같은 이름이 있으면 번호를 붙입니다.
         [MenuItem(FromFolderMenu, false, 211)]
         private static void CreateFromFolder()
         {
             string folder = GetSelectedFolder();
-            if (folder == null)
+            SpriteSheetAsset sheet = folder != null ? CreateSheet(folder) : null;
+            if (sheet != null)
             {
-                return;
+                SpriteAnimationWindow.Open(sheet);
+            }
+        }
+
+        #endregion
+
+        #region Public API
+
+        /// <summary>
+        /// 폴더 옆에 "폴더이름.asset" 시트를 만들고 굽습니다. 같은 이름이 있으면 번호를 붙입니다. 실패하면 로그를 남기고 만든 시트는 그대로 둡니다.
+        /// </summary>
+        public static SpriteSheetAsset CreateSheet(string folder)
+        {
+            if (string.IsNullOrEmpty(folder) || folder == "Assets" || !AssetDatabase.IsValidFolder(folder))
+            {
+                return null;
             }
 
             string parent = System.IO.Path.GetDirectoryName(folder)?.Replace('\\', '/');
@@ -44,7 +59,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             Selection.activeObject = sheet;
             EditorGUIUtility.PingObject(sheet);
+            return sheet;
         }
+
+        #endregion
+
+        #region Menu Validation
 
         [MenuItem(FromFolderMenu, true)]
         private static bool ValidateCreateFromFolder()

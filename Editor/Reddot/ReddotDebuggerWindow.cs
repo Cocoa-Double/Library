@@ -13,7 +13,7 @@ namespace Cocoa.Lib.Editor.Reddot
     /// <remarks>
     /// 줄마다 "키  자기/합계" 를 보여 줍니다. + 는 자기 개수 1 증가, - 는 1 감소, 0 은 자기 개수만 끄기, C 는 아래까지 모두 끄기(Clear) 입니다.
     /// 부모가 여럿인 레드닷은 여러 곳에 나타나며 이름 뒤에 ↗ 표시가 붙습니다. 플레이 중이 아니면 목록 에셋의 구조만 보여 줍니다.
-    /// 메뉴: Window > Cocoa > Reddot Debugger
+    /// 메뉴: Cocoa > Lib > Reddot Debugger
     /// </remarks>
     public sealed class ReddotDebuggerWindow : EditorWindow, ISerializationCallbackReceiver
     {
@@ -43,7 +43,7 @@ namespace Cocoa.Lib.Editor.Reddot
 
         #region Public API
 
-        [MenuItem("Window/Cocoa/Reddot Debugger")]
+        [MenuItem("Cocoa/Lib/Reddot Debugger", priority = 120)]
         public static void Open()
         {
             GetWindow<ReddotDebuggerWindow>("Reddot");
