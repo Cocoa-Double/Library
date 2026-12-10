@@ -1,0 +1,25 @@
+{
+    "name": "CocoaLib.SpriteAnimation.UI",
+    "rootNamespace": "Cocoa.Lib.SpriteAnimation",
+    "references": [
+        "CocoaLib",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "COCOALIB_UGUI"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.ugui",
+            "expression": "2.0.0",
+            "define": "COCOALIB_UGUI"
+        }
+    ],
+    "noEngineReferences": false
+}
