@@ -42,6 +42,38 @@ namespace Cocoa.Lib.Spine
     {
         #region Nested Types
 
+        //== SpineHandle.OnEnd(Action<SpinePlayResult>) 와 공통 핸들의 OnEnd(Action<AnimationEndReason>) 를 감싸는 람다 없이
+        //== 한 목록에 등록 순서대로 담기 위한 구조체입니다.
+        private readonly struct EndCallback
+        {
+            private readonly Action<SpinePlayResult> _result;
+            private readonly Action<AnimationEndReason> _reason;
+
+            public EndCallback(Action<SpinePlayResult> result)
+            {
+                _result = result;
+                _reason = null;
+            }
+
+            public EndCallback(Action<AnimationEndReason> reason)
+            {
+                _result = null;
+                _reason = reason;
+            }
+
+            public void Invoke(SpinePlayResult value)
+            {
+                if (_result != null)
+                {
+                    _result(value);
+                }
+                else
+                {
+                    _reason((AnimationEndReason)value);
+                }
+            }
+        }
+
         //== 재생 하나의 기록. 끝난 기록은 다음 재생 때 정리되어 풀로 돌아가며, 핸들은 ID 로만 찾으므로 재사용해도 안전합니다.
         //== TrackEntry 구독 델리게이트는 기록을 만들 때 한 번만 만들어 재사용합니다.
         private sealed class PlayEntry
@@ -67,13 +99,18 @@ namespace Cocoa.Lib.Spine
             public bool IsResolved;
             public SpinePlayResult Result;
 
-            public Action<SpinePlayResult> OnEnd;
-            public Action OnComplete;
-            public Action OnInterrupt;
-            public Action<string> OnAnyEvent;
+            //== 이 기록의 콜백을 부르는 중인 깊이. 0 보다 크면 콜백 안에서 Play 가 불려도 이 기록은 풀로 돌아가지 않습니다.
+            public int InvokeDepth;
 
-            //== 이벤트 콜백은 거는 재생이 많지 않아 처음 등록할 때 만듭니다.
-            public Dictionary<string, Action> EventCallbacks;
+            //== 콜백은 모두 리스트로 들고 기록과 함께 풀에서 재사용합니다. 멀티캐스트 델리게이트를 합치지 않아
+            //== 등록과 호출에 할당이 없고, 한 구독자의 예외가 나머지를 막지 않으며, 구독자 사이에서 끝났는지 다시 확인할 수 있습니다.
+            public readonly List<EndCallback> Ends = new List<EndCallback>();
+            public readonly List<Action> Completes = new List<Action>();
+            public readonly List<Action> Interrupts = new List<Action>();
+            public readonly List<Action<string>> AnyEvents = new List<Action<string>>();
+
+            //== 이벤트 이름별 구독자. 이벤트를 쓰는 재생에서 처음 만들고, 이후에는 비우기만 해 다음 재생에서 다시 씁니다.
+            public Dictionary<string, List<Action>> EventCallbacks;
 
 #if COCOALIB_UNITASK
             //== WaitAsync 를 처음 부를 때 만듭니다. 여러 곳에서 함께 기다릴 수 있습니다.
@@ -101,6 +138,7 @@ namespace Cocoa.Lib.Spine
                 TrackEntry = null;
                 IsResolved = false;
                 Result = default;
+                InvokeDepth = 0;
                 ClearCallbacks();
 #if COCOALIB_UNITASK
                 Completion = null;
@@ -109,11 +147,17 @@ namespace Cocoa.Lib.Spine
 
             public void ClearCallbacks()
             {
-                OnEnd = null;
-                OnComplete = null;
-                OnInterrupt = null;
-                OnAnyEvent = null;
-                EventCallbacks = null;
+                Ends.Clear();
+                Completes.Clear();
+                Interrupts.Clear();
+                AnyEvents.Clear();
+                if (EventCallbacks != null)
+                {
+                    foreach (List<Action> subscribers in EventCallbacks.Values)
+                    {
+                        subscribers.Clear();
+                    }
+                }
             }
 
             private void OnTrackComplete(SpineTrackEntry trackEntry)
@@ -150,6 +194,7 @@ namespace Cocoa.Lib.Spine
         private readonly Func<bool> _isOwnerAlive;
         private readonly Dictionary<long, PlayEntry> _entries = new Dictionary<long, PlayEntry>();
         private readonly List<long> _pruneBuffer = new List<long>();
+        private readonly Stack<List<PlayEntry>> _cancelBuffers = new Stack<List<PlayEntry>>();
         private readonly Stack<PlayEntry> _entryPool = new Stack<PlayEntry>();
         private long _idCounter;
 
@@ -245,24 +290,27 @@ namespace Cocoa.Lib.Spine
         /// </summary>
         public void CancelAll()
         {
-            //== 취소 콜백 안에서 Play 가 불려도 순회가 깨지지 않도록 목록을 먼저 떠 둡니다.
-            List<PlayEntry> active = null;
+            //== 취소 콜백 안에서 Play 나 CancelAll 이 불려도 순회가 깨지지 않도록 풀에서 빌린 목록에 먼저 떠 둡니다.
+            List<PlayEntry> active = _cancelBuffers.Count > 0 ? _cancelBuffers.Pop() : new List<PlayEntry>();
             foreach (PlayEntry entry in _entries.Values)
             {
                 if (!entry.IsResolved)
                 {
-                    (active ?? (active = new List<PlayEntry>())).Add(entry);
+                    active.Add(entry);
                 }
             }
 
-            if (active == null)
+            try
             {
-                return;
+                for (int i = 0; i < active.Count; i++)
+                {
+                    Resolve(active[i], SpinePlayResult.Canceled);
+                }
             }
-
-            for (int i = 0; i < active.Count; i++)
+            finally
             {
-                Resolve(active[i], SpinePlayResult.Canceled);
+                active.Clear();
+                _cancelBuffers.Push(active);
             }
         }
 
@@ -330,10 +378,18 @@ namespace Cocoa.Lib.Spine
 
         void IAnimationHandleSource.AddEnd(long id, Action<AnimationEndReason> callback)
         {
-            if (callback != null)
+            if (callback == null || !_entries.TryGetValue(id, out PlayEntry entry))
             {
-                AddEnd(id, result => callback((AnimationEndReason)result));
+                return;
             }
+
+            if (entry.IsResolved)
+            {
+                SafeInvoke(callback, (AnimationEndReason)entry.Result);
+                return;
+            }
+
+            entry.Ends.Add(new EndCallback(callback));
         }
 
         void IAnimationHandleSource.AddComplete(long id, Action callback)
@@ -390,7 +446,7 @@ namespace Cocoa.Lib.Spine
                 return;
             }
 
-            entry.OnEnd += callback;
+            entry.Ends.Add(new EndCallback(callback));
         }
 
         internal void AddComplete(long id, Action callback)
@@ -410,7 +466,7 @@ namespace Cocoa.Lib.Spine
                 return;
             }
 
-            entry.OnComplete += callback;
+            entry.Completes.Add(callback);
         }
 
         internal void AddInterrupt(long id, Action callback)
@@ -430,7 +486,7 @@ namespace Cocoa.Lib.Spine
                 return;
             }
 
-            entry.OnInterrupt += callback;
+            entry.Interrupts.Add(callback);
         }
 
         internal void AddEvent(long id, string eventName, Action callback)
@@ -459,11 +515,16 @@ namespace Cocoa.Lib.Spine
 
             if (entry.EventCallbacks == null)
             {
-                entry.EventCallbacks = new Dictionary<string, Action>();
+                entry.EventCallbacks = new Dictionary<string, List<Action>>(StringComparer.Ordinal);
             }
 
-            entry.EventCallbacks.TryGetValue(eventName, out Action existing);
-            entry.EventCallbacks[eventName] = existing + callback;
+            if (!entry.EventCallbacks.TryGetValue(eventName, out List<Action> subscribers))
+            {
+                subscribers = new List<Action>();
+                entry.EventCallbacks.Add(eventName, subscribers);
+            }
+
+            subscribers.Add(callback);
         }
 
         internal void AddAnyEvent(long id, Action<string> callback)
@@ -473,7 +534,7 @@ namespace Cocoa.Lib.Spine
                 return;
             }
 
-            entry.OnAnyEvent += callback;
+            entry.AnyEvents.Add(callback);
         }
 
         internal void Cancel(long id)
@@ -637,15 +698,23 @@ namespace Cocoa.Lib.Spine
                 return;
             }
 
+            //== 앞 구독자가 재생을 끝내거나 취소하면 남은 구독자는 부르지 않습니다.
+            //== 부르는 동안에는 InvokeDepth 로 이 기록이 풀로 돌아가 다른 재생에 재사용되지 않게 막습니다.
             string name = spineEvent.Data.Name;
-            if (entry.EventCallbacks != null && entry.EventCallbacks.TryGetValue(name, out Action callback))
+            long id = entry.Id;
+            entry.InvokeDepth++;
+            try
             {
-                SafeInvoke(callback);
-            }
+                if (entry.EventCallbacks != null && entry.EventCallbacks.TryGetValue(name, out List<Action> subscribers))
+                {
+                    InvokeWhilePending(entry, id, subscribers);
+                }
 
-            if (entry.OnAnyEvent != null)
+                InvokeWhilePending(entry, id, entry.AnyEvents, name);
+            }
+            finally
             {
-                SafeInvoke(entry.OnAnyEvent, name);
+                entry.InvokeDepth--;
             }
         }
 
@@ -677,26 +746,32 @@ namespace Cocoa.Lib.Spine
 
         private void Notify(PlayEntry entry)
         {
-            //== 콜백 안에서 다시 Play 하면 이 기록이 정리되어 풀로 돌아갈 수 있으므로, 필요한 값을 모두 먼저 떼어 냅니다.
+            //== 콜백을 부르는 동안에는 InvokeDepth 로 이 기록이 풀로 돌아가지 않으므로 목록을 그대로 돌며 부르고 끝나면 비웁니다.
+            //== 이미 끝난 기록이라 콜백 안에서 새로 거는 종료 콜백은 목록에 쌓이지 않고 바로 불립니다.
             SpinePlayResult result = entry.Result;
 #if COCOALIB_UNITASK
             UniTaskCompletionSource<SpinePlayResult> completion = entry.Completion;
 #endif
-            Action onInterrupt = entry.OnInterrupt;
-            Action onComplete = entry.OnComplete;
-            Action<SpinePlayResult> onEnd = entry.OnEnd;
+            entry.InvokeDepth++;
+            try
+            {
+                if (result == SpinePlayResult.Interrupted)
+                {
+                    InvokeAll(entry.Interrupts);
+                }
+                else if (result == SpinePlayResult.Completed)
+                {
+                    InvokeAll(entry.Completes);
+                }
+
+                InvokeAll(entry.Ends, result);
+            }
+            finally
+            {
+                entry.InvokeDepth--;
+            }
+
             entry.ClearCallbacks();
-
-            if (result == SpinePlayResult.Interrupted)
-            {
-                SafeInvoke(onInterrupt);
-            }
-            else if (result == SpinePlayResult.Completed)
-            {
-                SafeInvoke(onComplete);
-            }
-
-            SafeInvoke(onEnd, result);
 
 #if COCOALIB_UNITASK
             completion?.TrySetResult(result);
@@ -760,7 +835,7 @@ namespace Cocoa.Lib.Spine
             _pruneBuffer.Clear();
             foreach (KeyValuePair<long, PlayEntry> pair in _entries)
             {
-                if (pair.Value.IsResolved && !_pendingNotifications.Contains(pair.Value))
+                if (pair.Value.IsResolved && pair.Value.InvokeDepth == 0 && !_pendingNotifications.Contains(pair.Value))
                 {
                     _pruneBuffer.Add(pair.Key);
                 }
@@ -840,6 +915,57 @@ namespace Cocoa.Lib.Spine
             }
         }
 #endif
+
+        private static bool IsPending(PlayEntry entry, long id)
+        {
+            return entry.Id == id && !entry.IsResolved;
+        }
+
+        //== 구독자를 차례로 부르되, 앞 구독자가 재생을 끝내거나 취소하면 남은 구독자는 부르지 않습니다.
+        //== 부르기 시작할 때의 개수만 부르므로 콜백 안에서 더한 구독자는 이번 이벤트에 섞이지 않습니다. 할당하지 않습니다.
+        private static void InvokeWhilePending(PlayEntry entry, long id, List<Action> list)
+        {
+            int count = list.Count;
+            for (int i = 0; i < count && i < list.Count && IsPending(entry, id); i++)
+            {
+                SafeInvoke(list[i]);
+            }
+        }
+
+        private static void InvokeWhilePending<T>(PlayEntry entry, long id, List<Action<T>> list, T value)
+        {
+            int count = list.Count;
+            for (int i = 0; i < count && i < list.Count && IsPending(entry, id); i++)
+            {
+                SafeInvoke(list[i], value);
+            }
+        }
+
+        //== 종료 콜백 목록을 모두 부릅니다. 한 구독자의 예외가 나머지를 막지 않고, 할당하지 않습니다.
+        private static void InvokeAll(List<Action> list)
+        {
+            int count = list.Count;
+            for (int i = 0; i < count && i < list.Count; i++)
+            {
+                SafeInvoke(list[i]);
+            }
+        }
+
+        private static void InvokeAll(List<EndCallback> list, SpinePlayResult result)
+        {
+            int count = list.Count;
+            for (int i = 0; i < count && i < list.Count; i++)
+            {
+                try
+                {
+                    list[i].Invoke(result);
+                }
+                catch (Exception e)
+                {
+                    Log.Error($"[SpineAnimator] 콜백에서 예외 발생: {e}", LogColor.Red);
+                }
+            }
+        }
 
         private static void SafeInvoke(Action callback)
         {

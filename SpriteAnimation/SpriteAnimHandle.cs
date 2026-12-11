@@ -22,6 +22,17 @@ namespace Cocoa.Lib.SpriteAnimation
     /// 앞 구독자가 콜백 안에서 재생을 끝내거나 취소하면 같은 이벤트의 남은 구독자는 불리지 않습니다.
     /// 끝난 재생의 기록은 같은 상태에서 다음 재생을 시작하거나 Update 가 끝날 때 정리되므로 그 뒤에 거는 콜백은 호출되지 않습니다.
     /// 이미 끝났지만 정리되기 전이면 OnEnd, OnComplete, OnInterrupt 는 결과에 맞춰 바로 호출됩니다.
+    /// <para>
+    /// 할당: 재생기는 콜백을 기록과 함께 풀에서 재사용하는 목록에 담아, 등록·호출·재생 종료에 할당하지 않습니다(워밍업 뒤).
+    /// 남는 할당은 넘기는 델리게이트 자체입니다. 지역 변수나 this 를 잡는 람다, 메서드 이름을 그대로 넘기는 것(메서드 그룹)은 부를 때마다 델리게이트를 새로 만듭니다.
+    /// 매 프레임 재생하는 곳에서는 델리게이트를 필드에 한 번 만들어 두고 넘기세요.
+    /// <code>
+    /// private Action _onAttackEnd;
+    /// private void Awake() { _onAttackEnd = OnAttackEnd; }
+    /// private void Attack() { _animator.Play("attack").OnComplete(_onAttackEnd); }
+    /// </code>
+    /// WaitAsync 는 처음 기다릴 때 완료 소스를 하나 만듭니다.
+    /// </para>
     /// </remarks>
     public readonly struct SpriteAnimHandle
     {
@@ -118,11 +129,7 @@ namespace Cocoa.Lib.SpriteAnimation
         /// <summary>이름이 정확히 같은 이벤트가 발생할 때마다 호출합니다. 애니메이션에 없는 이벤트면 등록할 때 경고합니다.</summary>
         public SpriteAnimHandle OnEvent(string eventName, Action callback)
         {
-            if (callback != null)
-            {
-                _owner?.AddEvent(_id, eventName, _ => callback());
-            }
-
+            _owner?.AddEvent(_id, eventName, callback);
             return this;
         }
 
