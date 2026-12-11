@@ -5,6 +5,8 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 #endif
 
+using Cocoa.Lib.Common;
+
 namespace Cocoa.Lib.Spine
 {
     /// <summary>
@@ -61,6 +63,16 @@ namespace Cocoa.Lib.Spine
         {
             _owner = owner;
             _id = id;
+        }
+
+        #endregion
+
+        #region Operators
+
+        /// <summary>공통 핸들로 바꿉니다. IAnimationPlayer 로 다루는 코드에 넘길 때 씁니다.</summary>
+        public static implicit operator AnimationHandle(SpineHandle handle)
+        {
+            return new AnimationHandle(handle._owner, handle._id);
         }
 
         #endregion

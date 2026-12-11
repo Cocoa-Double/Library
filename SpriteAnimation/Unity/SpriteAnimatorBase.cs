@@ -1,6 +1,8 @@
 using System;
 using UnityEngine;
 
+using Cocoa.Lib.Common;
+
 namespace Cocoa.Lib.SpriteAnimation
 {
     /// <summary>
@@ -17,9 +19,10 @@ namespace Cocoa.Lib.SpriteAnimation
     /// </para>
     /// <para>
     /// Play, Queue 와 콜백 규칙은 SpriteAnimationState 와 같습니다. 직접 상태를 다루려면 State 를 쓰세요.
+    /// IAnimationPlayer 를 구현하므로 Spine 과 같은 코드로 다룰 수 있습니다(공통 핸들은 AnimationHandle).
     /// </para>
     /// </remarks>
-    public abstract class SpriteAnimatorBase : MonoBehaviour, ISpriteAnimationTickable
+    public abstract class SpriteAnimatorBase : MonoBehaviour, ISpriteAnimationTickable, IAnimationPlayer
     {
         #region Nested Types
 
@@ -255,6 +258,31 @@ namespace Cocoa.Lib.SpriteAnimation
         public bool HasAnimation(string animationName)
         {
             return _sheet != null && _sheet.HasClip(animationName);
+        }
+
+        #endregion
+
+        #region IAnimationPlayer
+
+        //== 공통 계약은 원래 API 를 그대로 부르고 SpriteAnimHandle 을 AnimationHandle 로 바꿔 돌려줍니다.
+        AnimationHandle IAnimationPlayer.Play(string animationName, bool loop, int track)
+        {
+            return Play(animationName, loop, track);
+        }
+
+        AnimationHandle IAnimationPlayer.Queue(string animationName, bool loop, int track, float delay)
+        {
+            return Queue(animationName, loop, track, delay);
+        }
+
+        AnimationHandle IAnimationPlayer.PlayFor(Func<bool> isOwnerAlive, string animationName, bool loop, int track)
+        {
+            return PlayFor(isOwnerAlive, animationName, loop, track);
+        }
+
+        AnimationHandle IAnimationPlayer.QueueFor(Func<bool> isOwnerAlive, string animationName, bool loop, int track, float delay)
+        {
+            return QueueFor(isOwnerAlive, animationName, loop, track, delay);
         }
 
         #endregion

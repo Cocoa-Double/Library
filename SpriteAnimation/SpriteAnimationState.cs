@@ -7,6 +7,7 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 #endif
 
+using Cocoa.Lib.Common;
 using Cocoa.Lib.Util;
 
 namespace Cocoa.Lib.SpriteAnimation
@@ -38,7 +39,7 @@ namespace Cocoa.Lib.SpriteAnimation
     /// </para>
     /// <para>메인 스레드에서만 다루세요. 콜백(owner 술어 포함) 안에서 Update 를 부르면 무시합니다.</para>
     /// </remarks>
-    public sealed class SpriteAnimationState
+    public sealed class SpriteAnimationState : IAnimationHandleSource
     {
         #region Nested Types
 
@@ -449,6 +450,62 @@ namespace Cocoa.Lib.SpriteAnimation
 
             SetFrame(target, FrameAt(current, current.Time));
         }
+
+        #endregion
+
+        #region IAnimationHandleSource
+
+        //== 공통 핸들(AnimationHandle)이 부르는 쪽입니다. SpritePlayResult 와 AnimationEndReason 은 값의 순서가 같아 그대로 바꿉니다.
+        bool IAnimationHandleSource.IsActive(long id)
+        {
+            return IsActiveEntry(id);
+        }
+
+        void IAnimationHandleSource.AddEnd(long id, Action<AnimationEndReason> callback)
+        {
+            if (callback != null)
+            {
+                AddEnd(id, result => callback((AnimationEndReason)result));
+            }
+        }
+
+        void IAnimationHandleSource.AddComplete(long id, Action callback)
+        {
+            AddComplete(id, callback);
+        }
+
+        void IAnimationHandleSource.AddInterrupt(long id, Action callback)
+        {
+            AddInterrupt(id, callback);
+        }
+
+        void IAnimationHandleSource.AddEvent(long id, string eventName, Action callback)
+        {
+            if (callback != null)
+            {
+                AddEvent(id, eventName, _ => callback());
+            }
+        }
+
+        void IAnimationHandleSource.AddAnyEvent(long id, Action<string> callback)
+        {
+            if (callback != null)
+            {
+                AddAnyEvent(id, spriteEvent => callback(spriteEvent.Name));
+            }
+        }
+
+        void IAnimationHandleSource.Cancel(long id)
+        {
+            Cancel(id);
+        }
+
+#if COCOALIB_UNITASK
+        async UniTask<AnimationEndReason> IAnimationHandleSource.WaitAsync(long id, CancellationToken cancellationToken)
+        {
+            return (AnimationEndReason)await WaitAsync(id, cancellationToken);
+        }
+#endif
 
         #endregion
 

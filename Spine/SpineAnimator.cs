@@ -8,6 +8,7 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 #endif
 
+using Cocoa.Lib.Common;
 using Cocoa.Lib.Util;
 
 using SpineEvent = Spine.Event;
@@ -37,7 +38,7 @@ namespace Cocoa.Lib.Spine
     /// </para>
     /// <para>모든 메서드는 메인 스레드에서 호출해야 합니다.</para>
     /// </remarks>
-    public class SpineAnimator
+    public class SpineAnimator : IAnimationPlayer, IAnimationHandleSource
     {
         #region Nested Types
 
@@ -269,6 +270,12 @@ namespace Cocoa.Lib.Spine
 
         #region Public API - Query
 
+        /// <summary>대상의 SkeletonData 에 애니메이션이 있는지.</summary>
+        public bool HasAnimation(string animationName)
+        {
+            return SpineDiagnostics.HasAnimation(_target.SkeletonData, animationName);
+        }
+
         /// <summary>트랙에서 지금 재생 중인 애니메이션 이름. 없으면 빈 문자열입니다.</summary>
         public string GetCurrentAnimationName(int track = 0)
         {
@@ -285,6 +292,81 @@ namespace Cocoa.Lib.Spine
 #endif
             return current != null && current.Animation != null ? current.Animation.Name : string.Empty;
         }
+
+        #endregion
+
+        #region IAnimationPlayer
+
+        //== 공통 계약은 원래 API 를 그대로 부르고 SpineHandle 을 AnimationHandle 로 바꿔 돌려줍니다.
+        AnimationHandle IAnimationPlayer.Play(string animationName, bool loop, int track)
+        {
+            return Play(animationName, loop, track);
+        }
+
+        AnimationHandle IAnimationPlayer.Queue(string animationName, bool loop, int track, float delay)
+        {
+            return Queue(animationName, loop, track, delay);
+        }
+
+        AnimationHandle IAnimationPlayer.PlayFor(Func<bool> isOwnerAlive, string animationName, bool loop, int track)
+        {
+            return PlayFor(isOwnerAlive, animationName, loop, track);
+        }
+
+        AnimationHandle IAnimationPlayer.QueueFor(Func<bool> isOwnerAlive, string animationName, bool loop, int track, float delay)
+        {
+            return QueueFor(isOwnerAlive, animationName, loop, track, delay);
+        }
+
+        #endregion
+
+        #region IAnimationHandleSource
+
+        //== SpinePlayResult 와 AnimationEndReason 은 값의 순서가 같아 그대로 바꿉니다.
+        bool IAnimationHandleSource.IsActive(long id)
+        {
+            return IsActiveEntry(id);
+        }
+
+        void IAnimationHandleSource.AddEnd(long id, Action<AnimationEndReason> callback)
+        {
+            if (callback != null)
+            {
+                AddEnd(id, result => callback((AnimationEndReason)result));
+            }
+        }
+
+        void IAnimationHandleSource.AddComplete(long id, Action callback)
+        {
+            AddComplete(id, callback);
+        }
+
+        void IAnimationHandleSource.AddInterrupt(long id, Action callback)
+        {
+            AddInterrupt(id, callback);
+        }
+
+        void IAnimationHandleSource.AddEvent(long id, string eventName, Action callback)
+        {
+            AddEvent(id, eventName, callback);
+        }
+
+        void IAnimationHandleSource.AddAnyEvent(long id, Action<string> callback)
+        {
+            AddAnyEvent(id, callback);
+        }
+
+        void IAnimationHandleSource.Cancel(long id)
+        {
+            Cancel(id);
+        }
+
+#if COCOALIB_UNITASK
+        async UniTask<AnimationEndReason> IAnimationHandleSource.WaitAsync(long id, CancellationToken cancellationToken)
+        {
+            return (AnimationEndReason)await WaitAsync(id, cancellationToken);
+        }
+#endif
 
         #endregion
 
