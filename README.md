@@ -1,6 +1,6 @@
 # CocoaLib
 
-라이브 서비스 모바일 게임에서 반복해서 만들게 되는 기반 코드(컬렉션, 이벤트, 세이브, 사운드, UI 스택, 마스터 테이블, 에셋 로딩, 네트워크, 푸시, Spine, 광고, 레드닷)를 모은 Unity 라이브러리입니다. Unity 6000.0 이상을 대상으로 합니다.
+라이브 서비스 모바일 게임에서 반복해서 만들게 되는 기반 코드(컬렉션, 이벤트, 세이브, 사운드, UI 스택, 마스터 테이블, 에셋 로딩, 네트워크, 푸시, Spine, 스프라이트 시트 애니메이션, 광고, 레드닷)를 모은 Unity 라이브러리입니다. Unity 6000.0 이상을 대상으로 합니다.
 
 ## 설계 원칙
 
@@ -21,13 +21,13 @@ https://github.com/Cocoa-Double/Library.git
 특정 버전 고정 (태그):
 
 ```
-https://github.com/Cocoa-Double/Library.git#v0.9.0
+https://github.com/Cocoa-Double/Library.git#v0.10.0
 ```
 
 또는 `Packages/manifest.json` 에 직접 추가:
 
 ```json
-"com.cocoa.lib": "https://github.com/Cocoa-Double/Library.git#v0.9.0"
+"com.cocoa.lib": "https://github.com/Cocoa-Double/Library.git#v0.10.0"
 ```
 
 ## 모듈 한눈에 보기
@@ -46,6 +46,8 @@ https://github.com/Cocoa-Double/Library.git#v0.9.0
 | Addressables | `Cocoa.Lib.Assets` | `CocoaLib.Addressables` | `AssetLoader`, `AssetGroupManager`, `ResourceHandler`, `FactoryLoader<T>`, `AddressableSoundLoader` |
 | Network | `Cocoa.Lib.Network` | `CocoaLib.Network` | `NetworkClient`, `NetworkRequest`, `RetryPolicy`, `JwtAuthProvider`, `ReachabilityMonitor` |
 | Push | `Cocoa.Lib.Push` | `CocoaLib.Push` + SDK 별 | `PushManager`, `FirebaseMessagingProvider`, `UnityLocalNotifier`, `NetworkClientTokenSink` |
+| Animation (공통) | `Cocoa.Lib.Common` | `CocoaLib` | `IAnimationPlayer`, `AnimationHandle`, `AnimationEndReason` |
+| SpriteAnimation | `Cocoa.Lib.SpriteAnimation` | `CocoaLib`, `CocoaLib.SpriteAnimation.UI`, `CocoaLib.Editor` | `SpriteSheetAsset`, `SpriteSheetAnimator`, `SpriteSheetGraphic`, `SpriteAnimHandle`, Sprite Animation 창 |
 | Spine | `Cocoa.Lib.Spine` | `CocoaLib.Spine` | `SpineAnimator`, `SpineHandle`, `SpineAdapter`, `SpineDiagnostics` |
 | Diagnostics | `Cocoa.Lib.Diagnostics` | `CocoaLib` (+ `CocoaLib.Diagnostics.Network`) | `CrashReporter`, `CrashReport`, `NetworkCrashLogSender` |
 | Reddot | `Cocoa.Lib.Reddot` | `CocoaLib`, `CocoaLib.Reddot.Unity`, `CocoaLib.Editor` | `ReddotManager`, `ReddotRegistry`, `ReddotBadge`, `ReddotAction`, Reddot Debugger 창 |
@@ -232,6 +234,44 @@ ReddotManager.Clear("Inventory");   // 인벤토리를 닫음 → 아래 레드�
 - 부모가 여럿이어도 같은 조상에는 한 번만 세고, 순환 관계는 거부합니다. 알림 도중 구독이 풀리거나 다시 바인딩돼도 마지막 표시 값이 맞습니다.
 - 에디터: 키 칸 드롭다운(설명, 부모 사슬, 플레이 중 개수), 목록 검사와 관계 미리보기, 키 상수 생성, `Cocoa > Lib > Reddot Debugger`.
 
+### SpriteAnimation
+
+스프라이트 시트 애니메이션을 Spine 처럼 트랙, 큐, 이벤트, 종료 결과로 재생합니다. 프레임 이미지 폴더나 Aseprite·TexturePacker JSON 으로 시트를 만들고, 전용 창에서 애니메이션과 이벤트를 편집합니다.
+
+```csharp
+[SerializeField] private SpriteSheetAnimator _animator;
+
+_animator.Play("attack")
+    .OnEvent("hit", OnHit)                        //== 칸 이벤트. Action<SpriteEvent> 로 값(int/float/string)도 받습니다.
+    .OnComplete(ReturnToIdle);
+
+_animator.Play("slash_fx", track: 1);              //== 트랙 1 은 몸통 위에 겹쳐 그리고, 끝나면 사라집니다.
+if (_animator.TryGetSocketPosition("muzzle", out Vector3 muzzle))   //== 프레임마다 편집한 기준점의 월드 위치
+{
+    SpawnBullet(muzzle);
+}
+```
+
+1. 프레임 이미지 폴더를 우클릭해 `Create > Cocoa > Lib > Sprite Sheet from Folder`, 또는 JSON 을 우클릭해 `Sprite Sheet from JSON` 으로 시트를 만듭니다.
+2. `Cocoa > Lib > Sprite Animation` 창(시트 더블클릭)에서 프레임을 골라 애니메이션을 만들고, 칸 길이, 이벤트, 기준점을 편집합니다.
+3. 월드 오브젝트에는 `SpriteSheetAnimator`, UI 에는 `SpriteSheetGraphic` 을 붙이고 시트를 지정합니다.
+
+- 재생 상태(`SpriteAnimationState`)는 렌더러와 분리돼 있고, 애니메이터마다 Update 를 두지 않고 티커 하나가 LateUpdate 에서 모두 진행합니다.
+- 프레임이 한 번에 여러 칸을 지나쳐도 사이 칸의 이벤트를 시간 순서대로 한 번씩 보냅니다. 앱 복귀 직후처럼 반복이 많이 밀리면 오래된 바퀴의 이벤트는 건너뜁니다.
+- 같은 트랙을 덮어쓰면 Interrupted, 컴포넌트가 꺼지거나 풀에 반납되면 OwnerInactive 로 끝나 이전 콜백이 재사용된 오브젝트를 건드리지 않습니다.
+- 콜백 등록과 호출에 힙 할당이 없습니다. 매 프레임 거는 콜백은 델리게이트를 필드에 담아 두고 넘기면 호출하는 쪽 할당도 없습니다.
+- 시트를 다시 굽거나 가져와도 같은 이름의 프레임, 스프라이트 참조, 기준점, 이벤트가 유지됩니다.
+- `[SpriteAnimationName]` 칸은 시트의 애니메이션 드롭다운으로 표시되고, 이름 상수 생성도 지원합니다.
+
+**Spine 과 같은 코드로 재생하기**
+
+`SpineAnimator` 와 스프라이트 애니메이터는 공통 계약 `IAnimationPlayer` 를 구현합니다. 게임 코드가 이 계약만 알면 캐릭터를 Spine 에서 스프라이트 시트로 바꿔도 재생 코드를 고치지 않아도 됩니다. 결과는 `AnimationEndReason` 으로 통일되고, `SpineHandle`·`SpriteAnimHandle` 은 `AnimationHandle` 로 바로 바뀝니다.
+
+```csharp
+IAnimationPlayer player = GetComponent<SpriteSheetAnimator>();   //== 또는 new SpineAnimator(skeletonAnimation)
+player.Play("attack").OnEvent("hit", Hit).OnComplete(ReturnToIdle);
+```
+
 ### Addressables (선택)
 
 Addressables 로드를 참조 카운트로 관리하는 계층입니다.
@@ -302,6 +342,7 @@ _animator.Play("attack")
 - 애니메이션에 없는 이벤트에 콜백을 걸면 등록하는 자리에서 그 애니메이션의 이벤트 목록과 함께 경고합니다(개발 빌드).
 - 재생을 시작하는 도중 이전 재생의 콜백이 다시 Play 를 불러도, 새 재생을 TrackEntry 에 연결한 뒤에 콜백을 불러 추적이 끊기지 않습니다.
 - `SpineAdapter` 로 SkeletonAnimation 과 SkeletonGraphic 을 같은 방식으로 다루며, 렌더링과 애니메이션이 분리된 Spine 4.3 도 지원합니다.
+- 공통 계약 `IAnimationPlayer` 를 구현해 스프라이트 시트 애니메이터와 같은 코드로 재생할 수 있습니다.
 - SkeletonDataAsset 을 Addressables 로 불러올 때는 `AssetGroupManager.Load<SkeletonDataAsset>(key, onLoaded, group)` 를 그대로 씁니다.
 
 ### Ads (선택)
@@ -342,6 +383,7 @@ if (result.ShouldGrantReward) { GiveReward(); }
 | `CocoaLib.Ads` | `com.cysharp.unitask` |
 | `CocoaLib.Ads.AppLovin` | `com.cysharp.unitask`, `com.applovin.mediation.ads` |
 | `CocoaLib.Reddot.Unity` | `com.unity.ugui` 2.0 이상 (TextMeshPro 포함) |
+| `CocoaLib.SpriteAnimation.UI` | `com.unity.ugui` 2.0 이상 |
 | `CocoaLib.Spine` | `com.esotericsoftware.spine.spine-unity` (UniTask 가 있으면 비활성 감시와 `WaitAsync` 사용) |
 | `CocoaLib.Save.Newtonsoft` | `com.unity.nuget.newtonsoft-json` |
 | `CocoaLib.Tweening.PrimeTween` | `com.kyrylokuzyk.primetween` |

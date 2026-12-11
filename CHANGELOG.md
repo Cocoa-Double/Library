@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.10.0] - 2026-12-11
+
+### Added
+- `SpriteAnimation` 모듈 (코어). 스프라이트 시트 애니메이션을 Spine 처럼 트랙·큐·이벤트·종료 결과로 재생한다.
+  - `SpriteSheetAsset`: 프레임 목록(이름·스프라이트·기준점)과 애니메이션 목록(FPS·왕복·칸별 길이·칸별 이벤트). 애니메이션은 프레임을 이름으로 찾아 시트를 다시 구워도 이어진다.
+  - `SpriteAnimationState`: 렌더러와 분리된 재생 상태. 트랙별 `Play`/`Queue`/`PlayFor`/`QueueFor`, `ClearTrack`/`ClearAll`/`CancelAll`, `SetTime`/`SetNormalizedTime`, 기준점 조회. 한 번에 여러 칸을 지나쳐도 사이 칸 이벤트를 시간 순서대로 한 번씩 보내고, 반복이 `MaxCatchUpLoops` 바퀴를 넘으면 오래된 바퀴는 건너뛴다.
+  - `SpriteAnimHandle`: `OnStart`/`OnEnd`/`OnComplete`/`OnInterrupt`/`OnLoop`/`OnEvent`(값 포함)/`OnAnyEvent`/`Cancel`/`WaitAsync`. `SpritePlayResult` 는 `SpinePlayResult` 와 같은 의미다. 콜백 등록과 호출에 할당이 없다.
+  - `SpriteSheetAnimator`: SpriteRenderer 로 그리는 컴포넌트. 트랙 1 부터 정렬 순서를 올린 렌더러로 겹쳐 그리고, 화면 밖이면 그리기만 건너뛴다. 꺼질 때 모든 재생을 OwnerInactive 로 끝내 풀 재사용 시 이전 콜백이 오지 않는다.
+  - `SpriteAnimationTicker`: 애니메이터마다 Update 를 두지 않고 숨은 티커 하나가 LateUpdate 에서 모두 진행한다.
+  - `SpriteAnimationNameAttribute`: 애니메이션 이름 칸을 시트의 드롭다운으로 표시한다.
+- `CocoaLib.SpriteAnimation.UI` (ugui 설치 시): `SpriteSheetGraphic`. UI Image 로 그리고, 프레임마다 크기와 피벗을 맞춰 잘라 낸 시트에서도 위치가 흔들리지 않는다.
+- 스프라이트 애니메이션 에디터 도구.
+  - 폴더 굽기(`Create > Cocoa > Lib > Sprite Sheet from Folder`): 투명 가장자리 잘라 내기, 픽셀 비교 중복 제거, MaxRects 배치, 최대 크기를 넘으면 여러 장으로 나눔. 다시 구워도 같은 이름의 스프라이트 참조와 기준점이 유지된다.
+  - JSON 가져오기(`Create > Cocoa > Lib > Sprite Sheet from JSON`): Aseprite·TexturePacker 의 Hash·Array 형식. 태그, 프레임별 길이, 재생 방향, 슬라이스 기준점과 피벗을 옮기고 텍스처는 다시 패킹하지 않는다.
+  - 편집 창(`Cocoa > Lib > Sprite Animation`): 프레임 격자, 애니메이션 추가·복제·삭제, 칸 순서와 길이, 이벤트와 기준점 편집, 피벗 고정 미리보기. Undo 를 지원한다.
+  - 원본이나 설정이 바뀌면 다시 굽기·가져오기 필요 표시, 애니메이션·이벤트 이름 상수 생성.
+- 공통 애니메이션 계약 (`Cocoa.Lib.Common`): `IAnimationPlayer`, `AnimationHandle`, `AnimationEndReason`. `SpineAnimator` 와 스프라이트 애니메이터가 구현해, 캐릭터를 Spine 에서 스프라이트 시트로 바꿔도 재생 코드를 고치지 않아도 된다.
+- `SpineAnimator.HasAnimation`, `SpineHandle`·`SpriteAnimHandle` 에서 `AnimationHandle` 로 바꾸는 변환 연산자.
+
+### Changed
+- 레드닷 디버거 창 메뉴를 `Window > Cocoa > Reddot Debugger` 에서 `Cocoa > Lib > Reddot Debugger` 로 옮겼다.
+- `SpineAnimator`: 콜백을 멀티캐스트 델리게이트 대신 재사용하는 리스트로 보관해, 두 번째 구독자부터 생기던 델리게이트 결합 할당과 이벤트 딕셔너리·`CancelAll` 목록 할당을 없앴다.
+
+### Fixed
+- `SpineAnimator`: 구독자 하나가 예외를 던지면 같은 콜백의 나머지 구독자가 호출되지 않던 문제. 앞 구독자가 재생을 끝내면 남은 이벤트 구독자는 부르지 않는다.
+- `SpineAnimator`: 이벤트 콜백 안에서 `Cancel` 뒤 `Play` 하면 기록이 재사용되어 옛 이벤트가 새 재생의 콜백으로 전달될 수 있던 문제.
+
 ## [0.9.0] - 2026-12-08
 
 ### Added
