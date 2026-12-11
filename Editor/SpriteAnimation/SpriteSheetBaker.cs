@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEngine;
 
@@ -141,7 +142,18 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// <summary>원본 파일, 원본 임포트 설정, 굽기 설정을 요약한 값. 마지막 굽기와 다르면 다시 구워야 합니다.</summary>
         public static string ComputeSignature(SpriteSheetAsset sheet)
         {
+            if (IsImported(sheet))
+            {
+                return SpriteSheetImporter.ComputeSignature(sheet);
+            }
+
             return ComputeSignature(sheet, FindSourceImages(sheet));
+        }
+
+        /// <summary>폴더 대신 Aseprite, TexturePacker JSON 에서 가져온 시트인지.</summary>
+        public static bool IsImported(SpriteSheetAsset sheet)
+        {
+            return sheet != null && !string.IsNullOrEmpty(sheet.BakeSettings.importSource);
         }
 
         /// <summary>이미 찾은 원본 목록으로 요약 값을 만듭니다.</summary>
@@ -166,6 +178,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// <summary>시트를 굽습니다. 진행 표시줄을 띄우고, 결과를 돌려줍니다.</summary>
         public static Report Bake(SpriteSheetAsset sheet)
         {
+            //== JSON 에서 가져온 시트는 다시 가져옵니다.
+            if (IsImported(sheet))
+            {
+                return SpriteSheetImporter.Import(sheet);
+            }
+
             Report report = new Report();
             try
             {
@@ -665,7 +683,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
 
                 //== 예전에 구운 텍스처가 있으면 같은 파일에 덮어써 참조와 임포트 설정을 유지합니다.
+                //== 이 시트가 구운 텍스처(시트이름_번호)만 덮어씁니다. JSON 에서 가져온 원본 텍스처 등 다른 파일은 건드리지 않습니다.
                 Texture2D existing = page < sheet.Pages.Count ? sheet.Pages[page] : null;
+                if (existing != null && !IsOwnPage(AssetDatabase.GetAssetPath(existing), directory, baseName))
+                {
+                    existing = null;
+                }
+
                 string pagePath = existing != null ? AssetDatabase.GetAssetPath(existing) : $"{directory}/{baseName}_{page}.png";
 
                 //== 이 시트의 텍스처가 아닌 같은 이름의 파일이 이미 있으면 덮어쓰지 않고 다른 이름을 씁니다.
@@ -698,7 +722,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             {
                 Texture2D old = sheet.Pages[page];
                 string oldPath = old != null ? AssetDatabase.GetAssetPath(old) : null;
-                if (!string.IsNullOrEmpty(oldPath) && Path.GetFileNameWithoutExtension(oldPath).StartsWith(baseName + "_", StringComparison.Ordinal) && !pagePaths.Contains(oldPath))
+                if (!string.IsNullOrEmpty(oldPath) && IsOwnPage(oldPath, directory, baseName) && !pagePaths.Contains(oldPath))
                 {
                     AssetDatabase.DeleteAsset(oldPath);
                 }
@@ -711,6 +735,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             return pages;
+        }
+
+        //== 이 시트가 구운 텍스처인지. 시트와 같은 폴더의 "시트이름_숫자" 만 해당합니다. JSON 에서 가져온 원본 텍스처 등은 덮어쓰거나 지우지 않습니다.
+        private static bool IsOwnPage(string path, string directory, string baseName)
+        {
+            return Path.GetDirectoryName(path)?.Replace('\\', '/') == directory
+                && Regex.IsMatch(Path.GetFileNameWithoutExtension(path), "^" + Regex.Escape(baseName) + @"_\d+$");
         }
 
         //== 프레임을 칸에 복사하고, 가장자리 픽셀을 extrude 만큼 바깥으로 늘립니다.

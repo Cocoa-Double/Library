@@ -6,7 +6,7 @@ namespace Cocoa.Lib.SpriteAnimation
     /// <summary>프레임 피벗을 정하는 방법.</summary>
     public enum SpritePivotMode
     {
-        /// <summary>원본 이미지가 Sprite(Single) 로 임포트돼 있으면 그 피벗을, 아니면 가운데를 씁니다.</summary>
+        /// <summary>원본 이미지가 Sprite(Single) 로 임포트돼 있으면 그 피벗을, 아니면 가운데를 씁니다. JSON 가져오기에서는 JSON 의 피벗(또는 pivot 슬라이스)을 씁니다.</summary>
         [InspectorName("원본 Sprite 설정 따르기")]
         Source,
 
@@ -31,6 +31,9 @@ namespace Cocoa.Lib.SpriteAnimation
     {
         [Tooltip("프레임 이미지가 들어 있는 폴더(Assets/ 로 시작하는 경로).")]
         public string sourceFolder;
+
+        [Tooltip("Aseprite 나 TexturePacker 에서 내보낸 JSON 경로. 있으면 폴더 대신 이 JSON 과 텍스처에서 가져옵니다.")]
+        public string importSource;
 
         [Tooltip("하위 폴더의 이미지도 넣을지. 켜면 프레임 이름에 하위 폴더 경로가 붙습니다(예: run/run_01).")]
         public bool includeSubfolders;

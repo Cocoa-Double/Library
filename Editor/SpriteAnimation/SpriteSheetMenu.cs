@@ -13,6 +13,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         #region Constants
 
         private const string FromFolderMenu = "Assets/Create/Cocoa/Lib/Sprite Sheet from Folder";
+        private const string FromJsonMenu = "Assets/Create/Cocoa/Lib/Sprite Sheet from JSON (Aseprite, TexturePacker)";
 
         #endregion
 
@@ -60,6 +61,39 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             Selection.activeObject = sheet;
             EditorGUIUtility.PingObject(sheet);
             return sheet;
+        }
+
+        #endregion
+
+        #region Menu Items - Json
+
+        [MenuItem(FromJsonMenu, false, 212)]
+        private static void CreateFromJson()
+        {
+            string path = GetSelectedJson();
+            SpriteSheetAsset sheet = path != null ? SpriteSheetImporter.CreateFromJson(path) : null;
+            if (sheet != null)
+            {
+                Selection.activeObject = sheet;
+                SpriteAnimationWindow.Open(sheet);
+            }
+        }
+
+        [MenuItem(FromJsonMenu, true)]
+        private static bool ValidateCreateFromJson()
+        {
+            return GetSelectedJson() != null;
+        }
+
+        private static string GetSelectedJson()
+        {
+            if (!(Selection.activeObject is TextAsset))
+            {
+                return null;
+            }
+
+            string path = AssetDatabase.GetAssetPath(Selection.activeObject);
+            return path.EndsWith(".json", System.StringComparison.OrdinalIgnoreCase) ? path : null;
         }
 
         #endregion

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
@@ -13,6 +14,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
     [CustomEditor(typeof(SpriteSheetAsset))]
     public sealed class SpriteSheetAssetEditor : UnityEditor.Editor
     {
+        #region Constants
+
+        //== JSON 에서 가져온 시트에는 쓰이지 않는 폴더 굽기 전용 설정.
+        private static readonly string[] FolderOnlySettings = { "includeSubfolders", "maxSize", "padding", "extrude", "trim", "alphaThreshold", "removeDuplicates", "powerOfTwo" };
+
+        #endregion
+
         #region Fields
 
         private SerializedProperty _bakeSettings;
@@ -90,11 +98,38 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         {
             EditorGUILayout.LabelField("시트 굽기", EditorStyles.boldLabel);
 
+            //== JSON 에서 가져온 시트는 폴더 대신 JSON 을 보여 줍니다. JSON 칸을 비우면 폴더 굽기로 돌아갑니다.
+            SerializedProperty importProperty = _bakeSettings.FindPropertyRelative("importSource");
+            bool isImported = !string.IsNullOrEmpty(importProperty.stringValue);
+            TextAsset json = isImported ? AssetDatabase.LoadAssetAtPath<TextAsset>(importProperty.stringValue) : null;
+            EditorGUI.BeginChangeCheck();
+            TextAsset pickedJson = (TextAsset)EditorGUILayout.ObjectField(new GUIContent("Import Json", "Aseprite 나 TexturePacker 에서 내보낸 JSON. 넣으면 폴더 대신 이 JSON 에서 가져오고, 비우면 폴더에서 굽습니다."), json, typeof(TextAsset), false);
+            if (EditorGUI.EndChangeCheck())
+            {
+                string jsonPath = pickedJson != null ? AssetDatabase.GetAssetPath(pickedJson) : string.Empty;
+                if (pickedJson == null || jsonPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                {
+                    importProperty.stringValue = jsonPath;
+                    serializedObject.ApplyModifiedProperties();
+                    isImported = jsonPath.Length > 0;
+                    RefreshStatus();
+                }
+                else
+                {
+                    Debug.LogWarning("[SpriteSheet] .json 파일을 넣어 주세요.");
+                }
+            }
+
+            if (isImported && json == null && pickedJson == null)
+            {
+                EditorGUILayout.HelpBox($"JSON '{importProperty.stringValue}' 을 찾을 수 없습니다. 옮기거나 이름을 바꿨다면 다시 넣어 주세요.", MessageType.Error);
+            }
+
             SerializedProperty folderProperty = _bakeSettings.FindPropertyRelative("sourceFolder");
             DefaultAsset folder = string.IsNullOrEmpty(folderProperty.stringValue) ? null : AssetDatabase.LoadAssetAtPath<DefaultAsset>(folderProperty.stringValue);
 
             EditorGUI.BeginChangeCheck();
-            DefaultAsset picked = (DefaultAsset)EditorGUILayout.ObjectField(new GUIContent("Source Folder", "프레임 이미지가 들어 있는 폴더. Project 창에서 폴더를 끌어다 놓으세요."), folder, typeof(DefaultAsset), false);
+            DefaultAsset picked = isImported ? folder : (DefaultAsset)EditorGUILayout.ObjectField(new GUIContent("Source Folder", "프레임 이미지가 들어 있는 폴더. Project 창에서 폴더를 끌어다 놓으세요."), folder, typeof(DefaultAsset), false);
             if (EditorGUI.EndChangeCheck())
             {
                 string path = picked != null ? AssetDatabase.GetAssetPath(picked) : string.Empty;
@@ -118,7 +153,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             while (iterator.NextVisible(enterChildren) && !SerializedProperty.EqualContents(iterator, end))
             {
                 enterChildren = false;
-                if (iterator.name == "sourceFolder")
+                //== 폴더와 JSON 칸은 위에서 그렸고, 가져온 시트에는 폴더 굽기 전용 설정을 보이지 않습니다.
+                if (iterator.name == "sourceFolder" || iterator.name == "importSource")
+                {
+                    continue;
+                }
+
+                if (isImported && Array.IndexOf(FolderOnlySettings, iterator.name) >= 0)
                 {
                     continue;
                 }
@@ -139,9 +180,10 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             DrawStatus(sheet);
 
-            using (new EditorGUI.DisabledScope(string.IsNullOrEmpty(folderProperty.stringValue)))
+            using (new EditorGUI.DisabledScope(string.IsNullOrEmpty(folderProperty.stringValue) && !isImported))
             {
-                if (GUILayout.Button(_isStale ? "굽기 (다시 굽기 필요)" : "굽기", GUILayout.Height(26f)))
+                string label = isImported ? "다시 가져오기" : "굽기";
+                if (GUILayout.Button(_isStale ? $"{label} (필요)" : label, GUILayout.Height(26f)))
                 {
                     serializedObject.ApplyModifiedProperties();
                     _lastReport = SpriteSheetBaker.Bake(sheet);
@@ -159,9 +201,15 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         private void DrawStatus(SpriteSheetAsset sheet)
         {
+            if (SpriteSheetBaker.IsImported(sheet))
+            {
+                EditorGUILayout.HelpBox(_isStale ? "JSON 이나 텍스처가 바뀌었습니다. 다시 가져오세요." : $"최신 상태입니다. 프레임 {sheet.Frames.Count} 개.", _isStale ? MessageType.Warning : MessageType.None);
+                return;
+            }
+
             if (string.IsNullOrEmpty(sheet.BakeSettings.sourceFolder))
             {
-                EditorGUILayout.HelpBox("Source Folder 에 프레임 이미지 폴더를 넣고 굽기를 누르세요.", MessageType.Info);
+                EditorGUILayout.HelpBox("Source Folder 에 프레임 이미지 폴더를 넣고 굽기를 누르세요. Aseprite, TexturePacker 의 JSON 은 JSON 파일을 우클릭해 Create > Cocoa > Lib > Sprite Sheet from JSON 으로 가져옵니다.", MessageType.Info);
                 return;
             }
 
@@ -213,11 +261,11 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         {
             if (report.Success)
             {
-                Debug.Log($"[SpriteSheet] '{sheet.name}' 을 구웠습니다. 프레임 {report.FrameCount} 개, 텍스처 {report.PageCount} 장.", sheet);
+                Debug.Log($"[SpriteSheet] '{sheet.name}' 을 {(SpriteSheetBaker.IsImported(sheet) ? "가져왔습니다" : "구웠습니다")}. 프레임 {report.FrameCount} 개, 텍스처 {report.PageCount} 장.", sheet);
             }
             else
             {
-                Debug.LogError($"[SpriteSheet] '{sheet.name}' 굽기 실패: {report.Error}", sheet);
+                Debug.LogError($"[SpriteSheet] '{sheet.name}' {(SpriteSheetBaker.IsImported(sheet) ? "가져오기" : "굽기")} 실패: {report.Error}", sheet);
             }
         }
 
@@ -231,8 +279,15 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             SpriteSheetAsset sheet = (SpriteSheetAsset)target;
             List<string> sources = SpriteSheetBaker.FindSourceImages(sheet);
             _sourceCount = sources.Count;
-            _isStale = !string.IsNullOrEmpty(sheet.BakeSettings.sourceFolder)
-                && (string.IsNullOrEmpty(sheet.BakedSignature) || sheet.BakedSignature != SpriteSheetBaker.ComputeSignature(sheet, sources));
+            if (SpriteSheetBaker.IsImported(sheet))
+            {
+                _isStale = SpriteSheetBaker.IsStale(sheet);
+            }
+            else
+            {
+                _isStale = !string.IsNullOrEmpty(sheet.BakeSettings.sourceFolder)
+                    && (string.IsNullOrEmpty(sheet.BakedSignature) || sheet.BakedSignature != SpriteSheetBaker.ComputeSignature(sheet, sources));
+            }
             Repaint();
         }
 

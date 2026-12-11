@@ -170,10 +170,16 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     CreateSheetFromFolder();
                 }
 
+                if (GUILayout.Button(new GUIContent("JSON 가져오기", "Aseprite 나 TexturePacker 에서 내보낸 JSON 으로 시트를 만듭니다. 텍스처는 JSON 과 함께 프로젝트에 있어야 합니다."), EditorStyles.toolbarButton, GUILayout.Width(84f)))
+                {
+                    CreateSheetFromJson();
+                }
+
                 using (new EditorGUI.DisabledScope(_sheet == null))
                 {
                     bool isStale = _sheet != null && _staleSheets.Contains(_sheet);
-                    if (GUILayout.Button(new GUIContent(isStale ? "굽기 ●" : "굽기", isStale ? "원본이나 설정이 바뀌어 다시 구워야 합니다." : "원본 폴더로 다시 굽습니다."), EditorStyles.toolbarButton, GUILayout.Width(56f)))
+                    string bakeLabel = SpriteSheetBaker.IsImported(_sheet) ? "다시 가져오기" : "굽기";
+                    if (GUILayout.Button(new GUIContent(isStale ? bakeLabel + " ●" : bakeLabel, isStale ? "원본이나 설정이 바뀌어 다시 구워야 합니다." : "원본으로 다시 만듭니다."), EditorStyles.toolbarButton, GUILayout.Width(84f)))
                     {
                         BakeCurrent();
                     }
@@ -220,6 +226,34 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             string folder = absolute.Substring(projectRoot.Length + 1);
             SpriteSheetAsset sheet = SpriteSheetMenu.CreateSheet(folder);
+            if (sheet != null)
+            {
+                ScheduleRefreshSheetList();
+                SelectSheet(sheet);
+            }
+
+            GUIUtility.ExitGUI();
+        }
+
+        private void CreateSheetFromJson()
+        {
+            string absolute = EditorUtility.OpenFilePanel("Aseprite / TexturePacker JSON", Application.dataPath, "json");
+            if (string.IsNullOrEmpty(absolute))
+            {
+                GUIUtility.ExitGUI();
+                return;
+            }
+
+            string projectRoot = System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, "..")).Replace('\\', '/');
+            absolute = absolute.Replace('\\', '/');
+            if (!absolute.StartsWith(projectRoot + "/Assets/", StringComparison.OrdinalIgnoreCase))
+            {
+                EditorUtility.DisplayDialog("Sprite Animation", "프로젝트의 Assets 안에 있는 JSON 을 골라 주세요.", "확인");
+                GUIUtility.ExitGUI();
+                return;
+            }
+
+            SpriteSheetAsset sheet = SpriteSheetImporter.CreateFromJson(absolute.Substring(projectRoot.Length + 1));
             if (sheet != null)
             {
                 ScheduleRefreshSheetList();
@@ -308,7 +342,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
 
                 _sheets.Add(sheet);
-                if (!string.IsNullOrEmpty(sheet.BakeSettings.sourceFolder) && SpriteSheetBaker.IsStale(sheet))
+                if ((SpriteSheetBaker.IsImported(sheet) || !string.IsNullOrEmpty(sheet.BakeSettings.sourceFolder)) && SpriteSheetBaker.IsStale(sheet))
                 {
                     _staleSheets.Add(sheet);
                 }
