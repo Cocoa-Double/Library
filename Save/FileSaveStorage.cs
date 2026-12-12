@@ -31,6 +31,10 @@ namespace Cocoa.Lib.Save
         private readonly string _directoryPath;
         private readonly string _extension;
 
+        //== 폴더를 이미 만들었는지. 쓸 때마다 CreateDirectory 로 파일 시스템을 확인하지 않게 합니다.
+        //== 실행 중에 폴더가 지워지면 쓰기에서 DirectoryNotFoundException 이 나므로 그때 다시 만듭니다.
+        private volatile bool _isDirectoryReady;
+
         #endregion
 
         #region Properties
@@ -71,13 +75,23 @@ namespace Cocoa.Lib.Save
 
             try
             {
-                Directory.CreateDirectory(_directoryPath);
+                EnsureDirectory();
 
                 string mainPath = GetPath(key);
                 string tempPath = mainPath + TempSuffix;
                 string backupPath = mainPath + BackupSuffix;
 
-                WriteFlushed(tempPath, data);
+                try
+                {
+                    WriteFlushed(tempPath, data);
+                }
+                catch (DirectoryNotFoundException)
+                {
+                    //== 만들어 둔 폴더가 실행 중에 지워졌습니다. 다시 만들고 한 번 더 씁니다.
+                    _isDirectoryReady = false;
+                    EnsureDirectory();
+                    WriteFlushed(tempPath, data);
+                }
 
                 if (File.Exists(mainPath))
                 {
@@ -189,6 +203,7 @@ namespace Cocoa.Lib.Save
             {
                 if (Directory.Exists(_directoryPath))
                 {
+                    _isDirectoryReady = false;
                     Directory.Delete(_directoryPath, true);
                 }
             }
@@ -201,6 +216,17 @@ namespace Cocoa.Lib.Save
         #endregion
 
         #region Private Helpers
+
+        private void EnsureDirectory()
+        {
+            if (_isDirectoryReady)
+            {
+                return;
+            }
+
+            Directory.CreateDirectory(_directoryPath);
+            _isDirectoryReady = true;
+        }
 
         private string GetPath(string key)
         {

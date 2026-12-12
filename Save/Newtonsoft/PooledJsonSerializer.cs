@@ -18,7 +18,7 @@ namespace Cocoa.Lib.Save
     /// SerializeTo 는 호출자의 Stream 에 바로 쓰므로 string 과 byte[] 를 만들지 않습니다.
     /// SerializeToUtf8 은 내부 버퍼에 쓰고 복사 없이 그 구간을 돌려주며, 다음 호출 전까지만 유효합니다.
     /// </remarks>
-    public sealed class PooledJsonSerializer : ISaveSerializer
+    public sealed class PooledJsonSerializer : ISaveSerializer, IUtf8SaveSerializer
     {
         #region Constants
 
@@ -54,6 +54,10 @@ namespace Cocoa.Lib.Save
         private readonly JsonSerializer _serializer;
         private StringBuilder _stringBuilder;
         private MemoryStream _byteStream;
+
+        //== _byteStream 에 묶어 재사용하는 작성기. 호출마다 만들면 문자와 바이트 버퍼를 새로 잡아 작은 본문에서는 그 할당이 더 큽니다.
+        //== _byteStream 을 새로 만들면 함께 새로 만듭니다. 스트림은 닫지 않도록 leaveOpen 으로 엽니다.
+        private StreamWriter _byteWriter;
 
         #endregion
 
@@ -147,11 +151,24 @@ namespace Cocoa.Lib.Save
             if (_byteStream.Capacity > MaxRetainedCapacity)
             {
                 _byteStream = new MemoryStream(InitialBufferCapacity);
+                _byteWriter = null;
             }
 
+            if (_byteWriter == null)
+            {
+                //== BOM 없는 인코딩이라 스트림 앞에 BOM 이 붙지 않습니다.
+                _byteWriter = new StreamWriter(_byteStream, _utf8NoBom, StreamWriterBufferSize, true);
+            }
+
+            //== 앞선 호출이 예외로 끊겨 작성기 버퍼에 남은 조각이 있으면 먼저 내보낸 뒤 스트림을 비웁니다.
+            _byteWriter.Flush();
             _byteStream.Position = 0;
             _byteStream.SetLength(0);
-            SerializeTo(value, _byteStream);
+
+            JsonTextWriter jsonWriter = new JsonTextWriter(_byteWriter);
+            _serializer.Serialize(jsonWriter, value, typeof(T));
+            jsonWriter.Flush();
+            _byteWriter.Flush();
 
             //== GetBuffer 는 내부 배열을 복사 없이 내주므로 유효 길이는 Length 로 잘라 씁니다.
             return new ArraySegment<byte>(_byteStream.GetBuffer(), 0, (int)_byteStream.Length);

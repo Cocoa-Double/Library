@@ -20,10 +20,35 @@ namespace Cocoa.Lib.Save
     /// </remarks>
     public sealed class SaveManager : IDisposable
     {
+        #region Nested Types
+
+        //== 자동 저장 보류분 하나. 기록 시점에 최신 상태로 직렬화하도록 값을 들고 있다가 그때 봉투를 만듭니다.
+        //== 람다로 담으면 MarkDirty 마다 클로저와 대리자를 새로 만들므로, 키마다 객체 하나를 두고 같은 타입이면 값만 바꿔 씁니다.
+        private abstract class PendingEntry
+        {
+            public abstract string Build(SaveManager owner);
+        }
+
+        private sealed class PendingEntry<T> : PendingEntry
+        {
+            public T Data;
+
+            public override string Build(SaveManager owner)
+            {
+                return owner.BuildEnvelope(Data);
+            }
+        }
+
+        #endregion
+
         #region Constants
 
         private const float DefaultAutoSaveDelay = 1f;
         private const float DefaultMaxAutoSaveDelay = 10f;
+
+        //== 남은 시간이 이보다 짧으면 기한이 된 것으로 보고 바로 기록합니다. 30fps 의 한 프레임(약 0.033초)보다 길게 잡아,
+        //== 프레임 단위로 시간을 더하는 스케줄러가 기한 직전에 울렸을 때 아주 짧은 나머지로 다시 걸지 않게 합니다.
+        private const float DueToleranceSeconds = 0.05f;
 
         #endregion
 
@@ -59,11 +84,18 @@ namespace Cocoa.Lib.Save
 
         private readonly Dictionary<int, ISaveMigrator> _migratorByVersion = new Dictionary<int, ISaveMigrator>();
 
-        //== 자동 저장 보류분. 기록 시점에 최신 상태로 직렬화하도록 값 대신 직렬화 함수를 들고 있습니다.
-        private readonly Dictionary<string, Func<string>> _pendingByKey = new Dictionary<string, Func<string>>();
+        //== 자동 저장 보류분. 기록 시점에 최신 상태로 직렬화하도록 값을 들고 있습니다.
+        private readonly Dictionary<string, PendingEntry> _pendingByKey = new Dictionary<string, PendingEntry>();
         private readonly List<string> _flushKeys = new List<string>();
         private float _firstPendingTime;
         private ScheduleHandle _autoSaveHandle;
+
+        //== 기록할 시각과 걸어 둔 스케줄이 울릴 시각. MarkDirty 는 기한만 미루고, 스케줄은 울린 뒤 기한이 남았으면 그만큼 다시 겁니다.
+        //== 자동 저장 시각은 모두 Time.unscaledTime 으로 잽니다. 실시간 스케줄이 unscaledDeltaTime 을 프레임마다 더해 재므로 같은 시계를 써야 어긋나지 않습니다.
+        //== 표시마다 스케줄을 지우고 새로 걸면 한 프레임에 여러 번 표시할 때 스케줄러 목록이 그만큼 흔들립니다.
+        private float _dueTime;
+        private float _scheduledTime;
+        private readonly Action _onAutoSaveDue;
 
         #endregion
 
@@ -115,6 +147,7 @@ namespace Cocoa.Lib.Save
             _storage = storage ?? throw new ArgumentNullException(nameof(storage));
             _serializer = serializer ?? new JsonUtilitySerializer();
             _version = version;
+            _onAutoSaveDue = OnAutoSaveDue;
 
             //== 종료 중에 구독하면 AppLifecycle 이 수신용 오브젝트를 새로 만들게 되므로 건너뜁니다. 종료 중이라면 받을 신호도 남아 있지 않습니다.
             if (!AppLifecycle.IsQuitting)
@@ -324,10 +357,19 @@ namespace Cocoa.Lib.Save
 
             if (_pendingByKey.Count == 0)
             {
-                _firstPendingTime = Time.realtimeSinceStartup;
+                _firstPendingTime = Time.unscaledTime;
             }
 
-            _pendingByKey[key] = () => BuildEnvelope(data);
+            //== 같은 키를 같은 타입으로 다시 표시하면 들고 있던 객체의 값만 바꿔 할당하지 않습니다.
+            if (_pendingByKey.TryGetValue(key, out PendingEntry entry) && entry is PendingEntry<T> typed)
+            {
+                typed.Data = data;
+            }
+            else
+            {
+                _pendingByKey[key] = new PendingEntry<T> { Data = data };
+            }
+
             ScheduleAutoSave();
         }
 
@@ -353,8 +395,8 @@ namespace Cocoa.Lib.Save
             for (int i = 0; i < _flushKeys.Count; i++)
             {
                 string key = _flushKeys[i];
-                Func<string> build;
-                if (!_pendingByKey.TryGetValue(key, out build))
+                PendingEntry entry;
+                if (!_pendingByKey.TryGetValue(key, out entry))
                 {
                     continue;
                 }
@@ -362,7 +404,7 @@ namespace Cocoa.Lib.Save
                 string text;
                 try
                 {
-                    text = build();
+                    text = entry.Build(this);
                 }
                 catch (Exception exception)
                 {
@@ -387,7 +429,7 @@ namespace Cocoa.Lib.Save
 
             if (_pendingByKey.Count > 0)
             {
-                _firstPendingTime = Time.realtimeSinceStartup;
+                _firstPendingTime = Time.unscaledTime;
             }
 
             return allWritten;
@@ -486,11 +528,10 @@ namespace Cocoa.Lib.Save
 
         private void ScheduleAutoSave()
         {
-            _autoSaveHandle.Unregister();
-            _autoSaveHandle = ScheduleHandle.None;
-
-            float remaining = MaxAutoSaveDelay - (Time.realtimeSinceStartup - _firstPendingTime);
+            float now = Time.unscaledTime;
+            float remaining = MaxAutoSaveDelay - (now - _firstPendingTime);
             float delay = Mathf.Max(0f, Mathf.Min(AutoSaveDelay, remaining));
+            _dueTime = now + delay;
 
             Scheduler scheduler = Scheduler.Default;
             if (scheduler == null || delay <= 0f)
@@ -500,13 +541,42 @@ namespace Cocoa.Lib.Save
                 return;
             }
 
-            //== timeScale 을 0 으로 둔 일시정지 화면에서도 저장이 멈추지 않도록 실제 시간으로 잽니다.
-            _autoSaveHandle = scheduler.ScheduleOnce(delay, OnAutoSaveDue, true);
+            //== 걸어 둔 스케줄이 새 기한보다 늦지 않으면 그대로 둡니다. 울린 뒤 OnAutoSaveDue 가 남은 시간만큼 다시 겁니다.
+            //== AutoSaveDelay 를 줄여 기한이 앞당겨진 경우에만 새로 겁니다.
+            if (_autoSaveHandle.IsValid && _scheduledTime <= _dueTime + DueToleranceSeconds)
+            {
+                return;
+            }
+
+            RegisterAutoSave(scheduler, delay, now);
+        }
+
+        //== timeScale 을 0 으로 둔 일시정지 화면에서도 저장이 멈추지 않도록 실제 시간으로 잽니다.
+        private void RegisterAutoSave(Scheduler scheduler, float delay, float now)
+        {
+            _autoSaveHandle.Unregister();
+            _scheduledTime = now + delay;
+            _autoSaveHandle = scheduler.ScheduleOnce(delay, _onAutoSaveDue, true);
         }
 
         private void OnAutoSaveDue()
         {
             _autoSaveHandle = ScheduleHandle.None;
+            if (_pendingByKey.Count == 0)
+            {
+                return;
+            }
+
+            //== 마지막 표시가 기한을 미뤘다면 남은 시간만큼 다시 기다립니다. 상한은 기한을 정할 때 이미 반영했습니다.
+            float now = Time.unscaledTime;
+            float remaining = _dueTime - now;
+            Scheduler scheduler = Scheduler.Default;
+            if (remaining > DueToleranceSeconds && scheduler != null)
+            {
+                RegisterAutoSave(scheduler, remaining, now);
+                return;
+            }
+
             FlushPending();
         }
 
