@@ -194,6 +194,11 @@ namespace Cocoa.Lib.Localization
         /// <summary>SetLanguageAsync 로 언어가 바뀌었을 때 보냅니다. 초기화 때는 보내지 않습니다. 인자는 새 언어 코드입니다.</summary>
         public static event Action<string> LanguageChanged;
 
+        //== 같은 어셈블리 묶음(CocoaLib.Localization.UI) 전용. 언어 데이터가 바뀐 직후, UI 컴포넌트에 알리기 바로 전에 부릅니다(초기화와 전환 모두).
+        //== 언어별 폰트(LocalizedFonts)가 준비해 둔 폰트를 이 순간 현재 폰트로 올려, 글자와 폰트가 같은 프레임에 바뀌게 합니다.
+        //== 준비기의 OnLanguageApplied 는 한 프레임 뒤에 오므로 이 용도에 늦습니다. 공개 ILanguagePreparer 계약은 바꾸지 않으려고 내부 훅으로 둡니다.
+        internal static event Action<string> BeforeTargetsNotified;
+
         #endregion
 
         #region Properties
@@ -585,6 +590,7 @@ namespace Cocoa.Lib.Localization
             ReportProgress(LocalizationStage.Ready, 1f, null);
             Log.Info($"{LogTag} 초기화 완료: {code}", LogColor.Green);
 
+            RaiseLanguageEvent(BeforeTargetsNotified, code, nameof(BeforeTargetsNotified));
             NotifyTargets(true);
             RaiseLanguageEvent(LanguageInitialized, code, nameof(LanguageInitialized));
             NotifyLanguageApplied(code);
@@ -645,6 +651,7 @@ namespace Cocoa.Lib.Localization
             }
 
             ReportProgress(LocalizationStage.Ready, 1f, null);
+            RaiseLanguageEvent(BeforeTargetsNotified, code, nameof(BeforeTargetsNotified));
             NotifyTargets(false);
             RaiseLanguageEvent(LanguageChanged, code, nameof(LanguageChanged));
 
@@ -1107,6 +1114,7 @@ namespace Cocoa.Lib.Localization
             _targets.Clear();
             LanguageInitialized = null;
             LanguageChanged = null;
+            BeforeTargetsNotified = null;
             ResetModeState();
         }
 #endif

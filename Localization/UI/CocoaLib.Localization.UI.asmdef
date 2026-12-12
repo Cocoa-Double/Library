@@ -6,6 +6,7 @@
         "CocoaLib.Localization",
         "Unity.Localization",
         "Unity.ResourceManager",
+        "Unity.Addressables",
         "Unity.TextMeshPro",
         "UnityEngine.UI",
         "UniTask"
