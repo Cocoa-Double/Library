@@ -54,6 +54,14 @@ namespace Cocoa.Lib.Reddot
 
         #endregion
 
+        #region Fields
+
+        //== 키 -> 항목. 실행 중에는 ReddotManager 가 ID 레드닷을 끌 때마다 Find 를 부르므로 처음 찾을 때 한 번 만들어 둡니다.
+        //== 같은 키가 여럿이면 앞의 항목을 남겨, 앞에서부터 찾던 동작과 같게 합니다.
+        [NonSerialized] private Dictionary<string, Entry> _entryByKey;
+
+        #endregion
+
         #region Properties
 
         /// <summary>적어 둔 레드닷과 부모.</summary>
@@ -87,16 +95,20 @@ namespace Cocoa.Lib.Reddot
                 return null;
             }
 
-            for (int i = 0; i < _entries.Count; i++)
+#if UNITY_EDITOR
+            //== 에디터에서 편집 중일 때는 항목이 직렬화 경로로 바뀌므로 캐시를 거치지 않고 매번 찾습니다.
+            if (!Application.isPlaying)
             {
-                Entry entry = _entries[i];
-                if (entry != null && string.Equals(entry.key, key, StringComparison.Ordinal))
-                {
-                    return entry;
-                }
+                return FindLinear(key);
+            }
+#endif
+
+            if (_entryByKey == null)
+            {
+                BuildCache();
             }
 
-            return null;
+            return _entryByKey.TryGetValue(key, out Entry found) ? found : null;
         }
 
         /// <summary>
@@ -112,7 +124,61 @@ namespace Cocoa.Lib.Reddot
 
         #endregion
 
+        #region Unity Messages
+
+        private void OnEnable()
+        {
+            _entryByKey = null;
+        }
+
+#if UNITY_EDITOR
+        private void OnValidate()
+        {
+            //== 인스펙터나 Undo 로 항목이 바뀌면 다음 Find 에서 다시 만듭니다.
+            _entryByKey = null;
+        }
+#endif
+
+        #endregion
+
         #region Private Helpers
+
+        private void BuildCache()
+        {
+            Dictionary<string, Entry> entryByKey = new Dictionary<string, Entry>(_entries != null ? _entries.Count : 0, StringComparer.Ordinal);
+            if (_entries != null)
+            {
+                for (int i = 0; i < _entries.Count; i++)
+                {
+                    Entry entry = _entries[i];
+                    if (entry != null && !string.IsNullOrEmpty(entry.key) && !entryByKey.ContainsKey(entry.key))
+                    {
+                        entryByKey.Add(entry.key, entry);
+                    }
+                }
+            }
+
+            _entryByKey = entryByKey;
+        }
+
+        private Entry FindLinear(string key)
+        {
+            if (_entries == null)
+            {
+                return null;
+            }
+
+            for (int i = 0; i < _entries.Count; i++)
+            {
+                Entry entry = _entries[i];
+                if (entry != null && string.Equals(entry.key, key, StringComparison.Ordinal))
+                {
+                    return entry;
+                }
+            }
+
+            return null;
+        }
 
         private void CollectChains(string key, string prefix, HashSet<string> visiting, List<string> chains)
         {

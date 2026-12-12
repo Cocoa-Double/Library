@@ -29,6 +29,10 @@ namespace Cocoa.Lib.Reddot
     /// 상태는 매니저가 들고 있으므로, 레드닷 컴포넌트(ReddotBadge)가 아직 없어도 개수는 정확히 쌓이고, 나중에 컴포넌트가 생겨 등록하는 순간 현재 상태를 받아 표시합니다.
     /// </para>
     /// <para>
+    /// 서버 동기화처럼 한 번에 많은 레드닷을 바꿀 때는 <c>using (ReddotManager.BeginBatch()) { ... }</c> 로 묶으세요.
+    /// 묶음 안에서는 개수만 바뀌고, 묶음이 끝날 때 합계가 실제로 바뀐 레드닷마다 알림이 한 번씩만 갑니다(햄버거 같은 상위 레드닷이 변경 수만큼 다시 그려지지 않습니다).
+    /// </para>
+    /// <para>
     /// 레드닷 목록은 Resources/ReddotRegistry 에 두면 처음 쓰일 때 자동으로 읽고, 다른 곳에 두면 Initialize 로 넘기세요. 코드로 관계를 더하려면 Link 를 씁니다.
     /// 목록에 없는 키를 쓰면 에디터와 개발 빌드에서 키마다 한 번 경고합니다. 메인 스레드에서만 다루세요(다른 스레드에서 쓰면 거부하고 오류를 남깁니다).
     /// </para>
@@ -48,6 +52,21 @@ namespace Cocoa.Lib.Reddot
             //== 부모를 따라 닿는 모든 조상. 같은 조상이 두 번 들어가지 않습니다. 관계가 바뀌면 비웁니다.
             public List<Node> Ancestors;
 
+            //== 묶음 처리 중 알림을 미뤄 둔 레드닷인지와, 처음 미룰 때의 합계. 묶음이 끝날 때 합계가 그대로면 알리지 않습니다.
+            public bool IsDirty;
+            public int DirtyStartCount;
+
+            //== 묶음 도중 구독자가 붙은 레드닷. 그 구독자는 묶음 중간 값을 받았을 수 있으므로, 처음과 끝 합계가 같아도 묶음이 끝날 때 알립니다.
+            public bool ForceNotify;
+
+            //== Recalculate 와 ClearNodes 가 바뀌기 전 합계를 잠시 적어 두는 칸. 레드닷 수만큼의 딕셔너리를 만들지 않기 위해서입니다.
+            public int PrevCount;
+
+            //== 순회 표시와 변경 표시. 작업마다 새 번호를 써서, 같은 작업에서 두 번 방문하거나 두 번 기록하지 않습니다. HashSet 할당을 피합니다.
+            //== 조상 계산이 변경 기록 도중에 끼어들 수 있어 두 칸을 나눠 둡니다.
+            public int VisitStamp;
+            public int TouchStamp;
+
             public Node(string key)
             {
                 Key = key;
@@ -66,10 +85,12 @@ namespace Cocoa.Lib.Reddot
                 _key = key;
                 _handler = handler;
                 _generation = generation;
-                Wrapper = Invoke;
             }
 
-            public Action<int> Wrapper { get; }
+            public bool IsActive
+            {
+                get { return _key != null; }
+            }
 
             public void Dispose()
             {
@@ -84,16 +105,49 @@ namespace Cocoa.Lib.Reddot
                 //== 도메인 리로드를 끈 에디터에서 이전 플레이의 구독 해제가 새 상태를 건드리지 않게 합니다.
                 if (_generation == _stateGeneration)
                 {
-                    Unsubscribe(key, Wrapper);
+                    Unsubscribe(key, this);
                 }
             }
 
-            private void Invoke(int count)
+            public void Invoke(int count)
             {
                 if (_key != null)
                 {
                     _handler(count);
                 }
+            }
+        }
+
+        //== 키 하나의 구독자 목록. 알림 도중에는 풀린 자리를 null 로 비워 두기만 하고, 알림이 모두 끝난 뒤 한꺼번에 당깁니다.
+        //== 그래야 알림이 인덱스로 순회하는 동안 순서가 밀려 남은 구독자를 건너뛰지 않습니다.
+        private sealed class SubscriberList
+        {
+            public readonly List<Subscription> Items = new List<Subscription>();
+
+            //== 아직 풀리지 않은 구독자 수. Items 에는 알림 도중 풀린 null 자리가 섞여 있을 수 있습니다.
+            public int ActiveCount;
+
+            //== 당길 목록에 이미 올라 있는지 여부.
+            public bool NeedsCompact;
+        }
+
+        /// <summary>
+        /// BeginBatch 가 돌려주는 묶음 범위. using 으로 감싸면 끝날 때 미뤄 둔 알림을 한 번에 보냅니다.
+        /// 여러 번 Dispose 해도 한 번만 처리되고, default 값은 아무 일도 하지 않습니다.
+        /// </summary>
+        public readonly struct BatchScope : IDisposable
+        {
+            private readonly int _token;
+
+            internal BatchScope(int token)
+            {
+                _token = token;
+            }
+
+            /// <summary>묶음을 끝냅니다. 가장 바깥 묶음이 끝나면 바뀐 레드닷마다 알림을 한 번씩 보냅니다.</summary>
+            public void Dispose()
+            {
+                EndBatch(_token);
             }
         }
 
@@ -106,19 +160,49 @@ namespace Cocoa.Lib.Reddot
         /// </summary>
         public const char IdSeparator = '#';
 
+        //== 풀에 남겨 둘 목록 수의 상한. 넘치는 것은 버려 GC 에 맡깁니다.
+        private const int MaxPooledListCount = 16;
+
         #endregion
 
         #region Static Fields
 
         private static readonly Dictionary<string, Node> _nodeByKey = new Dictionary<string, Node>();
-        private static readonly Dictionary<string, Action<int>> _handlersByKey = new Dictionary<string, Action<int>>();
+        private static readonly Dictionary<string, SubscriberList> _subscribersByKey = new Dictionary<string, SubscriberList>();
         private static readonly HashSet<string> _warnedKeys = new HashSet<string>();
         private static readonly List<KeyValuePair<string, string>> _codeLinks = new List<KeyValuePair<string, string>>();
         private static Action<string, int> _changed;
+
+        //== _changed 의 호출 목록 캐시. 구독이 바뀔 때만 다시 만들어 알림마다 배열을 할당하지 않습니다.
+        private static Delegate[] _changedInvocationList;
+
         private static ReddotRegistry _registry;
         private static bool _isInitialized;
         private static int _stateGeneration;
         private static int _mainThreadId;
+
+        //== 진행 중인 알림의 중첩 깊이. 0 이 아니면 구독자 목록에서 항목을 빼지 않고 null 로 비워 둡니다.
+        private static int _notifyDepth;
+        private static readonly List<SubscriberList> _pendingCompactLists = new List<SubscriberList>();
+
+        //== 열려 있는 묶음의 토큰. 같은 범위를 두 번 Dispose 해도 한 번만 닫히게 토큰으로 구분합니다.
+        private static readonly List<int> _openBatches = new List<int>();
+        private static int _batchTokenCounter;
+
+        //== 묶음 동안 알림을 미뤄 둔 레드닷. 보낼 때는 예비 목록과 바꿔 끼워, 알림 도중 새 묶음이 열려도 순회 중인 목록이 바뀌지 않게 합니다.
+        private static List<Node> _dirtyNodes = new List<Node>();
+        private static List<Node> _spareDirtyNodes;
+
+        //== 작업용 목록과 구독자 목록 풀. 알림 도중 같은 작업이 다시 불려도 서로 다른 목록을 쓰도록 빌려 쓰고 돌려줍니다.
+        private static readonly Stack<List<Node>> _nodeListPool = new Stack<List<Node>>();
+        private static readonly Stack<SubscriberList> _subscriberListPool = new Stack<SubscriberList>();
+
+        //== 조상 계산용 스택. 조상 계산은 알림을 부르지 않아 끼어들 일이 없으므로 하나를 재사용합니다.
+        private static readonly Stack<Node> _ancestorStack = new Stack<Node>();
+        private static int _stamp;
+
+        //== Key 가 문자열을 만들 때 쓰는 버퍼. 읽기 API 는 스레드를 검사하지 않으므로 스레드마다 따로 둡니다.
+        [ThreadStatic] private static char[] _keyBuffer;
 
         #endregion
 
@@ -134,6 +218,12 @@ namespace Cocoa.Lib.Reddot
             }
         }
 
+        /// <summary>BeginBatch 로 연 묶음이 하나라도 열려 있는지.</summary>
+        public static bool IsBatching
+        {
+            get { return _openBatches.Count > 0; }
+        }
+
         #endregion
 
         #region Events
@@ -141,8 +231,16 @@ namespace Cocoa.Lib.Reddot
         /// <summary>어느 레드닷이든 합계가 바뀌면 키와 새 합계로 발생합니다. 디버거 창이 씁니다.</summary>
         public static event Action<string, int> Changed
         {
-            add { _changed += value; }
-            remove { _changed -= value; }
+            add
+            {
+                _changed += value;
+                _changedInvocationList = null;
+            }
+            remove
+            {
+                _changed -= value;
+                _changedInvocationList = null;
+            }
         }
 
         #endregion
@@ -171,13 +269,13 @@ namespace Cocoa.Lib.Reddot
                 int separator = nodes[i].Key.IndexOf(IdSeparator);
                 if (separator > 0)
                 {
-                    AddEdge(nodes[i], GetOrCreate(nodes[i].Key.Substring(0, separator), false));
+                    AddEdge(nodes[i], GetOrCreate(nodes[i].Key.Substring(0, separator), false, null));
                 }
             }
 
             for (int i = 0; i < _codeLinks.Count; i++)
             {
-                LinkCore(GetOrCreate(_codeLinks[i].Key, false), _codeLinks[i].Value);
+                LinkCore(GetOrCreate(_codeLinks[i].Key, false, null), _codeLinks[i].Value);
             }
 
             if (registry != null)
@@ -190,7 +288,7 @@ namespace Cocoa.Lib.Reddot
                         continue;
                     }
 
-                    Node node = GetOrCreate(entry.key, false);
+                    Node node = GetOrCreate(entry.key, false, null);
                     if (entry.parents == null)
                     {
                         continue;
@@ -221,7 +319,7 @@ namespace Cocoa.Lib.Reddot
                 return;
             }
 
-            Node node = GetOrCreate(child, false);
+            Node node = GetOrCreate(child, false, null);
             if (node == null || parents == null)
             {
                 return;
@@ -253,8 +351,99 @@ namespace Cocoa.Lib.Reddot
                 return key;
             }
 
+            //== 정수는 박싱된 채로 들어와도 할당이 적은 숫자 경로로 보냅니다. 결과 문자열은 같습니다.
+            if (id is int intId)
+            {
+                return Key(key, (long)intId);
+            }
+
+            if (id is long longId)
+            {
+                return Key(key, longId);
+            }
+
             string text = id is IFormattable formattable && !(id is Enum) ? formattable.ToString(null, CultureInfo.InvariantCulture) : id.ToString();
             return key + IdSeparator + text;
+        }
+
+        /// <summary>정수 ID 로 키를 만듭니다. Key(key, (object)id) 와 같은 키지만 박싱 없이 문자열 하나만 만듭니다.</summary>
+        /// <remarks>char 는 int 로 바뀌어 문자 코드 숫자로 붙습니다('c' → 99). 예전처럼 글자로 붙이려면 string 이나 object 로 넘기세요. default 리터럴도 이 오버로드로 와서 "#0" 이 붙습니다.</remarks>
+        public static string Key(string key, int id)
+        {
+            return Key(key, (long)id);
+        }
+
+        /// <summary>정수 ID 로 키를 만듭니다. Key(key, (object)id) 와 같은 키지만 박싱 없이 문자열 하나만 만듭니다.</summary>
+        public static string Key(string key, long id)
+        {
+            string baseKey = key ?? string.Empty;
+            bool isNegative = id < 0L;
+
+            //== long.MinValue 는 부호를 바꾸면 넘치므로 하나 더한 뒤 부호를 바꾸고 다시 하나를 더합니다.
+            ulong magnitude = isNegative ? (ulong)(-(id + 1L)) + 1UL : (ulong)id;
+
+            int digitCount = 1;
+            for (ulong value = magnitude; value >= 10UL; value /= 10UL)
+            {
+                digitCount++;
+            }
+
+            int length = baseKey.Length + 1 + (isNegative ? 1 : 0) + digitCount;
+            char[] buffer = _keyBuffer;
+            if (buffer == null || buffer.Length < length)
+            {
+                buffer = new char[Math.Max(length, 64)];
+                _keyBuffer = buffer;
+            }
+
+            baseKey.CopyTo(0, buffer, 0, baseKey.Length);
+            int position = baseKey.Length;
+            buffer[position++] = IdSeparator;
+
+            //== InvariantCulture 의 음수 기호와 같습니다.
+            if (isNegative)
+            {
+                buffer[position++] = '-';
+            }
+
+            ulong remaining = magnitude;
+            for (int i = length - 1; i >= position; i--)
+            {
+                buffer[i] = (char)('0' + (int)(remaining % 10UL));
+                remaining /= 10UL;
+            }
+
+            return new string(buffer, 0, length);
+        }
+
+        #endregion
+
+        #region Public API - Batch
+
+        /// <summary>
+        /// 여러 레드닷을 한꺼번에 바꿀 때 알림을 묶습니다. 돌려받은 값을 Dispose 하면(using) 묶음이 끝나고,
+        /// 합계가 실제로 바뀐 레드닷마다 구독자에게 한 번씩만 알립니다. 묶음은 겹쳐 열 수 있고, 가장 바깥 묶음이 끝날 때 보냅니다.
+        /// </summary>
+        /// <remarks>
+        /// 묶음 안에서도 GetCount 는 바로 바뀐 값을 돌려줍니다. 미뤄지는 것은 구독자 알림과 Changed 이벤트뿐입니다.
+        /// 메인 스레드가 아니면 거부하고 아무 일도 하지 않는 값을 돌려줍니다.
+        /// </remarks>
+        public static BatchScope BeginBatch()
+        {
+            if (!BeginWrite())
+            {
+                return default;
+            }
+
+            //== 0 은 default 값이 쓰는 토큰이라 건너뜁니다.
+            int token = unchecked(++_batchTokenCounter);
+            if (token == 0)
+            {
+                token = unchecked(++_batchTokenCounter);
+            }
+
+            _openBatches.Add(token);
+            return new BatchScope(token);
         }
 
         #endregion
@@ -267,22 +456,26 @@ namespace Cocoa.Lib.Reddot
         /// </summary>
         public static void On(string key)
         {
-            if (!BeginWrite())
-            {
-                return;
-            }
-
-            Node node = GetOrCreate(key, true);
-            if (node != null)
-            {
-                ApplySelfCount(node, Math.Max(node.SelfCount, 1));
-            }
+            OnCore(key, null);
         }
 
         /// <summary>ID 가 붙은 레드닷을 켭니다. 예: On("NewItem", 22)</summary>
         public static void On(string key, object id)
         {
             On(Key(key, id));
+        }
+
+        /// <summary>정수 ID 가 붙은 레드닷을 켭니다. 박싱하지 않습니다.</summary>
+        /// <remarks>char 는 int 로 바뀌어 문자 코드 숫자로 붙습니다('c' → 99). 예전처럼 글자로 붙이려면 string 이나 object 로 넘기세요. default 리터럴도 이 오버로드로 와서 "#0" 이 붙습니다.</remarks>
+        public static void On(string key, int id)
+        {
+            On(key, (long)id);
+        }
+
+        /// <summary>정수 ID 가 붙은 레드닷을 켭니다. 박싱하지 않습니다.</summary>
+        public static void On(string key, long id)
+        {
+            OnCore(Key(key, id), GetBaseKeyHint(key));
         }
 
         /// <summary>
@@ -300,22 +493,36 @@ namespace Cocoa.Lib.Reddot
             SetCount(Key(key, id), 0);
         }
 
+        /// <summary>정수 ID 가 붙은 레드닷을 끕니다. 박싱하지 않습니다.</summary>
+        /// <remarks>char 는 int 로 바뀌어 문자 코드 숫자로 붙습니다('c' → 99). 예전처럼 글자로 붙이려면 string 이나 object 로 넘기세요. default 리터럴도 이 오버로드로 와서 "#0" 이 붙습니다.</remarks>
+        public static void Off(string key, int id)
+        {
+            Off(key, (long)id);
+        }
+
+        /// <summary>정수 ID 가 붙은 레드닷을 끕니다. 박싱하지 않습니다.</summary>
+        public static void Off(string key, long id)
+        {
+            SetCountCore(Key(key, id), GetBaseKeyHint(key), 0);
+        }
+
         /// <summary>자기 개수를 정합니다. 서버가 준 개수를 그대로 맞출 때 씁니다. 0 보다 작으면 0 으로 봅니다.</summary>
         public static void SetCount(string key, int count)
         {
-            if (!BeginWrite())
-            {
-                return;
-            }
+            SetCountCore(key, null, count);
+        }
 
-            Node node = GetOrCreate(key, true);
-            if (node == null)
-            {
-                return;
-            }
+        /// <summary>정수 ID 가 붙은 레드닷의 자기 개수를 정합니다. 예: SetCount("Mail", 7, 3) → Mail#7 = 3</summary>
+        /// <remarks>char 는 int 로 바뀌어 문자 코드 숫자로 붙습니다('c' → 99). 예전처럼 글자로 붙이려면 string 이나 object 로 넘기세요. default 리터럴도 이 오버로드로 와서 "#0" 이 붙습니다.</remarks>
+        public static void SetCount(string key, int id, int count)
+        {
+            SetCount(key, (long)id, count);
+        }
 
-            WarnIfOnlyChildren(node, count);
-            ApplySelfCount(node, Math.Max(0, count));
+        /// <summary>정수 ID 가 붙은 레드닷의 자기 개수를 정합니다.</summary>
+        public static void SetCount(string key, long id, int count)
+        {
+            SetCountCore(Key(key, id), GetBaseKeyHint(key), count);
         }
 
         /// <summary>자기 개수에 더합니다. 우편이 한 통씩 도착할 때처럼 씁니다.</summary>
@@ -326,7 +533,7 @@ namespace Cocoa.Lib.Reddot
                 return;
             }
 
-            Node node = GetOrCreate(key, true);
+            Node node = GetOrCreate(key, true, null);
             if (node == null)
             {
                 return;
@@ -365,9 +572,16 @@ namespace Cocoa.Lib.Reddot
                 return;
             }
 
-            List<Node> targets = new List<Node>();
-            CollectDescendants(node, new HashSet<Node>(), targets);
-            ClearNodes(targets);
+            List<Node> targets = RentNodeList();
+            try
+            {
+                CollectDescendants(node, NextStamp(), targets);
+                ClearNodes(targets);
+            }
+            finally
+            {
+                ReturnNodeList(targets);
+            }
         }
 
         /// <summary>모든 레드닷의 개수를 0 으로 만듭니다. 계정을 바꿀 때 씁니다. 관계와 구독은 남깁니다.</summary>
@@ -378,7 +592,20 @@ namespace Cocoa.Lib.Reddot
                 return;
             }
 
-            ClearNodes(new List<Node>(_nodeByKey.Values));
+            List<Node> targets = RentNodeList();
+            try
+            {
+                foreach (Node node in _nodeByKey.Values)
+                {
+                    targets.Add(node);
+                }
+
+                ClearNodes(targets);
+            }
+            finally
+            {
+                ReturnNodeList(targets);
+            }
         }
 
         #endregion
@@ -397,6 +624,19 @@ namespace Cocoa.Lib.Reddot
             return GetCount(Key(key, id));
         }
 
+        /// <summary>정수 ID 가 붙은 레드닷의 개수 합. 박싱하지 않습니다.</summary>
+        /// <remarks>char 는 int 로 바뀌어 문자 코드 숫자로 붙습니다('c' → 99). 예전처럼 글자로 붙이려면 string 이나 object 로 넘기세요. default 리터럴도 이 오버로드로 와서 "#0" 이 붙습니다.</remarks>
+        public static int GetCount(string key, int id)
+        {
+            return GetCount(Key(key, (long)id));
+        }
+
+        /// <summary>정수 ID 가 붙은 레드닷의 개수 합. 박싱하지 않습니다.</summary>
+        public static int GetCount(string key, long id)
+        {
+            return GetCount(Key(key, id));
+        }
+
         /// <summary>자기 개수. 아래 레드닷은 더하지 않습니다.</summary>
         public static int GetSelfCount(string key)
         {
@@ -411,6 +651,19 @@ namespace Cocoa.Lib.Reddot
 
         /// <summary>ID 가 붙은 레드닷이 켜져 있는지.</summary>
         public static bool IsOn(string key, object id)
+        {
+            return GetCount(Key(key, id)) > 0;
+        }
+
+        /// <summary>정수 ID 가 붙은 레드닷이 켜져 있는지. 박싱하지 않습니다.</summary>
+        /// <remarks>char 는 int 로 바뀌어 문자 코드 숫자로 붙습니다('c' → 99). 예전처럼 글자로 붙이려면 string 이나 object 로 넘기세요. default 리터럴도 이 오버로드로 와서 "#0" 이 붙습니다.</remarks>
+        public static bool IsOn(string key, int id)
+        {
+            return GetCount(Key(key, (long)id)) > 0;
+        }
+
+        /// <summary>정수 ID 가 붙은 레드닷이 켜져 있는지. 박싱하지 않습니다.</summary>
+        public static bool IsOn(string key, long id)
         {
             return GetCount(Key(key, id)) > 0;
         }
@@ -485,15 +738,30 @@ namespace Cocoa.Lib.Reddot
             key = key ?? string.Empty;
 
             //== 아직 아무도 쓰지 않은 키라도 구독하는 순간 노드를 만들어, 목록의 관계를 따라 합계가 들어오게 합니다.
-            GetOrCreate(key, true);
+            GetOrCreate(key, true, null);
 
             Subscription subscription = new Subscription(key, handler, _stateGeneration);
-            _handlersByKey.TryGetValue(key, out Action<int> handlers);
-            _handlersByKey[key] = handlers + subscription.Wrapper;
+            if (!_subscribersByKey.TryGetValue(key, out SubscriberList subscribers))
+            {
+                subscribers = _subscriberListPool.Count > 0 ? _subscriberListPool.Pop() : new SubscriberList();
+                _subscribersByKey.Add(key, subscribers);
+            }
+
+            //== 알림 도중 더해진 구독자는 순회가 시작될 때의 개수 밖에 있으므로 이번 알림을 받지 않습니다.
+            subscribers.Items.Add(subscription);
+            subscribers.ActiveCount++;
+
+            //== 묶음 중에 구독하면 지금 합계는 묶음 중간 값일 수 있습니다. invokeImmediately 와 상관없이 묶음이 끝날 때 최종 합계를 꼭 보냅니다.
+            //== (예: Off → 구독해 0 표시 → On 이면 처음과 끝이 같아 알림이 없어, 표시가 0 에 머뭅니다.)
+            if (IsBatching && _nodeByKey.TryGetValue(key, out Node subscribedNode))
+            {
+                MarkDirty(subscribedNode, subscribedNode.Count);
+                subscribedNode.ForceNotify = true;
+            }
 
             if (invokeImmediately)
             {
-                InvokeSafely(subscription.Wrapper, key, GetCount(key));
+                InvokeSafely(subscription, key, GetCount(key));
             }
 
             return subscription;
@@ -522,7 +790,7 @@ namespace Cocoa.Lib.Reddot
         //== 쓰기 전에 목록을 읽고, 메인 스레드가 아니면 거부합니다. 서버 콜백이 다른 스레드에서 오면 내부 상태와 화면이 어긋나기 때문입니다.
         private static bool BeginWrite()
         {
-            if (_mainThreadId != 0 && Thread.CurrentThread.ManagedThreadId != _mainThreadId)
+            if (!IsMainThread())
             {
                 Log.Error("[ReddotManager] 메인 스레드가 아닌 곳에서 불렸습니다. 서버 콜백이라면 메인 스레드로 넘긴 뒤 부르세요(UniTask.SwitchToMainThread 등).", LogColor.Red);
                 return false;
@@ -532,7 +800,20 @@ namespace Cocoa.Lib.Reddot
             return true;
         }
 
-        private static Node GetOrCreate(string key, bool warnIfUnknown)
+        private static bool IsMainThread()
+        {
+            return _mainThreadId == 0 || Thread.CurrentThread.ManagedThreadId == _mainThreadId;
+        }
+
+        //== 정수 ID 경로에서 기본 키를 그대로 넘겨, 새 ID 레드닷을 만들 때 Substring 으로 다시 잘라내지 않게 합니다.
+        //== 키에 이미 구분 기호가 있으면 기본 키가 첫 구분 기호 앞부분이라 넘기지 않습니다.
+        private static string GetBaseKeyHint(string key)
+        {
+            return !string.IsNullOrEmpty(key) && key.IndexOf(IdSeparator) < 0 ? key : null;
+        }
+
+        //== baseKeyHint 는 key 의 첫 구분 기호 앞부분과 같을 때만 넘깁니다. null 이면 key 에서 잘라냅니다.
+        private static Node GetOrCreate(string key, bool warnIfUnknown, string baseKeyHint)
         {
             if (string.IsNullOrEmpty(key))
             {
@@ -552,7 +833,7 @@ namespace Cocoa.Lib.Reddot
             int separator = key.IndexOf(IdSeparator);
             if (separator > 0)
             {
-                Node baseNode = GetOrCreate(key.Substring(0, separator), warnIfUnknown);
+                Node baseNode = GetOrCreate(baseKeyHint ?? key.Substring(0, separator), warnIfUnknown, null);
 
                 //== 새 ID 레드닷은 자식이 없어 다른 레드닷의 조상 목록이 바뀌지 않으므로 전체 캐시를 비우지 않습니다.
                 node.Parents.Add(baseNode);
@@ -574,7 +855,7 @@ namespace Cocoa.Lib.Reddot
                 return false;
             }
 
-            Node parent = GetOrCreate(parentKey, false);
+            Node parent = GetOrCreate(parentKey, false, null);
             if (parent == null || child.Parents.Contains(parent))
             {
                 return false;
@@ -598,24 +879,63 @@ namespace Cocoa.Lib.Reddot
             InvalidateAncestors();
         }
 
-        private static bool IsDescendant(Node root, Node target)
+        //== 작업마다 새 표시 번호를 냅니다. 0 은 아직 표시된 적 없는 레드닷의 값이라 건너뜁니다.
+        private static int NextStamp()
         {
-            List<Node> descendants = new List<Node>();
-            CollectDescendants(root, new HashSet<Node>(), descendants);
-            return descendants.Contains(target);
+            unchecked
+            {
+                _stamp++;
+                if (_stamp == 0)
+                {
+                    _stamp = 1;
+                }
+            }
+
+            return _stamp;
         }
 
-        private static void CollectDescendants(Node node, HashSet<Node> visited, List<Node> result)
+        //== root 자신을 포함해 아래에 target 이 있는지. 찾는 즉시 멈춥니다.
+        private static bool IsDescendant(Node root, Node target)
         {
-            if (!visited.Add(node))
+            return ContainsDescendant(root, target, NextStamp());
+        }
+
+        private static bool ContainsDescendant(Node node, Node target, int stamp)
+        {
+            if (node.VisitStamp == stamp)
+            {
+                return false;
+            }
+
+            node.VisitStamp = stamp;
+            if (node == target)
+            {
+                return true;
+            }
+
+            for (int i = 0; i < node.Children.Count; i++)
+            {
+                if (ContainsDescendant(node.Children[i], target, stamp))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static void CollectDescendants(Node node, int stamp, List<Node> result)
+        {
+            if (node.VisitStamp == stamp)
             {
                 return;
             }
 
+            node.VisitStamp = stamp;
             result.Add(node);
             for (int i = 0; i < node.Children.Count; i++)
             {
-                CollectDescendants(node.Children[i], visited, result);
+                CollectDescendants(node.Children[i], stamp, result);
             }
         }
 
@@ -626,21 +946,42 @@ namespace Cocoa.Lib.Reddot
                 return node.Ancestors;
             }
 
-            List<Node> ancestors = new List<Node>();
-            HashSet<Node> visited = new HashSet<Node>();
-            Stack<Node> stack = new Stack<Node>(node.Parents);
-            while (stack.Count > 0)
+            List<Node> ancestors;
+            if (node.Parents.Count == 1)
             {
-                Node current = stack.Pop();
-                if (!visited.Add(current))
+                //== 부모가 하나면 조상은 부모와 부모의 조상입니다. 순환이 없어 부모의 조상에는 부모 자신이 없고, 깊이 우선으로 모은 순서도 같습니다.
+                //== ID 레드닷이 대부분 이 경우라, 새 ID 레드닷마다 HashSet 과 Stack 을 만들지 않고 목록 하나만 만듭니다.
+                Node parent = node.Parents[0];
+                List<Node> parentAncestors = GetAncestors(parent);
+                ancestors = new List<Node>(parentAncestors.Count + 1);
+                ancestors.Add(parent);
+                ancestors.AddRange(parentAncestors);
+            }
+            else
+            {
+                ancestors = new List<Node>();
+                int stamp = NextStamp();
+                Stack<Node> stack = _ancestorStack;
+                stack.Clear();
+                for (int i = 0; i < node.Parents.Count; i++)
                 {
-                    continue;
+                    stack.Push(node.Parents[i]);
                 }
 
-                ancestors.Add(current);
-                for (int i = 0; i < current.Parents.Count; i++)
+                while (stack.Count > 0)
                 {
-                    stack.Push(current.Parents[i]);
+                    Node current = stack.Pop();
+                    if (current.VisitStamp == stamp)
+                    {
+                        continue;
+                    }
+
+                    current.VisitStamp = stamp;
+                    ancestors.Add(current);
+                    for (int i = 0; i < current.Parents.Count; i++)
+                    {
+                        stack.Push(current.Parents[i]);
+                    }
                 }
             }
 
@@ -659,39 +1000,80 @@ namespace Cocoa.Lib.Reddot
         //== 관계가 바뀌면 합계를 처음부터 다시 셉니다. 관계는 자주 바뀌지 않아 단순하게 둡니다.
         private static void Recalculate()
         {
-            Dictionary<Node, int> before = new Dictionary<Node, int>(_nodeByKey.Count);
-            foreach (Node node in _nodeByKey.Values)
+            List<Node> changed = RentNodeList();
+            try
             {
-                before[node] = node.Count;
-                node.Count = node.SelfCount;
+                foreach (Node node in _nodeByKey.Values)
+                {
+                    node.PrevCount = node.Count;
+                    node.Count = node.SelfCount;
+                }
+
+                foreach (Node node in _nodeByKey.Values)
+                {
+                    if (node.SelfCount == 0)
+                    {
+                        continue;
+                    }
+
+                    List<Node> ancestors = GetAncestors(node);
+                    for (int i = 0; i < ancestors.Count; i++)
+                    {
+                        ancestors[i].Count += node.SelfCount;
+                    }
+                }
+
+                //== 알림 중 구독자가 레드닷을 만들면 딕셔너리가 바뀌므로, 바뀐 것을 먼저 모은 뒤 알립니다.
+                foreach (Node node in _nodeByKey.Values)
+                {
+                    if (node.Count != node.PrevCount)
+                    {
+                        changed.Add(node);
+                    }
+                }
+
+                NotifyChanged(changed);
             }
-
-            foreach (Node node in _nodeByKey.Values)
+            finally
             {
-                if (node.SelfCount == 0)
-                {
-                    continue;
-                }
-
-                List<Node> ancestors = GetAncestors(node);
-                for (int i = 0; i < ancestors.Count; i++)
-                {
-                    ancestors[i].Count += node.SelfCount;
-                }
-            }
-
-            foreach (KeyValuePair<Node, int> pair in before)
-            {
-                if (pair.Key.Count != pair.Value)
-                {
-                    Notify(pair.Key);
-                }
+                ReturnNodeList(changed);
             }
         }
 
         #endregion
 
         #region Private Helpers - Count
+
+        private static void OnCore(string key, string baseKeyHint)
+        {
+            if (!BeginWrite())
+            {
+                return;
+            }
+
+            Node node = GetOrCreate(key, true, baseKeyHint);
+            if (node != null)
+            {
+                ApplySelfCount(node, Math.Max(node.SelfCount, 1));
+            }
+        }
+
+        private static void SetCountCore(string key, string baseKeyHint, int count)
+        {
+            if (!BeginWrite())
+            {
+                return;
+            }
+
+            Node node = GetOrCreate(key, true, baseKeyHint);
+            if (node == null)
+            {
+                return;
+            }
+
+            WarnIfOnlyChildren(node, count);
+            ApplySelfCount(node, Math.Max(0, count));
+        }
 
         //== 자기 개수를 바꾸고, 그 차이를 자신과 겹치지 않는 모든 조상에 한 번씩 더합니다.
         private static void ApplySelfCount(Node node, int count)
@@ -714,44 +1096,121 @@ namespace Cocoa.Lib.Reddot
                 ancestors[i].Count += delta;
             }
 
-            Notify(node);
-            for (int i = 0; i < ancestors.Count; i++)
+            //== 묶음 중이면 구독자를 부르지 않고 표시만 해 둡니다. 구독자가 불리지 않으므로 이전 합계(지금 합계 - delta)가 그대로 맞습니다.
+            if (IsBatching)
             {
-                Notify(ancestors[i]);
+                MarkDirty(node, node.Count - delta);
+                for (int i = 0; i < ancestors.Count; i++)
+                {
+                    MarkDirty(ancestors[i], ancestors[i].Count - delta);
+                }
+            }
+            else
+            {
+                Notify(node);
+                for (int i = 0; i < ancestors.Count; i++)
+                {
+                    Notify(ancestors[i]);
+                }
             }
 
             TryRelease(node);
         }
 
-        //== 자기 개수를 한꺼번에 0 으로 만들고 합계를 다시 계산해, 바뀐 레드닷마다 알림이 한 번만 가게 합니다.
+        //== 자기 개수를 한꺼번에 0 으로 만들고, 각 레드닷의 자기 개수를 그 조상들에서만 빼 합계를 맞춥니다.
+        //== 전체를 다시 세지 않으므로 지울 레드닷과 그 조상만큼만 일합니다. 바뀐 레드닷마다 알림은 한 번만 갑니다.
         private static void ClearNodes(List<Node> targets)
         {
-            bool isChanged = false;
-            for (int i = 0; i < targets.Count; i++)
+            List<Node> touched = RentNodeList();
+            try
             {
-                if (targets[i].SelfCount != 0)
+                //== 이 단계는 구독자를 부르지 않으므로 끼어드는 변경 없이 이전 합계를 정확히 적어 둡니다.
+                int stamp = NextStamp();
+                for (int i = 0; i < targets.Count; i++)
                 {
-                    targets[i].SelfCount = 0;
-                    isChanged = true;
+                    Node target = targets[i];
+                    int selfCount = target.SelfCount;
+                    if (selfCount == 0)
+                    {
+                        continue;
+                    }
+
+                    target.SelfCount = 0;
+                    Touch(target, stamp, touched);
+                    target.Count -= selfCount;
+
+                    List<Node> ancestors = GetAncestors(target);
+                    for (int a = 0; a < ancestors.Count; a++)
+                    {
+                        Touch(ancestors[a], stamp, touched);
+                        ancestors[a].Count -= selfCount;
+                    }
+                }
+
+                if (touched.Count == 0)
+                {
+                    return;
+                }
+
+                //== 더하고 빼서 제자리로 돌아온 레드닷은 알리지 않습니다. 알림 전에 걸러 두어야 알림 도중의 변경에 판단이 흔들리지 않습니다.
+                int write = 0;
+                for (int i = 0; i < touched.Count; i++)
+                {
+                    if (touched[i].Count != touched[i].PrevCount)
+                    {
+                        touched[write++] = touched[i];
+                    }
+                }
+
+                touched.RemoveRange(write, touched.Count - write);
+                NotifyChanged(touched);
+
+                for (int i = 0; i < targets.Count; i++)
+                {
+                    TryRelease(targets[i]);
                 }
             }
+            finally
+            {
+                ReturnNodeList(touched);
+            }
+        }
 
-            if (!isChanged)
+        private static void Touch(Node node, int stamp, List<Node> touched)
+        {
+            if (node.TouchStamp == stamp)
             {
                 return;
             }
 
-            Recalculate();
-            for (int i = 0; i < targets.Count; i++)
+            node.TouchStamp = stamp;
+            node.PrevCount = node.Count;
+            touched.Add(node);
+        }
+
+        //== 합계가 바뀐 레드닷들을 알립니다. 묶음 중이면 표시만 해 둡니다. 호출 전 각 레드닷의 PrevCount 에 이전 합계가 있어야 합니다.
+        private static void NotifyChanged(List<Node> changed)
+        {
+            if (IsBatching)
             {
-                TryRelease(targets[i]);
+                for (int i = 0; i < changed.Count; i++)
+                {
+                    MarkDirty(changed[i], changed[i].PrevCount);
+                }
+
+                return;
+            }
+
+            for (int i = 0; i < changed.Count; i++)
+            {
+                Notify(changed[i]);
             }
         }
 
         //== 꺼져 있고 보는 컴포넌트도 없는 ID 레드닷은 지웁니다. 스크롤로 지나간 아이템 ID 가 계속 쌓이지 않게 합니다.
         private static void TryRelease(Node node)
         {
-            if (node.SelfCount != 0 || node.Children.Count != 0 || node.Key.IndexOf(IdSeparator) <= 0 || _handlersByKey.ContainsKey(node.Key))
+            if (node.SelfCount != 0 || node.Children.Count != 0 || node.Key.IndexOf(IdSeparator) <= 0 || _subscribersByKey.ContainsKey(node.Key))
             {
                 return;
             }
@@ -777,6 +1236,129 @@ namespace Cocoa.Lib.Reddot
             _nodeByKey.Remove(node.Key);
         }
 
+        private static List<Node> RentNodeList()
+        {
+            return _nodeListPool.Count > 0 ? _nodeListPool.Pop() : new List<Node>();
+        }
+
+        private static void ReturnNodeList(List<Node> list)
+        {
+            list.Clear();
+            if (_nodeListPool.Count < MaxPooledListCount)
+            {
+                _nodeListPool.Push(list);
+            }
+        }
+
+        #endregion
+
+        #region Private Helpers - Batch
+
+        private static void MarkDirty(Node node, int previousCount)
+        {
+            if (node.IsDirty)
+            {
+                return;
+            }
+
+            node.IsDirty = true;
+            node.DirtyStartCount = previousCount;
+            _dirtyNodes.Add(node);
+        }
+
+        private static void EndBatch(int token)
+        {
+            if (token == 0)
+            {
+                return;
+            }
+
+            if (!IsMainThread())
+            {
+                Log.Error("[ReddotManager] 메인 스레드가 아닌 곳에서 묶음을 닫으려 했습니다. 묶음은 연 스레드(메인 스레드)에서 닫으세요.", LogColor.Red);
+                return;
+            }
+
+            //== 이미 닫힌 범위를 다시 Dispose 했거나, 도메인 리로드를 끈 에디터에서 이전 플레이의 범위가 닫히는 경우는 무시합니다.
+            int index = _openBatches.LastIndexOf(token);
+            if (index < 0)
+            {
+                return;
+            }
+
+            //== 이 범위 뒤에 열린 범위가 아직 남아 있으면 Dispose 를 빠뜨린 것입니다. 남겨 두면 알림이 영영 나가지 않으므로 함께 닫습니다.
+            int leakedCount = _openBatches.Count - index - 1;
+            if (leakedCount > 0)
+            {
+                Log.Warning($"[ReddotManager] 닫히지 않은 안쪽 묶음 {leakedCount} 개를 바깥 묶음과 함께 닫습니다. BeginBatch 는 using 으로 감싸세요.", LogColor.Yellow);
+            }
+
+            _openBatches.RemoveRange(index, _openBatches.Count - index);
+            if (_openBatches.Count == 0)
+            {
+                FlushDirty();
+            }
+        }
+
+        private static void FlushDirty()
+        {
+            if (_dirtyNodes.Count == 0)
+            {
+                return;
+            }
+
+            //== 알림 도중 구독자가 새 묶음을 열고 닫으면 다시 이곳으로 들어오므로, 순회할 목록을 먼저 떼어 냅니다.
+            List<Node> nodes = _dirtyNodes;
+            _dirtyNodes = _spareDirtyNodes ?? new List<Node>();
+            _spareDirtyNodes = null;
+
+            try
+            {
+                //== 표시를 먼저 모두 지워 두어야, 알림 도중의 변경이 다시 표시되거나 바로 알려집니다.
+                for (int i = 0; i < nodes.Count; i++)
+                {
+                    nodes[i].IsDirty = false;
+                }
+
+                for (int i = 0; i < nodes.Count; i++)
+                {
+                    Node node = nodes[i];
+                    bool isForced = node.ForceNotify;
+                    node.ForceNotify = false;
+                    if (!isForced && node.Count == node.DirtyStartCount)
+                    {
+                        continue;
+                    }
+
+                    if (_nodeByKey.TryGetValue(node.Key, out Node current))
+                    {
+                        //== 지워졌다가 같은 키로 다시 만들어진 레드닷이면 옛 값을 보내지 않습니다. 새 레드닷은 바뀌었다면 따로 표시되어 있습니다.
+                        if (current == node)
+                        {
+                            Notify(node);
+                        }
+
+                        continue;
+                    }
+
+                    //== 묶음 도중 꺼져서 지워진 ID 레드닷. 구독자는 없지만 디버거가 꺼진 값을 볼 수 있게 Changed 만 보냅니다.
+                    RaiseChanged(node);
+                }
+            }
+            finally
+            {
+                nodes.Clear();
+                if (_spareDirtyNodes == null)
+                {
+                    _spareDirtyNodes = nodes;
+                }
+            }
+        }
+
+        #endregion
+
+        #region Private Helpers - Notify
+
         private static void Notify(Node node)
         {
             //== 알림 도중 지워졌다가 같은 키로 다시 만들어진 레드닷이면, 옛 값을 새 구독자에게 보내지 않습니다.
@@ -785,22 +1367,52 @@ namespace Cocoa.Lib.Reddot
                 return;
             }
 
-            if (_handlersByKey.TryGetValue(node.Key, out Action<int> handlers) && handlers != null)
+            if (_subscribersByKey.TryGetValue(node.Key, out SubscriberList subscribers))
             {
-                Delegate[] list = handlers.GetInvocationList();
-                for (int i = 0; i < list.Length; i++)
+                _notifyDepth++;
+                try
                 {
-                    InvokeSafely((Action<int>)list[i], node.Key, node.Count);
+                    //== 알림 도중에는 목록이 줄지 않고(풀린 자리는 null) 뒤에만 붙으므로, 시작할 때의 개수까지만 인덱스로 돌면 그때의 구독자를 빠짐없이 한 번씩 부릅니다.
+                    List<Subscription> items = subscribers.Items;
+                    int count = items.Count;
+                    for (int i = 0; i < count; i++)
+                    {
+                        Subscription subscription = items[i];
+                        if (subscription != null && subscription.IsActive)
+                        {
+                            InvokeSafely(subscription, node.Key, node.Count);
+                        }
+                    }
+                }
+                finally
+                {
+                    _notifyDepth--;
+                    if (_notifyDepth == 0)
+                    {
+                        CompactPendingLists();
+                    }
                 }
             }
 
+            RaiseChanged(node);
+        }
+
+        private static void RaiseChanged(Node node)
+        {
             Action<string, int> changed = _changed;
             if (changed == null)
             {
                 return;
             }
 
-            Delegate[] changedList = changed.GetInvocationList();
+            //== 캐시한 배열은 고치지 않고 구독이 바뀌면 새로 만드므로, 순회 도중 구독이 바뀌어도 이번 순회는 지금 배열로 끝납니다.
+            Delegate[] changedList = _changedInvocationList;
+            if (changedList == null)
+            {
+                changedList = changed.GetInvocationList();
+                _changedInvocationList = changedList;
+            }
+
             for (int i = 0; i < changedList.Length; i++)
             {
                 try
@@ -814,11 +1426,11 @@ namespace Cocoa.Lib.Reddot
             }
         }
 
-        private static void InvokeSafely(Action<int> handler, string key, int count)
+        private static void InvokeSafely(Subscription subscription, string key, int count)
         {
             try
             {
-                handler(count);
+                subscription.Invoke(count);
             }
             catch (Exception exception)
             {
@@ -826,26 +1438,83 @@ namespace Cocoa.Lib.Reddot
             }
         }
 
-        private static void Unsubscribe(string key, Action<int> handler)
+        private static void Unsubscribe(string key, Subscription subscription)
         {
-            if (!_handlersByKey.TryGetValue(key, out Action<int> handlers))
+            if (!_subscribersByKey.TryGetValue(key, out SubscriberList subscribers))
             {
                 return;
             }
 
-            handlers -= handler;
-            if (handlers != null)
+            int index = subscribers.Items.IndexOf(subscription);
+            if (index < 0)
             {
-                _handlersByKey[key] = handlers;
                 return;
             }
 
-            _handlersByKey.Remove(key);
+            //== 알림 도중이면 자리를 비워 두기만 합니다. 빼면 순회 중인 인덱스가 밀려 남은 구독자를 건너뜁니다.
+            if (_notifyDepth > 0)
+            {
+                subscribers.Items[index] = null;
+                if (!subscribers.NeedsCompact)
+                {
+                    subscribers.NeedsCompact = true;
+                    _pendingCompactLists.Add(subscribers);
+                }
+            }
+            else
+            {
+                subscribers.Items.RemoveAt(index);
+            }
+
+            subscribers.ActiveCount--;
+            if (subscribers.ActiveCount > 0)
+            {
+                return;
+            }
+
+            //== 순회 중인 알림은 목록 자체를 붙잡고 있으므로 딕셔너리에서는 바로 빼도 됩니다. 같은 키로 다시 구독하면 새 목록을 씁니다.
+            _subscribersByKey.Remove(key);
+
+            //== 알림 도중에는 아직 순회 중일 수 있어 풀에 돌려주지 않습니다.
+            if (_notifyDepth == 0 && _subscriberListPool.Count < MaxPooledListCount)
+            {
+                subscribers.Items.Clear();
+                _subscriberListPool.Push(subscribers);
+            }
+
             if (_nodeByKey.TryGetValue(key, out Node node))
             {
                 TryRelease(node);
             }
         }
+
+        //== 알림 도중 비워 둔 자리를 당깁니다. 모든 알림이 끝난 뒤(깊이 0)에만 부릅니다.
+        private static void CompactPendingLists()
+        {
+            for (int i = 0; i < _pendingCompactLists.Count; i++)
+            {
+                SubscriberList subscribers = _pendingCompactLists[i];
+                subscribers.NeedsCompact = false;
+
+                List<Subscription> items = subscribers.Items;
+                int write = 0;
+                for (int read = 0; read < items.Count; read++)
+                {
+                    if (items[read] != null)
+                    {
+                        items[write++] = items[read];
+                    }
+                }
+
+                items.RemoveRange(write, items.Count - write);
+            }
+
+            _pendingCompactLists.Clear();
+        }
+
+        #endregion
+
+        #region Private Helpers - Warnings
 
         //== 아래 레드닷 때문에 켜진 부모에 Subtract/Off 를 쓰면 아무 일도 없어 헷갈리므로 한 번 알려 줍니다.
         [System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]
@@ -890,14 +1559,23 @@ namespace Cocoa.Lib.Reddot
         private static void ResetStatics()
         {
             _nodeByKey.Clear();
-            _handlersByKey.Clear();
+            _subscribersByKey.Clear();
             _warnedKeys.Clear();
             _codeLinks.Clear();
             _mainThreadId = Thread.CurrentThread.ManagedThreadId;
             _changed = null;
+            _changedInvocationList = null;
             _registry = null;
             _isInitialized = false;
             _stateGeneration++;
+            _notifyDepth = 0;
+            _pendingCompactLists.Clear();
+            _openBatches.Clear();
+            _dirtyNodes.Clear();
+            _spareDirtyNodes = null;
+            _nodeListPool.Clear();
+            _subscriberListPool.Clear();
+            _ancestorStack.Clear();
         }
 
         #endregion
