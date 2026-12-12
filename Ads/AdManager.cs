@@ -63,6 +63,9 @@ namespace Cocoa.Lib.Ads
         #region Constants
 
         private const string CooldownStorageKey = "cocoalib_ads_cooldown";
+
+        //== 기본 저장소의 PlayerPrefs 접두어. SaveManager.Light 와 같은 접두어를 쓰면 대기 시간 기록이 그 키 목록에 섞여, LoadAll 이 엉뚱한 데이터를 읽으려 합니다.
+        private const string CooldownKeyPrefix = "Cocoa.Lib.Ads.";
         private const float ReadyPollSeconds = 0.25f;
 
         #endregion
@@ -103,6 +106,9 @@ namespace Cocoa.Lib.Ads
         private bool _isCooldownLoaded;
         private ISaveStorage _cooldownStorage;
 
+        //== CooldownStorage 가 이 클래스가 만든 기본 저장소인지. 이전 버전이 SaveManager.Light 의 접두어로 남긴 기록을 옮길 때만 씁니다.
+        private bool _isDefaultCooldownStorage;
+
         private Action<AdRevenue> _revenuePaid;
         private Action<AdFormat, string> _adShowing;
         private Action<AdResult> _adCompleted;
@@ -127,11 +133,27 @@ namespace Cocoa.Lib.Ads
         /// <summary>대기 시간을 잴 믿을 수 있는 시각. null 이거나 시각을 주지 못하면 기기 시계를 씁니다.</summary>
         public ITrustedTimeProvider TimeProvider { get; set; }
 
-        /// <summary>대기 시간 기록을 남길 저장소. 기본값은 PlayerPrefsSaveStorage 입니다. 첫 사용 전에 바꾸세요.</summary>
+        /// <summary>
+        /// 대기 시간 기록을 남길 저장소. 기본값은 광고 전용 접두어를 쓰는 PlayerPrefsSaveStorage 입니다. 첫 사용 전에 바꾸세요.
+        /// </summary>
+        /// <remarks>기본 저장소는 이전 버전이 SaveManager.Light 와 같은 접두어로 남긴 기록을 처음 읽을 때 옮겨 오고, 옛 자리는 지웁니다.</remarks>
         public ISaveStorage CooldownStorage
         {
-            get { return _cooldownStorage ?? (_cooldownStorage = new PlayerPrefsSaveStorage()); }
-            set { _cooldownStorage = value; }
+            get
+            {
+                if (_cooldownStorage == null)
+                {
+                    _cooldownStorage = new PlayerPrefsSaveStorage(CooldownKeyPrefix);
+                    _isDefaultCooldownStorage = true;
+                }
+
+                return _cooldownStorage;
+            }
+            set
+            {
+                _cooldownStorage = value;
+                _isDefaultCooldownStorage = false;
+            }
         }
 
         /// <summary>
@@ -679,7 +701,13 @@ namespace Cocoa.Lib.Ads
 
             try
             {
-                if (!CooldownStorage.TryRead(CooldownStorageKey, out string text) || string.IsNullOrEmpty(text))
+                ISaveStorage storage = CooldownStorage;
+                if (_isDefaultCooldownStorage)
+                {
+                    MigrateLegacyCooldown(storage);
+                }
+
+                if (!storage.TryRead(CooldownStorageKey, out string text) || string.IsNullOrEmpty(text))
                 {
                     return;
                 }
@@ -704,6 +732,28 @@ namespace Cocoa.Lib.Ads
                 Log.Warning($"[AdManager] 대기 시간 기록을 읽지 못해 비웁니다: {exception.Message}", LogColor.Yellow);
                 _lastShownUnixMsByPlacement.Clear();
             }
+        }
+
+        //== 이전 버전은 SaveManager.Light 와 같은 접두어에 기록을 남겼습니다. 새 자리에 기록이 없으면 옮기고, 옛 자리는 지워 Light 의 키 목록에서 뺍니다.
+        //== 옛 자리는 새 자리에 기록이 있거나 옛 기록이 비어 있을 때만 지웁니다. 옮기다 실패해도 다음 실행에서 다시 옮길 수 있습니다.
+        private static void MigrateLegacyCooldown(ISaveStorage storage)
+        {
+            PlayerPrefsSaveStorage legacy = new PlayerPrefsSaveStorage(PlayerPrefsSaveStorage.DefaultKeyPrefix);
+            if (!legacy.Exists(CooldownStorageKey))
+            {
+                return;
+            }
+
+            //== 옛 기록이 비어 있으면 옮길 것이 없으니 지우기만 합니다. 새 자리에 쓰지 못했을 때만 옛 기록을 남겨 다음 실행에서 다시 옮깁니다.
+            if (!storage.Exists(CooldownStorageKey)
+                && legacy.TryRead(CooldownStorageKey, out string legacyText)
+                && !string.IsNullOrEmpty(legacyText)
+                && !storage.Write(CooldownStorageKey, legacyText))
+            {
+                return;
+            }
+
+            legacy.Delete(CooldownStorageKey);
         }
 
         private void SaveCooldowns()
