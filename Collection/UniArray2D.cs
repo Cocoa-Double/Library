@@ -41,25 +41,26 @@ namespace Cocoa.Lib.Collection
 
             #region Indexers
 
+            //== 예외 생성은 별도 메서드로 빼서 접근자 본문을 작게 유지한다(인라인 가능하도록).
             public T this[int x]
             {
                 get
                 {
-                    if (x < 0 || x >= _slots.Length)
+                    T[] slots = _slots;
+                    if ((uint)x >= (uint)slots.Length)
                     {
-                        throw new IndexOutOfRangeException(
-                            $"Column index {x} is out of range [0, {_slots.Length}).");
+                        ThrowColumnOutOfRange(x, slots.Length);
                     }
-                    return _slots[x];
+                    return slots[x];
                 }
                 set
                 {
-                    if (x < 0 || x >= _slots.Length)
+                    T[] slots = _slots;
+                    if ((uint)x >= (uint)slots.Length)
                     {
-                        throw new IndexOutOfRangeException(
-                            $"Column index {x} is out of range [0, {_slots.Length}).");
+                        ThrowColumnOutOfRange(x, slots.Length);
                     }
-                    _slots[x] = value;
+                    slots[x] = value;
                 }
             }
 
@@ -166,11 +167,13 @@ namespace Cocoa.Lib.Collection
             _rows = new Row[rows];
             for (int y = 0; y < rows; y++)
             {
-                _rows[y] = new Row(columns);
+                Row row = new Row(columns);
+                T[] slots = row.RawSlots;
                 for (int x = 0; x < columns; x++)
                 {
-                    _rows[y][x] = source[y, x];
+                    slots[x] = source[y, x];
                 }
+                _rows[y] = row;
             }
         }
 
@@ -178,18 +181,27 @@ namespace Cocoa.Lib.Collection
 
         #region Indexers
 
+        //== 행 검사 한 번, 열 검사 한 번만 하고 슬롯 배열에 바로 접근한다. Row 인덱서를 거치면 검사가 겹친다.
         /// <summary>[y, x] 형태로 셀에 접근합니다.</summary>
         public T this[int y, int x]
         {
             get
             {
-                ValidateRow(y);
-                return _rows[y][x];
+                T[] slots = GetRowSlots(y);
+                if ((uint)x >= (uint)slots.Length)
+                {
+                    ThrowColumnOutOfRange(x, slots.Length);
+                }
+                return slots[x];
             }
             set
             {
-                ValidateRow(y);
-                _rows[y][x] = value;
+                T[] slots = GetRowSlots(y);
+                if ((uint)x >= (uint)slots.Length)
+                {
+                    ThrowColumnOutOfRange(x, slots.Length);
+                }
+                slots[x] = value;
             }
         }
 
@@ -218,7 +230,7 @@ namespace Cocoa.Lib.Collection
         {
             if (IsInBounds(y, x))
             {
-                value = _rows[y][x];
+                value = _rows[y].RawSlots[x];
                 return true;
             }
             value = default;
@@ -230,7 +242,7 @@ namespace Cocoa.Lib.Collection
         {
             if (IsInBounds(y, x))
             {
-                _rows[y][x] = value;
+                _rows[y].RawSlots[x] = value;
                 return true;
             }
             return false;
@@ -315,9 +327,10 @@ namespace Cocoa.Lib.Collection
             for (int y = 0; y < _rows.Length; y++)
             {
                 var sourceRow = _rows[y].RawSlots;
+                var resultRow = result._rows[y].RawSlots;
                 for (int x = 0; x < sourceRow.Length; x++)
                 {
-                    result[y, x] = selector(y, x, sourceRow[x]);
+                    resultRow[x] = selector(y, x, sourceRow[x]);
                 }
             }
             return result;
@@ -363,7 +376,7 @@ namespace Cocoa.Lib.Collection
             var copy = new T[_rows.Length];
             for (int y = 0; y < _rows.Length; y++)
             {
-                copy[y] = _rows[y][x];
+                copy[y] = _rows[y].RawSlots[x];
             }
             return copy;
         }
@@ -372,7 +385,8 @@ namespace Cocoa.Lib.Collection
 
         #region Enumeration
 
-        /// <summary>특정 행의 요소들을 순차적으로 열거합니다 (할당 없음).</summary>
+        /// <summary>특정 행의 요소들을 순차적으로 열거합니다.</summary>
+        /// <remarks>iterator 메서드라 호출마다 열거 객체가 하나 할당됩니다. 핫패스에서는 this[y] 로 행을 받아 인덱스로 순회하세요.</remarks>
         public IEnumerable<T> EnumerateRow(int y)
         {
             ValidateRow(y);
@@ -383,7 +397,8 @@ namespace Cocoa.Lib.Collection
             }
         }
 
-        /// <summary>특정 열의 요소들을 순차적으로 열거합니다 (할당 없음).</summary>
+        /// <summary>특정 열의 요소들을 순차적으로 열거합니다.</summary>
+        /// <remarks>iterator 메서드라 호출마다 열거 객체가 하나 할당됩니다. 핫패스에서는 for 와 [y, x] 접근을 쓰세요.</remarks>
         public IEnumerable<T> EnumerateColumn(int x)
         {
             if (x < 0 || x >= _columns)
@@ -393,26 +408,85 @@ namespace Cocoa.Lib.Collection
             }
             for (int y = 0; y < _rows.Length; y++)
             {
-                yield return _rows[y][x];
+                yield return _rows[y].RawSlots[x];
             }
         }
 
-        /// <summary>모든 셀을 행 우선(row-major) 순서로 열거합니다.</summary>
-        public IEnumerator<T> GetEnumerator()
+        /// <summary>
+        /// 모든 셀을 행 우선(row-major) 순서로 열거하는 구조체 열거자를 반환합니다. foreach 에서 할당 없이 순회합니다.
+        /// 인터페이스(IEnumerable&lt;T&gt;)로 받아 순회하면 박싱됩니다.
+        /// </summary>
+        public Enumerator GetEnumerator()
         {
-            for (int y = 0; y < _rows.Length; y++)
-            {
-                var row = _rows[y].RawSlots;
-                for (int x = 0; x < row.Length; x++)
-                {
-                    yield return row[x];
-                }
-            }
+            return new Enumerator(_rows);
+        }
+
+        IEnumerator<T> IEnumerable<T>.GetEnumerator()
+        {
+            return new Enumerator(_rows);
         }
 
         IEnumerator IEnumerable.GetEnumerator()
         {
-            return GetEnumerator();
+            return new Enumerator(_rows);
+        }
+
+        /// <summary>행 우선 순서의 구조체 열거자. 열거 중 셀 값을 바꾸는 것은 허용되며 바뀐 값이 보입니다.</summary>
+        public struct Enumerator : IEnumerator<T>
+        {
+            private readonly Row[] _rows;
+            private int _y;
+            private int _x;
+            private T _current;
+
+            internal Enumerator(Row[] rows)
+            {
+                _rows = rows;
+                _y = 0;
+                _x = -1;
+                _current = default;
+            }
+
+            public T Current
+            {
+                get { return _current; }
+            }
+
+            object IEnumerator.Current
+            {
+                get { return _current; }
+            }
+
+            public bool MoveNext()
+            {
+                while (_y < _rows.Length)
+                {
+                    T[] slots = _rows[_y].RawSlots;
+                    _x++;
+                    if (_x < slots.Length)
+                    {
+                        _current = slots[_x];
+                        return true;
+                    }
+
+                    _y++;
+                    _x = -1;
+                }
+
+                _current = default;
+                return false;
+            }
+
+            public void Reset()
+            {
+                _y = 0;
+                _x = -1;
+                _current = default;
+            }
+
+            public void Dispose()
+            {
+            }
         }
 
         #endregion
@@ -421,11 +495,34 @@ namespace Cocoa.Lib.Collection
 
         private void ValidateRow(int y)
         {
-            if (y < 0 || y >= _rows.Length)
+            if ((uint)y >= (uint)_rows.Length)
             {
-                throw new IndexOutOfRangeException(
-                    $"Row index {y} is out of range [0, {_rows.Length}).");
+                ThrowRowOutOfRange(y, _rows.Length);
             }
+        }
+
+        //== 행 검사 후 슬롯 배열을 돌려준다. [y, x] 인덱서 전용.
+        private T[] GetRowSlots(int y)
+        {
+            Row[] rows = _rows;
+            if ((uint)y >= (uint)rows.Length)
+            {
+                ThrowRowOutOfRange(y, rows.Length);
+            }
+            return rows[y].RawSlots;
+        }
+
+        //== 예외 생성과 메시지 포맷을 호출부 밖으로 빼 둔다. 메시지는 이전과 같다.
+        private static void ThrowRowOutOfRange(int y, int length)
+        {
+            throw new IndexOutOfRangeException(
+                $"Row index {y} is out of range [0, {length}).");
+        }
+
+        private static void ThrowColumnOutOfRange(int x, int length)
+        {
+            throw new IndexOutOfRangeException(
+                $"Column index {x} is out of range [0, {length}).");
         }
 
         #endregion

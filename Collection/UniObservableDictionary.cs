@@ -21,13 +21,17 @@ namespace Cocoa.Lib.Collection
     {
         #region Fields
 
+        //== Reset 통지는 담는 내용이 없어 인스턴스를 하나 만들어 계속 공유한다.
+        private static readonly NotifyCollectionChangedEventArgs ResetArgs
+            = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset);
+
         private Dictionary<TKey, TValue> _entries;
         private IEqualityComparer<TValue> _valueComparer = EqualityComparer<TValue>.Default;
 
         //== 직렬화 백킹 (모든 빌드 컴파일, JsonUtility/Newtonsoft round-trip).
+        //== 런타임에만 쓰는 인스턴스에 빈 리스트를 미리 만들지 않도록 OnBeforeSerialize 에서 필요할 때 만든다.
         [SerializeField]
-        private List<UniPair<TKey, TValue>> _serialized
-            = new List<UniPair<TKey, TValue>>();
+        private List<UniPair<TKey, TValue>> _serialized;
 
         #endregion
 
@@ -72,14 +76,14 @@ namespace Cocoa.Lib.Collection
             get { return false; }
         }
 
-        /// <summary>모든 키 컬렉션.</summary>
-        public ICollection<TKey> Keys
+        /// <summary>모든 키 컬렉션. foreach 에서 박싱 없이 순회합니다.</summary>
+        public Dictionary<TKey, TValue>.KeyCollection Keys
         {
             get { return _entries.Keys; }
         }
 
-        /// <summary>모든 값 컬렉션.</summary>
-        public ICollection<TValue> Values
+        /// <summary>모든 값 컬렉션. foreach 에서 박싱 없이 순회합니다.</summary>
+        public Dictionary<TKey, TValue>.ValueCollection Values
         {
             get { return _entries.Values; }
         }
@@ -99,6 +103,17 @@ namespace Cocoa.Lib.Collection
         {
             get { return _valueComparer; }
             set { _valueComparer = value ?? EqualityComparer<TValue>.Default; }
+        }
+
+        //== IDictionary 명시적 구현
+        ICollection<TKey> IDictionary<TKey, TValue>.Keys
+        {
+            get { return _entries.Keys; }
+        }
+
+        ICollection<TValue> IDictionary<TKey, TValue>.Values
+        {
+            get { return _entries.Values; }
         }
 
         //== IReadOnlyDictionary 명시적 구현
@@ -290,7 +305,8 @@ namespace Cocoa.Lib.Collection
 
         public bool Remove(TKey key)
         {
-            if (_entries.TryGetValue(key, out var value) && _entries.Remove(key))
+            //== 값을 꺼내면서 지워 사전을 한 번만 찾는다.
+            if (_entries.Remove(key, out var value))
             {
                 RaiseRemoved(key, value);
                 return true;
@@ -357,7 +373,10 @@ namespace Cocoa.Lib.Collection
             if (_entries.TryGetValue(pair.key, out var existing)
                 && EqualityComparer<TValue>.Default.Equals(existing, pair.value))
             {
-                return Remove(pair.key);
+                //== 방금 찾은 값을 그대로 통지에 쓰므로 다시 꺼낼 필요 없이 지우기만 한다.
+                _entries.Remove(pair.key);
+                RaiseRemoved(pair.key, existing);
+                return true;
             }
             return false;
         }
@@ -423,14 +442,23 @@ namespace Cocoa.Lib.Collection
 
         #region Enumeration
 
-        public IEnumerator<KeyValuePair<TKey, TValue>> GetEnumerator()
+        /// <summary>
+        /// 구조체 열거자를 반환합니다. foreach 에서 박싱 없이 순회합니다.
+        /// 인터페이스(IEnumerable&lt;KeyValuePair&gt;)로 받아 순회하면 기존처럼 박싱됩니다.
+        /// </summary>
+        public Dictionary<TKey, TValue>.Enumerator GetEnumerator()
+        {
+            return _entries.GetEnumerator();
+        }
+
+        IEnumerator<KeyValuePair<TKey, TValue>> IEnumerable<KeyValuePair<TKey, TValue>>.GetEnumerator()
         {
             return _entries.GetEnumerator();
         }
 
         IEnumerator IEnumerable.GetEnumerator()
         {
-            return GetEnumerator();
+            return _entries.GetEnumerator();
         }
 
         /// <summary>UniPair 시퀀스로 순회합니다 (각 호출마다 새 UniPair 생성).</summary>
@@ -468,26 +496,32 @@ namespace Cocoa.Lib.Collection
 
         #region Serialization Callbacks
 
-        /// <summary>직렬화 직전 호출. 사전 내용을 직렬화 백킹 리스트로 복사합니다.</summary>
+        /// <summary>
+        /// 직렬화 직전 호출. 사전 내용을 직렬화 백킹 리스트로 복사합니다.
+        /// 백킹 리스트에 이미 있는 UniPair 인스턴스는 값만 덮어써 재사용하고, 모자랄 때만 새로 만듭니다.
+        /// </summary>
         public void OnBeforeSerialize()
         {
             if (_serialized == null)
             {
                 _serialized = new List<UniPair<TKey, TValue>>();
             }
-            _serialized.Clear();
             if (_entries == null)
             {
+                _serialized.Clear();
                 return;
             }
             if (_serialized.Capacity < _entries.Count)
             {
                 _serialized.Capacity = _entries.Count;
             }
+            int index = 0;
             foreach (var kvp in _entries)
             {
-                _serialized.Add(new UniPair<TKey, TValue>(kvp.Key, kvp.Value));
+                UniPairListUtility.Write(_serialized, index, kvp.Key, kvp.Value);
+                index++;
             }
+            UniPairListUtility.TrimTo(_serialized, index);
         }
 
         /// <summary>
@@ -529,50 +563,97 @@ namespace Cocoa.Lib.Collection
 
         #region Private Helpers
 
+        //== UniPair 는 클래스라서 구독자가 없으면 만들지 않는다. 키와 값 별칭 이벤트만 쓰는 경우 변경마다 할당이 없다.
+        //== 이벤트 발화 순서와, ItemX 와 CollectionChanged 가 같은 UniPair 인스턴스를 받는 점은 그대로 유지한다.
         private void RaiseAdded(TKey key, TValue value)
         {
             OnEntryAdded(key, value);
 
-            var pair = new UniPair<TKey, TValue>(key, value);
             EntryAdded?.Invoke(key, value);
-            ItemAdded?.Invoke(pair);
-            CollectionChanged?.Invoke(this,
-                new NotifyCollectionChangedEventArgs(
-                    NotifyCollectionChangedAction.Add, pair));
+
+            UniPair<TKey, TValue> pair = null;
+            Action<UniPair<TKey, TValue>> itemAdded = ItemAdded;
+            if (itemAdded != null)
+            {
+                pair = new UniPair<TKey, TValue>(key, value);
+                itemAdded.Invoke(pair);
+            }
+
+            NotifyCollectionChangedEventHandler collectionChanged = CollectionChanged;
+            if (collectionChanged != null)
+            {
+                if (pair == null)
+                {
+                    pair = new UniPair<TKey, TValue>(key, value);
+                }
+                collectionChanged.Invoke(this,
+                    new NotifyCollectionChangedEventArgs(
+                        NotifyCollectionChangedAction.Add, pair));
+            }
         }
 
         private void RaiseRemoved(TKey key, TValue value)
         {
             OnEntryRemoved(key, value);
 
-            var pair = new UniPair<TKey, TValue>(key, value);
             EntryRemoved?.Invoke(key, value);
-            ItemRemoved?.Invoke(pair);
-            CollectionChanged?.Invoke(this,
-                new NotifyCollectionChangedEventArgs(
-                    NotifyCollectionChangedAction.Remove, pair));
+
+            UniPair<TKey, TValue> pair = null;
+            Action<UniPair<TKey, TValue>> itemRemoved = ItemRemoved;
+            if (itemRemoved != null)
+            {
+                pair = new UniPair<TKey, TValue>(key, value);
+                itemRemoved.Invoke(pair);
+            }
+
+            NotifyCollectionChangedEventHandler collectionChanged = CollectionChanged;
+            if (collectionChanged != null)
+            {
+                if (pair == null)
+                {
+                    pair = new UniPair<TKey, TValue>(key, value);
+                }
+                collectionChanged.Invoke(this,
+                    new NotifyCollectionChangedEventArgs(
+                        NotifyCollectionChangedAction.Remove, pair));
+            }
         }
 
         private void RaiseReplaced(TKey key, TValue oldValue, TValue newValue)
         {
             OnEntryReplaced(key, oldValue, newValue);
 
-            var oldPair = new UniPair<TKey, TValue>(key, oldValue);
-            var newPair = new UniPair<TKey, TValue>(key, newValue);
             EntryReplaced?.Invoke(key, oldValue, newValue);
 
+            UniPair<TKey, TValue> oldPair = null;
+            UniPair<TKey, TValue> newPair = null;
+
             //== 사전은 인덱스 개념이 없으므로 -1로 통지
-            ItemReplaced?.Invoke(-1, oldPair, newPair);
-            CollectionChanged?.Invoke(this,
-                new NotifyCollectionChangedEventArgs(
-                    NotifyCollectionChangedAction.Replace, newPair, oldPair));
+            Action<int, UniPair<TKey, TValue>, UniPair<TKey, TValue>> itemReplaced = ItemReplaced;
+            if (itemReplaced != null)
+            {
+                oldPair = new UniPair<TKey, TValue>(key, oldValue);
+                newPair = new UniPair<TKey, TValue>(key, newValue);
+                itemReplaced.Invoke(-1, oldPair, newPair);
+            }
+
+            NotifyCollectionChangedEventHandler collectionChanged = CollectionChanged;
+            if (collectionChanged != null)
+            {
+                if (oldPair == null)
+                {
+                    oldPair = new UniPair<TKey, TValue>(key, oldValue);
+                    newPair = new UniPair<TKey, TValue>(key, newValue);
+                }
+                collectionChanged.Invoke(this,
+                    new NotifyCollectionChangedEventArgs(
+                        NotifyCollectionChangedAction.Replace, newPair, oldPair));
+            }
         }
 
         private void RaiseReset()
         {
-            CollectionChanged?.Invoke(this,
-                new NotifyCollectionChangedEventArgs(
-                    NotifyCollectionChangedAction.Reset));
+            CollectionChanged?.Invoke(this, ResetArgs);
         }
 
         #endregion

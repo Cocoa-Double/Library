@@ -21,8 +21,13 @@ namespace Cocoa.Lib.Collection
 
         private Queue<T> _queue;
 
+        //== Reset 통지는 담는 내용이 없어 인스턴스를 하나 만들어 계속 공유한다.
+        private static readonly NotifyCollectionChangedEventArgs ResetArgs
+            = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset);
+
         //== 직렬화 백킹 (모든 빌드 컴파일, JsonUtility/Newtonsoft round-trip).
-        [SerializeField] private List<T> _serialized = new List<T>();
+        //== 런타임에만 쓰는 인스턴스에 빈 리스트를 미리 만들지 않도록 OnBeforeSerialize 에서 필요할 때 만든다.
+        [SerializeField] private List<T> _serialized;
 
         #endregion
 
@@ -184,14 +189,23 @@ namespace Cocoa.Lib.Collection
 
         #region Enumeration
 
-        public IEnumerator<T> GetEnumerator()
+        /// <summary>
+        /// 구조체 열거자를 반환합니다. foreach 에서 박싱 없이 순회합니다.
+        /// 인터페이스(IEnumerable&lt;T&gt;)로 받아 순회하면 기존처럼 박싱됩니다.
+        /// </summary>
+        public Queue<T>.Enumerator GetEnumerator()
+        {
+            return _queue.GetEnumerator();
+        }
+
+        IEnumerator<T> IEnumerable<T>.GetEnumerator()
         {
             return _queue.GetEnumerator();
         }
 
         IEnumerator IEnumerable.GetEnumerator()
         {
-            return GetEnumerator();
+            return _queue.GetEnumerator();
         }
 
         #endregion
@@ -270,9 +284,7 @@ namespace Cocoa.Lib.Collection
 
         private void RaiseReset()
         {
-            CollectionChanged?.Invoke(this,
-                new NotifyCollectionChangedEventArgs(
-                    NotifyCollectionChangedAction.Reset));
+            CollectionChanged?.Invoke(this, ResetArgs);
         }
 
         #endregion

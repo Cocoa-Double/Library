@@ -25,8 +25,13 @@ namespace Cocoa.Lib.Collection
     {
         #region Fields
 
+        //== Reset 통지는 담는 내용이 없어 인스턴스를 하나 만들어 계속 공유한다.
+        private static readonly NotifyCollectionChangedEventArgs ResetArgs
+            = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset);
+
         //== 내부 저장소 겸 직렬화 백킹 (모든 빌드 컴파일).
-        [SerializeField] private List<T> _items = new List<T>();
+        //== 생성자가 항상 채우므로 필드 초기화자를 두지 않는다. 역직렬화로 null 이 오면 OnAfterDeserialize 가 만든다.
+        [SerializeField] private List<T> _items;
 
         #endregion
 
@@ -144,7 +149,16 @@ namespace Cocoa.Lib.Collection
             _items.CopyTo(array, arrayIndex);
         }
 
-        public IEnumerator<T> GetEnumerator()
+        /// <summary>
+        /// 구조체 열거자를 반환합니다. foreach 에서 박싱 없이 순회합니다.
+        /// 인터페이스(IEnumerable&lt;T&gt;)로 받아 순회하면 기존처럼 박싱됩니다.
+        /// </summary>
+        public List<T>.Enumerator GetEnumerator()
+        {
+            return _items.GetEnumerator();
+        }
+
+        IEnumerator<T> IEnumerable<T>.GetEnumerator()
         {
             return _items.GetEnumerator();
         }
@@ -200,9 +214,7 @@ namespace Cocoa.Lib.Collection
         {
             OnItemsClearing();
             _items.Clear();
-            CollectionChanged?.Invoke(this,
-                new NotifyCollectionChangedEventArgs(
-                    NotifyCollectionChangedAction.Reset));
+            CollectionChanged?.Invoke(this, ResetArgs);
         }
 
         #endregion
@@ -407,9 +419,7 @@ namespace Cocoa.Lib.Collection
 
         private void RaiseReset()
         {
-            CollectionChanged?.Invoke(this,
-                new NotifyCollectionChangedEventArgs(
-                    NotifyCollectionChangedAction.Reset));
+            CollectionChanged?.Invoke(this, ResetArgs);
         }
 
         #endregion

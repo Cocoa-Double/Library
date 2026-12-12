@@ -26,8 +26,9 @@ namespace Cocoa.Lib.Collection
         private Dictionary<TKey, TValue> _entries;
 
         //== 직렬화 백킹 (모든 빌드 컴파일). JsonUtility/Inspector 가 이 리스트를 읽고 쓴다.
+        //== 런타임에만 쓰는 인스턴스에 빈 리스트를 미리 만들지 않도록 OnBeforeSerialize 에서 필요할 때 만든다.
         [SerializeField]
-        private List<UniPair<TKey, TValue>> _serialized = new List<UniPair<TKey, TValue>>();
+        private List<UniPair<TKey, TValue>> _serialized;
 
         #endregion
 
@@ -51,14 +52,14 @@ namespace Cocoa.Lib.Collection
             get { return false; }
         }
 
-        /// <summary>모든 키 컬렉션.</summary>
-        public ICollection<TKey> Keys
+        /// <summary>모든 키 컬렉션. foreach 에서 박싱 없이 순회합니다.</summary>
+        public Dictionary<TKey, TValue>.KeyCollection Keys
         {
             get { return _entries.Keys; }
         }
 
-        /// <summary>모든 값 컬렉션.</summary>
-        public ICollection<TValue> Values
+        /// <summary>모든 값 컬렉션. foreach 에서 박싱 없이 순회합니다.</summary>
+        public Dictionary<TKey, TValue>.ValueCollection Values
         {
             get { return _entries.Values; }
         }
@@ -67,6 +68,17 @@ namespace Cocoa.Lib.Collection
         public IEqualityComparer<TKey> Comparer
         {
             get { return _entries.Comparer; }
+        }
+
+        //== IDictionary 명시적 구현
+        ICollection<TKey> IDictionary<TKey, TValue>.Keys
+        {
+            get { return _entries.Keys; }
+        }
+
+        ICollection<TValue> IDictionary<TKey, TValue>.Values
+        {
+            get { return _entries.Values; }
         }
 
         //== IReadOnlyDictionary 명시적 구현
@@ -213,14 +225,23 @@ namespace Cocoa.Lib.Collection
 
         #region Enumeration
 
-        public IEnumerator<KeyValuePair<TKey, TValue>> GetEnumerator()
+        /// <summary>
+        /// 구조체 열거자를 반환합니다. foreach 에서 박싱 없이 순회합니다.
+        /// 인터페이스(IEnumerable&lt;KeyValuePair&gt;)로 받아 순회하면 기존처럼 박싱됩니다.
+        /// </summary>
+        public Dictionary<TKey, TValue>.Enumerator GetEnumerator()
+        {
+            return _entries.GetEnumerator();
+        }
+
+        IEnumerator<KeyValuePair<TKey, TValue>> IEnumerable<KeyValuePair<TKey, TValue>>.GetEnumerator()
         {
             return _entries.GetEnumerator();
         }
 
         IEnumerator IEnumerable.GetEnumerator()
         {
-            return GetEnumerator();
+            return _entries.GetEnumerator();
         }
 
         #endregion
@@ -229,6 +250,7 @@ namespace Cocoa.Lib.Collection
 
         /// <summary>
         /// 직렬화 직전 호출. 사전 내용을 직렬화 백킹 리스트로 복사합니다.
+        /// 백킹 리스트에 이미 있는 UniPair 인스턴스는 값만 덮어써 재사용하고, 모자랄 때만 새로 만듭니다.
         /// </summary>
         public void OnBeforeSerialize()
         {
@@ -236,19 +258,22 @@ namespace Cocoa.Lib.Collection
             {
                 _serialized = new List<UniPair<TKey, TValue>>();
             }
-            _serialized.Clear();
             if (_entries == null)
             {
+                _serialized.Clear();
                 return;
             }
             if (_serialized.Capacity < _entries.Count)
             {
                 _serialized.Capacity = _entries.Count;
             }
+            int index = 0;
             foreach (var kvp in _entries)
             {
-                _serialized.Add(new UniPair<TKey, TValue>(kvp.Key, kvp.Value));
+                UniPairListUtility.Write(_serialized, index, kvp.Key, kvp.Value);
+                index++;
             }
+            UniPairListUtility.TrimTo(_serialized, index);
         }
 
         /// <summary>

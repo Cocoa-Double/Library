@@ -131,4 +131,40 @@ namespace Cocoa.Lib.Collection
 
         #endregion
     }
+
+    /// <summary>
+    /// 직렬화 백킹 리스트(List&lt;UniPair&gt;)를 채우는 내부 도우미.
+    /// 이미 있는 UniPair 인스턴스는 값만 덮어써 재사용해, 직렬화할 때마다 엔트리 수만큼 새로 할당하지 않게 한다.
+    /// </summary>
+    internal static class UniPairListUtility
+    {
+        /// <summary>index 자리에 키-값을 기록한다. 자리가 없거나 비어 있으면 새 UniPair 를 만든다.</summary>
+        public static void Write<TKey, TValue>(List<UniPair<TKey, TValue>> list, int index, TKey key, TValue value)
+        {
+            if (index < list.Count)
+            {
+                UniPair<TKey, TValue> pair = list[index];
+                if (pair != null)
+                {
+                    pair.key = key;
+                    pair.value = value;
+                    return;
+                }
+
+                list[index] = new UniPair<TKey, TValue>(key, value);
+                return;
+            }
+
+            list.Add(new UniPair<TKey, TValue>(key, value));
+        }
+
+        /// <summary>count 이후에 남은 이전 항목을 잘라낸다.</summary>
+        public static void TrimTo<TKey, TValue>(List<UniPair<TKey, TValue>> list, int count)
+        {
+            if (list.Count > count)
+            {
+                list.RemoveRange(count, list.Count - count);
+            }
+        }
+    }
 }

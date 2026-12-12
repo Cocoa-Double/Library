@@ -22,8 +22,13 @@ namespace Cocoa.Lib.Collection
 
         private HashSet<T> _entries;
 
+        //== Reset 통지는 담는 내용이 없어 인스턴스를 하나 만들어 계속 공유한다.
+        private static readonly NotifyCollectionChangedEventArgs ResetArgs
+            = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset);
+
         //== 직렬화 백킹 (모든 빌드 컴파일, JsonUtility/Newtonsoft round-trip).
-        [SerializeField] private List<T> _serialized = new List<T>();
+        //== 런타임에만 쓰는 인스턴스에 빈 리스트를 미리 만들지 않도록 OnBeforeSerialize 에서 필요할 때 만든다.
+        [SerializeField] private List<T> _serialized;
 
         #endregion
 
@@ -275,16 +280,26 @@ namespace Cocoa.Lib.Collection
             //== SymmetricExcept는 Count만으로 변경 여부 판단 불가
             //== (양쪽에서 동일 개수가 빠지고 추가될 수도 있음)
             //== 따라서 항상 Reset 발화 (단, 입력이 비어있으면 변경 없음)
-            bool hasAny = false;
-            using (var enumerator = other.GetEnumerator())
+            //== 비어 있는지 보려고 other 를 미리 열거하면 열거자가 하나 더 생기고, 한 번만 열거되는 시퀀스(LINQ, iterator)는
+            //== 실제 연산에서 다른 결과를 낸다. 개수를 바로 알 수 있으면 그걸 쓰고, 아니면 한 번만 열거해 실체화한다.
+            if (other is ICollection<T> collection)
             {
-                hasAny = enumerator.MoveNext();
-            }
-            _entries.SymmetricExceptWith(other);
-            if (hasAny)
-            {
+                if (collection.Count == 0)
+                {
+                    return;
+                }
+                _entries.SymmetricExceptWith(other);
                 RaiseReset();
+                return;
             }
+
+            HashSet<T> materialized = new HashSet<T>(other, _entries.Comparer);
+            if (materialized.Count == 0)
+            {
+                return;
+            }
+            _entries.SymmetricExceptWith(materialized);
+            RaiseReset();
         }
 
         #endregion
@@ -325,14 +340,23 @@ namespace Cocoa.Lib.Collection
 
         #region Enumeration
 
-        public IEnumerator<T> GetEnumerator()
+        /// <summary>
+        /// 구조체 열거자를 반환합니다. foreach 에서 박싱 없이 순회합니다.
+        /// 인터페이스(IEnumerable&lt;T&gt;)로 받아 순회하면 기존처럼 박싱됩니다.
+        /// </summary>
+        public HashSet<T>.Enumerator GetEnumerator()
+        {
+            return _entries.GetEnumerator();
+        }
+
+        IEnumerator<T> IEnumerable<T>.GetEnumerator()
         {
             return _entries.GetEnumerator();
         }
 
         IEnumerator IEnumerable.GetEnumerator()
         {
-            return GetEnumerator();
+            return _entries.GetEnumerator();
         }
 
         #endregion
@@ -407,9 +431,7 @@ namespace Cocoa.Lib.Collection
 
         private void RaiseReset()
         {
-            CollectionChanged?.Invoke(this,
-                new NotifyCollectionChangedEventArgs(
-                    NotifyCollectionChangedAction.Reset));
+            CollectionChanged?.Invoke(this, ResetArgs);
         }
 
         #endregion
