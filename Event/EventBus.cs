@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using UnityEngine;
 
 using Cocoa.Lib.Util;
@@ -19,7 +20,7 @@ namespace Cocoa.Lib.Event
         #region Nested Types
 
         //== 구독 한 건. 발행 경로에서 배열에 인라인으로 담기도록 구조체로 둔다.
-        private readonly struct Subscription
+        internal readonly struct Subscription
         {
             public readonly Delegate Handler;
             public readonly int Priority;
@@ -35,6 +36,18 @@ namespace Cocoa.Lib.Event
             }
         }
 
+        //== 이벤트 타입 하나의 구독 목록.
+        //== 변경은 _lock 안에서 가변 리스트에 하고, 발행은 그 리스트를 복사해 둔 스냅샷 배열만 읽는다.
+        //== 스냅샷은 변경 시 버리고 다음 발행에서 한 번만 다시 만든다. 구독이 몰려도 구독마다 배열을 새로 만들지 않는다.
+        internal sealed class Channel
+        {
+            //== 우선순위 순으로 정렬된 구독. _lock 안에서만 읽고 쓴다.
+            public readonly List<Subscription> Items = new List<Subscription>();
+
+            //== 발행 경로가 읽는 스냅샷. 한 번 만든 배열은 수정하지 않는다. null 이면 다시 만들어야 한다.
+            public volatile Subscription[] Snapshot = Array.Empty<Subscription>();
+        }
+
         /// <summary>
         /// 구독 한 건을 가리키는 해제용 토큰. Dispose하면 구독이 풀린다.
         /// 여러 번 호출해도 안전하다.
@@ -42,13 +55,13 @@ namespace Cocoa.Lib.Event
         public sealed class SubscriptionToken : IDisposable
         {
             private EventBus _bus;
-            private Type _eventType;
+            private Channel _channel;
             private readonly long _subscriptionId;
 
-            internal SubscriptionToken(EventBus bus, Type eventType, long subscriptionId)
+            internal SubscriptionToken(EventBus bus, Channel channel, long subscriptionId)
             {
                 _bus = bus;
-                _eventType = eventType;
+                _channel = channel;
                 _subscriptionId = subscriptionId;
             }
 
@@ -60,16 +73,18 @@ namespace Cocoa.Lib.Event
 
             public void Dispose()
             {
-                if (_bus == null)
+                //== 여러 스레드가 동시에 Dispose 해도 해제는 한 번만 일어나도록 버스 참조를 원자적으로 가져가며 끊는다.
+                //== 버스 참조를 끊어 토큰이 버스를 붙잡고 있지 않게도 한다.
+                EventBus bus = Interlocked.Exchange(ref _bus, null);
+                if (bus == null)
                 {
                     return;
                 }
 
-                _bus.RemoveSubscription(_eventType, _subscriptionId);
+                Channel channel = _channel;
+                _channel = null;
 
-                //== 버스 참조를 끊어 토큰이 버스를 붙잡고 있지 않게 한다.
-                _bus = null;
-                _eventType = null;
+                bus.RemoveSubscription(channel, _subscriptionId);
             }
         }
 
@@ -86,10 +101,10 @@ namespace Cocoa.Lib.Event
 
         #region Fields
 
-        //== 이벤트 타입 -> 우선순위 순으로 정렬된 구독 배열.
-        //== 배열은 변경하지 않고 매번 새로 만든다(copy-on-write). 발행 경로에서 복사본을 뜰 필요가 없어진다.
-        private readonly Dictionary<Type, Subscription[]> _subscriptionsByEventType
-            = new Dictionary<Type, Subscription[]>();
+        //== 이벤트 타입 -> 채널.
+        //== 사전 자체도 copy-on-write 로 다룬다. 채널이 처음 생길 때만 새 사전으로 교체하고, 한 번 내놓은 사전은 수정하지 않는다.
+        //== 그래서 발행 경로는 락 없이 읽어도 안전하다. 채널은 구독이 모두 빠져도 지우지 않고 빈 채로 재사용한다.
+        private volatile Dictionary<Type, Channel> _channelsByEventType = new Dictionary<Type, Channel>();
 
         private readonly object _lock = new object();
 
@@ -107,7 +122,16 @@ namespace Cocoa.Lib.Event
             {
                 lock (_lock)
                 {
-                    return _subscriptionsByEventType.Count;
+                    int count = 0;
+                    foreach (Channel channel in _channelsByEventType.Values)
+                    {
+                        if (channel.Items.Count > 0)
+                        {
+                            count++;
+                        }
+                    }
+
+                    return count;
                 }
             }
         }
@@ -139,10 +163,11 @@ namespace Cocoa.Lib.Event
                 long id = ++_lastSubscriptionId;
                 Subscription subscription = new Subscription(handler, priority, id);
 
-                _subscriptionsByEventType.TryGetValue(eventType, out Subscription[] current);
-                _subscriptionsByEventType[eventType] = InsertSorted(current, subscription);
+                Channel channel = GetOrCreateChannel(eventType);
+                InsertSorted(channel.Items, subscription);
+                channel.Snapshot = null;
 
-                return new SubscriptionToken(this, eventType, id);
+                return new SubscriptionToken(this, channel, id);
             }
         }
 
@@ -186,16 +211,18 @@ namespace Cocoa.Lib.Event
 
             lock (_lock)
             {
-                if (!_subscriptionsByEventType.TryGetValue(eventType, out Subscription[] current))
+                if (!_channelsByEventType.TryGetValue(eventType, out Channel channel))
                 {
                     return false;
                 }
 
-                for (int i = 0; i < current.Length; i++)
+                List<Subscription> items = channel.Items;
+                for (int i = 0; i < items.Count; i++)
                 {
-                    if (current[i].Handler.Equals(handler))
+                    if (items[i].Handler.Equals(handler))
                     {
-                        ApplyRemoval(eventType, current, i);
+                        items.RemoveAt(i);
+                        channel.Snapshot = null;
                         return true;
                     }
                 }
@@ -211,7 +238,10 @@ namespace Cocoa.Lib.Event
 
             lock (_lock)
             {
-                _subscriptionsByEventType.Remove(eventType);
+                if (_channelsByEventType.TryGetValue(eventType, out Channel channel))
+                {
+                    ClearChannel(channel);
+                }
             }
         }
 
@@ -220,7 +250,10 @@ namespace Cocoa.Lib.Event
         {
             lock (_lock)
             {
-                _subscriptionsByEventType.Clear();
+                foreach (Channel channel in _channelsByEventType.Values)
+                {
+                    ClearChannel(channel);
+                }
             }
         }
 
@@ -237,14 +270,16 @@ namespace Cocoa.Lib.Event
         {
             Type eventType = typeof(T);
 
-            //== 배열은 교체만 되고 수정되지 않으므로 참조만 꺼내면 된다. 발행마다 복사본을 뜨지 않는다.
-            Subscription[] handlers;
-            lock (_lock)
+            //== 사전과 스냅샷 배열은 교체만 되고 수정되지 않으므로 락 없이 참조만 꺼내면 된다. 발행마다 복사본을 뜨지 않는다.
+            if (!_channelsByEventType.TryGetValue(eventType, out Channel channel))
             {
-                if (!_subscriptionsByEventType.TryGetValue(eventType, out handlers))
-                {
-                    return;
-                }
+                return;
+            }
+
+            Subscription[] handlers = channel.Snapshot;
+            if (handlers == null)
+            {
+                handlers = RebuildSnapshot(channel);
             }
 
             //== 핸들러 호출은 락 밖에서. 핸들러가 다시 버스를 건드려도 교착에 빠지지 않는다.
@@ -272,12 +307,12 @@ namespace Cocoa.Lib.Event
 
             lock (_lock)
             {
-                if (!_subscriptionsByEventType.TryGetValue(eventType, out Subscription[] handlers))
+                if (!_channelsByEventType.TryGetValue(eventType, out Channel channel))
                 {
                     return 0;
                 }
 
-                return handlers.Length;
+                return channel.Items.Count;
             }
         }
 
@@ -291,27 +326,36 @@ namespace Cocoa.Lib.Event
 
         #region Private Helpers
 
-        //== 정렬된 자리에 끼워 넣은 새 배열을 만든다. ID가 항상 증가하므로 같은 우선순위끼리는 등록 순서가 유지된다.
-        private static Subscription[] InsertSorted(Subscription[] source, Subscription target)
+        //== 호출 시점에 이미 _lock 을 잡고 있어야 한다.
+        private Channel GetOrCreateChannel(Type eventType)
         {
-            int length = source != null ? source.Length : 0;
-            Subscription[] result = new Subscription[length + 1];
-
-            int index = 0;
-            while (index < length && !ShouldPlaceBefore(target, source[index]))
+            Dictionary<Type, Channel> current = _channelsByEventType;
+            if (current.TryGetValue(eventType, out Channel channel))
             {
-                result[index] = source[index];
-                index++;
+                return channel;
             }
 
-            result[index] = target;
+            //== 발행 경로가 락 없이 읽고 있을 수 있으므로 기존 사전은 건드리지 않고 복사본에 추가한 뒤 교체한다.
+            //== 이벤트 타입마다 한 번만 일어나는 일이라 복사 비용은 문제되지 않는다.
+            Dictionary<Type, Channel> next = new Dictionary<Type, Channel>(current);
+            channel = new Channel();
+            next.Add(eventType, channel);
+            _channelsByEventType = next;
 
-            for (int i = index; i < length; i++)
+            return channel;
+        }
+
+        //== 정렬된 자리에 끼워 넣는다. ID가 항상 증가하므로 같은 우선순위끼리는 등록 순서가 유지된다.
+        //== 대부분 같은 우선순위로 등록되어 끝에 붙으므로 뒤에서부터 자리를 찾는다.
+        private static void InsertSorted(List<Subscription> items, Subscription target)
+        {
+            int index = items.Count;
+            while (index > 0 && ShouldPlaceBefore(target, items[index - 1]))
             {
-                result[i + 1] = source[i];
+                index--;
             }
 
-            return result;
+            items.Insert(index, target);
         }
 
         private static bool ShouldPlaceBefore(Subscription target, Subscription current)
@@ -324,42 +368,49 @@ namespace Cocoa.Lib.Event
             return target.Id < current.Id;
         }
 
-        private static Subscription[] RemoveAt(Subscription[] source, int index)
-        {
-            Subscription[] result = new Subscription[source.Length - 1];
-            Array.Copy(source, 0, result, 0, index);
-            Array.Copy(source, index + 1, result, index, source.Length - index - 1);
-
-            return result;
-        }
-
         //== 호출 시점에 이미 _lock 을 잡고 있어야 한다.
-        private void ApplyRemoval(Type eventType, Subscription[] current, int index)
+        private static void ClearChannel(Channel channel)
         {
-            //== 마지막 하나가 빠지면 딕셔너리 항목 자체를 지운다. 빈 배열이 남지 않게 한다.
-            if (current.Length == 1)
+            if (channel.Items.Count == 0)
             {
-                _subscriptionsByEventType.Remove(eventType);
                 return;
             }
 
-            _subscriptionsByEventType[eventType] = RemoveAt(current, index);
+            channel.Items.Clear();
+            channel.Snapshot = null;
         }
 
-        private void RemoveSubscription(Type eventType, long subscriptionId)
+        //== 스냅샷이 버려진 뒤 첫 발행에서 한 번만 새로 만든다.
+        private Subscription[] RebuildSnapshot(Channel channel)
         {
             lock (_lock)
             {
-                if (!_subscriptionsByEventType.TryGetValue(eventType, out Subscription[] current))
+                //== 다른 스레드가 먼저 만들었을 수 있다.
+                Subscription[] snapshot = channel.Snapshot;
+                if (snapshot != null)
                 {
-                    return;
+                    return snapshot;
                 }
 
-                for (int i = 0; i < current.Length; i++)
+                List<Subscription> items = channel.Items;
+                snapshot = items.Count > 0 ? items.ToArray() : Array.Empty<Subscription>();
+                channel.Snapshot = snapshot;
+
+                return snapshot;
+            }
+        }
+
+        private void RemoveSubscription(Channel channel, long subscriptionId)
+        {
+            lock (_lock)
+            {
+                List<Subscription> items = channel.Items;
+                for (int i = 0; i < items.Count; i++)
                 {
-                    if (current[i].Id == subscriptionId)
+                    if (items[i].Id == subscriptionId)
                     {
-                        ApplyRemoval(eventType, current, i);
+                        items.RemoveAt(i);
+                        channel.Snapshot = null;
                         return;
                     }
                 }
