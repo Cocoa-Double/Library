@@ -38,9 +38,12 @@ namespace Cocoa.Lib.Util
 
         #region Static Fields
 
-        //== enum 값 -> 문자열 이름
+        //== enum 값 -> 문자열 이름. 배열 경로를 쓸 수 없는 값만 담는다.
         private static readonly Dictionary<T, string> _stringByValue
             = new Dictionary<T, string>(ValueComparer.Default);
+
+        //== 촘촘한 enum 전용. 인덱스 -> 문자열 이름. 해시와 인터페이스 호출 없이 바로 꺼낸다.
+        private static readonly string[] _stringByIndex = new string[EnumIndex<T>.DenseLength];
 
         #endregion
 
@@ -49,6 +52,18 @@ namespace Cocoa.Lib.Util
         /// <summary>enum 값의 이름을 반환합니다. 최초 1회만 변환하고 이후에는 캐시를 씁니다.</summary>
         public static string Get(T value)
         {
+            if (EnumIndex<T>.TryGetIndex(value, out int index))
+            {
+                string indexed = _stringByIndex[index];
+                if (indexed == null)
+                {
+                    indexed = value.ToString();
+                    _stringByIndex[index] = indexed;
+                }
+
+                return indexed;
+            }
+
             if (!_stringByValue.TryGetValue(value, out string cached))
             {
                 cached = value.ToString();
@@ -61,6 +76,11 @@ namespace Cocoa.Lib.Util
         /// <summary>해당 값이 이미 캐시에 있는지 여부.</summary>
         public static bool IsCached(T value)
         {
+            if (EnumIndex<T>.TryGetIndex(value, out int index))
+            {
+                return _stringByIndex[index] != null;
+            }
+
             return _stringByValue.ContainsKey(value);
         }
 
@@ -74,19 +94,18 @@ namespace Cocoa.Lib.Util
         /// </summary>
         public static void Warmup()
         {
-            T[] values = (T[])Enum.GetValues(typeof(T));
+            T[] values = EnumIndex<T>.Values;
             for (int i = 0; i < values.Length; i++)
             {
-                if (!_stringByValue.ContainsKey(values[i]))
-                {
-                    _stringByValue.Add(values[i], values[i].ToString());
-                }
+                //== Get 이 배열 경로와 사전 경로를 알아서 고르고, 이미 있으면 건너뛴다.
+                Get(values[i]);
             }
         }
 
         /// <summary>캐시를 비웁니다.</summary>
         public static void Clear()
         {
+            Array.Clear(_stringByIndex, 0, _stringByIndex.Length);
             _stringByValue.Clear();
         }
 

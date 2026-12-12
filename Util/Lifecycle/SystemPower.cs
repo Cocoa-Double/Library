@@ -168,6 +168,13 @@ namespace Cocoa.Lib.Util
         //== SystemPowerDriver.Update 에서 매 프레임 부릅니다. 쌓인 신호가 없으면 정수 두 개만 읽고 끝납니다.
         internal static void Pump()
         {
+            //== 대부분의 프레임에는 쌓인 신호가 없습니다. 메모리 장벽이 드는 Exchange 대신 읽기만으로 먼저 걸러냅니다.
+            //== 읽은 직후에 신호가 들어와도 다음 프레임에 꺼내므로 빠지지 않습니다.
+            if (Volatile.Read(ref _pendingResumes) == 0 && Volatile.Read(ref _pendingSuspends) == 0)
+            {
+                return;
+            }
+
             //== 복귀를 먼저 꺼내야 합니다. 복귀 신호는 항상 짝이 되는 절전 신호 뒤에 쌓이므로, 이렇게 하면 꺼낸 복귀의 짝 절전이 반드시 같은 배치에 들어와 순서가 지켜집니다.
             int resumes = Interlocked.Exchange(ref _pendingResumes, 0);
             int suspends = Interlocked.Exchange(ref _pendingSuspends, 0);

@@ -20,6 +20,26 @@ namespace Cocoa.Lib.Util
         private static readonly Dictionary<int, WaitForSeconds> _waitByMilliseconds
             = new Dictionary<int, WaitForSeconds>();
 
+        //== 상태가 없는 대기 명령이라 하나를 계속 공유해도 됩니다.
+        private static readonly WaitForEndOfFrame _endOfFrame = new WaitForEndOfFrame();
+        private static readonly WaitForFixedUpdate _fixedUpdate = new WaitForFixedUpdate();
+
+        #endregion
+
+        #region Properties
+
+        /// <summary>공유하는 <see cref="WaitForEndOfFrame"/> 인스턴스. Clear 의 영향을 받지 않습니다.</summary>
+        public static WaitForEndOfFrame EndOfFrame
+        {
+            get { return _endOfFrame; }
+        }
+
+        /// <summary>공유하는 <see cref="WaitForFixedUpdate"/> 인스턴스. Clear 의 영향을 받지 않습니다.</summary>
+        public static WaitForFixedUpdate FixedUpdate
+        {
+            get { return _fixedUpdate; }
+        }
+
         #endregion
 
         #region Public API

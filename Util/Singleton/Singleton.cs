@@ -26,10 +26,30 @@ namespace Cocoa.Lib.Util
                     return null;
                 }
 
-                if (_instance != null)
+                //== 자주 불리는 경로라 Unity 의 null 비교(네이티브 생존 확인) 대신 참조 비교로 빠르게 돌려줍니다.
+                //== 파괴되면 OnDestroy 가 _instance 를 비우므로 참조가 남아 있다면 살아 있는 인스턴스입니다.
+                //== 파생에서 OnDestroy 를 다시 정의해 베이스를 가리면 이 전제가 깨지니 정리는 OnBeforeDestroy 에 작성하세요.
+                T instance = _instance;
+#if UNITY_EDITOR
+                //== 에디트 모드(플레이 중이 아님)에서는 오브젝트가 OnDestroy 없이 사라질 수 있어 참조만으로는 생존을 알 수 없습니다.
+                //== 이때만 Unity 의 null 비교로 확인합니다.
+                if (!Application.isPlaying)
                 {
-                    return _instance;
+                    if (instance != null)
+                    {
+                        return instance;
+                    }
                 }
+                else if (!ReferenceEquals(instance, null))
+                {
+                    return instance;
+                }
+#else
+                if (!ReferenceEquals(instance, null))
+                {
+                    return instance;
+                }
+#endif
 
                 //== 비활성 오브젝트는 Awake 가 돌지 않아 대상에서 빠집니다.
                 T[] found = FindObjectsByType<T>(FindObjectsSortMode.None);
