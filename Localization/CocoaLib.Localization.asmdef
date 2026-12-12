@@ -1,0 +1,33 @@
+{
+    "name": "CocoaLib.Localization",
+    "rootNamespace": "Cocoa.Lib.Localization",
+    "references": [
+        "CocoaLib",
+        "Unity.Localization",
+        "Unity.ResourceManager",
+        "Unity.Addressables",
+        "UniTask"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "COCOALIB_LOCALIZATION"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.localization",
+            "expression": "1.5.0",
+            "define": "COCOALIB_LOCALIZATION"
+        },
+        {
+            "name": "com.cysharp.unitask",
+            "expression": "2.3.0",
+            "define": "COCOALIB_UNITASK"
+        }
+    ],
+    "noEngineReferences": false
+}
