@@ -42,6 +42,22 @@ namespace Cocoa.Lib.Sound
 
             public ScheduleHandle FadeHandle;
 
+            //== 진행 중인 페이드의 시작/목표 배율, 틱 수, 끝나면 정지할지 여부. 콜백이 이 값을 읽으므로 페이드마다 클로저를 만들지 않습니다.
+            public float FadeFrom;
+            public float FadeTo;
+            public int FadeCount;
+            public bool FinishOnFadeComplete;
+
+            //== 페이드 콜백. 객체가 풀에서 재사용되므로 처음 만들 때 한 번만 만들어 둡니다.
+            public readonly Action<Scheduler.TickInfo> FadeTickHandler;
+            public readonly Action FadeCompleteHandler;
+
+            public ActiveSound(SoundManager owner)
+            {
+                FadeTickHandler = info => owner.TickFade(this, info);
+                FadeCompleteHandler = () => owner.CompleteFade(this, FadeTo, FinishOnFadeComplete);
+            }
+
             public void Reset()
             {
                 Source = null;
@@ -50,6 +66,10 @@ namespace Cocoa.Lib.Sound
                 FadeFactor = 1f;
                 IsStopping = false;
                 FadeHandle = ScheduleHandle.None;
+                FadeFrom = 0f;
+                FadeTo = 0f;
+                FadeCount = 0;
+                FinishOnFadeComplete = false;
             }
         }
 
@@ -63,6 +83,9 @@ namespace Cocoa.Lib.Sound
 
         //== AudioClip 을 직접 재생할 때 붙는 ID 접두사. 등록 ID 와 겹치지 않게 구분합니다.
         private const string DirectClipIdPrefix = "__direct_";
+
+        //== 직접 재생 ID 캐시가 이 크기에 닿으면 파괴된 클립 항목을 한 번 걷어냅니다.
+        private const int MinDirectClipIdSweepThreshold = 256;
 
         #endregion
 
@@ -119,6 +142,11 @@ namespace Cocoa.Lib.Sound
         private readonly Stack<AudioSource> _idleSources = new Stack<AudioSource>();
         private readonly Stack<ActiveSound> _soundPool = new Stack<ActiveSound>();
         private int _createdSourceCount;
+
+        //== 직접 재생한 클립 -> 그 클립의 ID("__direct_" + 이름). clip.name 은 부를 때마다 새 문자열을 만들므로 클립마다 한 번만 만듭니다.
+        private readonly Dictionary<AudioClip, string> _directClipIds = new Dictionary<AudioClip, string>();
+        private readonly List<AudioClip> _destroyedClipBuffer = new List<AudioClip>();
+        private int _directClipIdSweepThreshold = MinDirectClipIdSweepThreshold;
 
         private ISoundSettingsStorage _settingsStorage;
         private bool _isInitialized;
@@ -301,6 +329,9 @@ namespace Cocoa.Lib.Sound
             }
 
             _clips.Clear();
+
+            //== 직접 재생 ID 캐시도 함께 비워, 언로드된 클립을 키로 붙잡고 있지 않게 합니다.
+            _directClipIds.Clear();
         }
 
         /// <summary>해당 ID 가 등록되어 있는지 확인합니다.</summary>
@@ -417,7 +448,7 @@ namespace Cocoa.Lib.Sound
                 throw new ArgumentException("Master 채널로는 재생할 수 없습니다.", nameof(channel));
             }
 
-            PlayInternal(DirectClipIdPrefix + clip.name, channel, clip, volume, loop, fadeIn);
+            PlayInternal(GetDirectClipId(clip), channel, clip, volume, loop, fadeIn);
         }
 
         #endregion
@@ -720,7 +751,7 @@ namespace Cocoa.Lib.Sound
 
         private ActiveSound RentSound(AudioSource source, SoundChannel channel, string id, float volume)
         {
-            ActiveSound sound = _soundPool.Count > 0 ? _soundPool.Pop() : new ActiveSound();
+            ActiveSound sound = _soundPool.Count > 0 ? _soundPool.Pop() : new ActiveSound(this);
             sound.Reset();
             sound.Source = source;
             sound.Channel = channel;
@@ -782,18 +813,26 @@ namespace Cocoa.Lib.Sound
 
             int count = Mathf.Max(2, Mathf.CeilToInt(duration * _fadeTickRate));
 
+            //== 콜백은 ActiveSound 가 들고 있는 것을 재사용하고, 이번 페이드의 값은 ActiveSound 에 적어 둡니다.
+            sound.FadeFrom = from;
+            sound.FadeTo = to;
+            sound.FadeCount = count;
+            sound.FinishOnFadeComplete = finishOnComplete;
+
             //== 일시정지 메뉴처럼 timeScale 을 0 으로 둔 상태에서도 페이드가 멈추지 않도록 실제 시간으로 진행합니다.
             sound.FadeHandle = scheduler.RegisterOverDurationFor(
                 this,
                 duration,
                 count,
-                info =>
-                {
-                    sound.FadeFactor = Mathf.Lerp(from, to, (info.IterationIndex + 1f) / count);
-                    ApplyVolume(sound);
-                },
-                () => CompleteFade(sound, to, finishOnComplete),
+                sound.FadeTickHandler,
+                sound.FadeCompleteHandler,
                 true);
+        }
+
+        private void TickFade(ActiveSound sound, Scheduler.TickInfo info)
+        {
+            sound.FadeFactor = Mathf.Lerp(sound.FadeFrom, sound.FadeTo, (info.IterationIndex + 1f) / sound.FadeCount);
+            ApplyVolume(sound);
         }
 
         private void CompleteFade(ActiveSound sound, float to, bool finishOnComplete)
@@ -818,6 +857,44 @@ namespace Cocoa.Lib.Sound
         #endregion
 
         #region Private Helpers - Misc
+
+        private string GetDirectClipId(AudioClip clip)
+        {
+            if (!_directClipIds.TryGetValue(clip, out string id))
+            {
+                if (_directClipIds.Count >= _directClipIdSweepThreshold)
+                {
+                    SweepDestroyedClipIds();
+                }
+
+                id = DirectClipIdPrefix + clip.name;
+                _directClipIds.Add(clip, id);
+            }
+
+            return id;
+        }
+
+        //== 언로드되어 파괴된 클립 항목을 걷어냅니다. 새 클립을 넣을 때 임계값에 닿았을 때만 부르고, 남은 수의 두 배를 다음 임계값으로 잡아 상환 비용을 상수로 유지합니다.
+        private void SweepDestroyedClipIds()
+        {
+            _destroyedClipBuffer.Clear();
+            foreach (KeyValuePair<AudioClip, string> pair in _directClipIds)
+            {
+                //== Unity 의 == 로 파괴 여부를 봅니다. 파괴된 객체도 키로는 그대로 찾을 수 있어 Remove 가 됩니다.
+                if (pair.Key == null)
+                {
+                    _destroyedClipBuffer.Add(pair.Key);
+                }
+            }
+
+            for (int i = 0; i < _destroyedClipBuffer.Count; i++)
+            {
+                _directClipIds.Remove(_destroyedClipBuffer[i]);
+            }
+
+            _destroyedClipBuffer.Clear();
+            _directClipIdSweepThreshold = Mathf.Max(MinDirectClipIdSweepThreshold, _directClipIds.Count * 2);
+        }
 
         private void EnsureInitialized()
         {

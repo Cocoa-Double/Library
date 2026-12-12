@@ -20,6 +20,41 @@ namespace Cocoa.Lib.Tweening
     /// </remarks>
     public class DOTweenHandler : ITweenController, ITweenBackend
     {
+        #region Nested Types
+
+        //== 트윈 하나의 onKill 에 거는 콜백. DOTween 콜백은 인자를 주지 않아 ID 를 객체에 담아 두고, 불린 뒤에는 풀로 돌아가 다음 등록에 다시 씁니다.
+        //== 콜백 델리게이트는 객체를 만들 때 한 번만 만들므로, 풀이 데워진 뒤에는 등록할 때 할당이 없습니다.
+        private sealed class KillHook
+        {
+            public readonly TweenCallback Callback;
+            public DOTweenHandler Owner;
+            public long Id;
+
+            public KillHook()
+            {
+                Callback = Invoke;
+            }
+
+            private void Invoke()
+            {
+                //== 반납 전에 비워 두어, 같은 콜백이 한 번 더 불려도 다른 트윈의 등록을 건드리지 않게 합니다.
+                DOTweenHandler owner = Owner;
+                long id = Id;
+                Owner = null;
+                Id = 0L;
+
+                if (owner == null)
+                {
+                    return;
+                }
+
+                owner.Unregister(id);
+                owner._killHookPool.Push(this);
+            }
+        }
+
+        #endregion
+
         #region Static
 
         /// <summary>라이브러리가 제공하는 공용 인스턴스입니다.</summary>
@@ -36,6 +71,9 @@ namespace Cocoa.Lib.Tweening
 
         //== KillAll 순회 중 onKill 콜백이 _tweens 를 건드리므로, 스냅샷을 떠서 돌기 위한 재사용 버퍼입니다.
         private readonly List<Tween> _iterateBuffer = new List<Tween>();
+
+        //== 다 쓴 onKill 콜백 객체. 동시에 살아 있던 트윈 수만큼만 쌓입니다.
+        private readonly Stack<KillHook> _killHookPool = new Stack<KillHook>();
 
         //== 0 은 무효 ID 로 예약. 첫 발급은 1 부터입니다.
         private long _idCounter;
@@ -74,6 +112,7 @@ namespace Cocoa.Lib.Tweening
             Default._tweens.Clear();
             Default._individuallyPaused.Clear();
             Default._iterateBuffer.Clear();
+            Default._killHookPool.Clear();
             Default._idCounter = 0L;
             Default._allPaused = false;
             Default._isKillingAll = false;
@@ -108,12 +147,12 @@ namespace Cocoa.Lib.Tweening
             _tweens.Add(id, tween);
 
             //== onComplete 가 아니라 onKill 에 겁니다. 중단이나 외부 Kill 에서도 불려야 누수가 없습니다.
-            //== = 이 아니라 += 로 걸어 사용자가 미리 지정한 onKill 을 덮어쓰지 않습니다.
-            //== 캡처 클래스와 델리게이트를 합쳐 등록 한 번당 약 88 바이트가 듭니다. 이 라이브러리에서 유일한 등록 비용입니다.
-            tween.onKill += () =>
-            {
-                Unregister(id);
-            };
+            //== = 이 아니라 += 로 걸어 사용자가 미리 지정한 onKill 을 덮어쓰지 않습니다. 미리 지정한 것이 없으면 += 도 할당하지 않습니다.
+            //== 콜백 객체는 풀에서 꺼내 재사용하므로, 예전처럼 등록마다 캡처 클래스와 델리게이트(약 88 바이트)를 만들지 않습니다.
+            KillHook hook = _killHookPool.Count > 0 ? _killHookPool.Pop() : new KillHook();
+            hook.Owner = this;
+            hook.Id = id;
+            tween.onKill += hook.Callback;
 
             //== 전역 일시정지 중이면 신규 트윈도 멈춘 채로 시작합니다.
             if (_allPaused)
