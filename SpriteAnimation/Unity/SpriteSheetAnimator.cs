@@ -29,6 +29,48 @@ namespace Cocoa.Lib.SpriteAnimation
     [DisallowMultipleComponent]
     public sealed class SpriteSheetAnimator : SpriteAnimatorBase
     {
+        #region Nested Types
+
+        //== 트랙 렌더러가 따라가는 이 렌더러의 겉모습. 매 Tick 한 번만 읽어 지난 값과 비교합니다.
+        private readonly struct Appearance
+        {
+            public readonly bool Enabled;
+            public readonly int SortingLayerId;
+            public readonly int SortingOrder;
+            public readonly Color SpriteColor;
+            public readonly bool FlipX;
+            public readonly bool FlipY;
+            public readonly SpriteMaskInteraction MaskInteraction;
+            public readonly Material SharedMaterial;
+
+            public Appearance(SpriteRenderer source)
+            {
+                Enabled = source.enabled;
+                SortingLayerId = source.sortingLayerID;
+                SortingOrder = source.sortingOrder;
+                SpriteColor = source.color;
+                FlipX = source.flipX;
+                FlipY = source.flipY;
+                MaskInteraction = source.maskInteraction;
+                SharedMaterial = source.sharedMaterial;
+            }
+
+            //== 색은 근사 비교가 아니라 정확히 같은지 봅니다. 작은 변화도 대상 쪽 비교까지 가게 합니다.
+            public bool IsSame(in Appearance other)
+            {
+                return Enabled == other.Enabled
+                    && SortingLayerId == other.SortingLayerId
+                    && SortingOrder == other.SortingOrder
+                    && SpriteColor.Equals(other.SpriteColor)
+                    && FlipX == other.FlipX
+                    && FlipY == other.FlipY
+                    && MaskInteraction == other.MaskInteraction
+                    && ReferenceEquals(SharedMaterial, other.SharedMaterial);
+            }
+        }
+
+        #endregion
+
         #region Serialized Fields
 
         [Tooltip("트랙 1 부터 쓸 렌더러. 비우면 처음 쓰일 때 자식 오브젝트로 만듭니다.")]
@@ -37,7 +79,7 @@ namespace Cocoa.Lib.SpriteAnimation
         [Tooltip("트랙마다 정렬 순서를 얼마나 올릴지. 트랙 2 는 이 렌더러보다 2 배만큼 위에 그립니다.")]
         [SerializeField] private int _trackOrderStep = 1;
 
-        [Tooltip("트랙 렌더러의 색, 뒤집기, 정렬, 재질을 매 프레임 이 렌더러에 맞춥니다. 트랙마다 다르게 꾸미려면 끄세요.")]
+        [Tooltip("트랙 렌더러의 색, 뒤집기, 정렬, 재질을 이 렌더러에 맞춥니다. 이 렌더러의 겉모습이나 그리는 프레임이 바뀔 때 맞추며, 트랙마다 다르게 꾸미려면 끄세요.")]
         [SerializeField] private bool _syncTrackAppearance = true;
 
         [Tooltip("카메라에 보이지 않는 동안 스프라이트를 바꾸지 않습니다. 시간과 이벤트는 그대로 진행합니다.")]
@@ -48,6 +90,11 @@ namespace Cocoa.Lib.SpriteAnimation
         #region Fields
 
         private SpriteRenderer _renderer;
+
+        //== 마지막으로 트랙 렌더러에 맞춘 겉모습과 그때의 State.Version. 둘 다 그대로면 트랙 렌더러를 건드리지 않습니다.
+        private Appearance _syncedAppearance;
+        private int _syncedVersion = -1;
+        private bool _hasSyncedAppearance;
 
         #endregion
 
@@ -146,20 +193,35 @@ namespace Cocoa.Lib.SpriteAnimation
         }
 
         /// <inheritdoc/>
+        /// <remarks>
+        /// 이 렌더러의 겉모습을 한 번 읽어 지난번에 맞춘 값과 비교하고, 달라졌거나 그리는 프레임이 바뀌었을 때만 트랙 렌더러에 씁니다.
+        /// 프레임이 바뀔 때도 맞추므로 트랙 렌더러를 코드로 직접 바꿔도 다음 프레임 변화에서 다시 따라갑니다.
+        /// </remarks>
         protected override void AfterTick()
         {
-            if (!_syncTrackAppearance)
+            if (!_syncTrackAppearance || _trackRenderers.Count == 0)
+            {
+                //== 맞추기를 다시 켜면 겉모습이 그대로여도 한 번은 맞춥니다.
+                _hasSyncedAppearance = false;
+                return;
+            }
+
+            Appearance appearance = new Appearance(Renderer);
+            int version = State.Version;
+            if (_hasSyncedAppearance && version == _syncedVersion && appearance.IsSame(_syncedAppearance))
             {
                 return;
             }
 
-            SpriteRenderer source = Renderer;
+            _syncedAppearance = appearance;
+            _syncedVersion = version;
+            _hasSyncedAppearance = true;
             for (int i = 0; i < _trackRenderers.Count; i++)
             {
                 SpriteRenderer target = _trackRenderers[i];
                 if (target != null)
                 {
-                    CopyAppearance(source, target, i + 1);
+                    ApplyAppearance(appearance, target, i + 1);
                 }
             }
         }
@@ -186,23 +248,23 @@ namespace Cocoa.Lib.SpriteAnimation
             child.layer = gameObject.layer;
             child.transform.SetParent(transform, false);
             target = child.AddComponent<SpriteRenderer>();
-            CopyAppearance(Renderer, target, track);
+            ApplyAppearance(new Appearance(Renderer), target, track);
             _trackRenderers[index] = target;
             return target;
         }
 
-        //== 매 프레임 불리므로 값이 다를 때만 씁니다.
-        private void CopyAppearance(SpriteRenderer source, SpriteRenderer target, int track)
+        //== 값이 다를 때만 씁니다.
+        private void ApplyAppearance(in Appearance source, SpriteRenderer target, int track)
         {
-            int order = source.sortingOrder + track * _trackOrderStep;
-            if (target.enabled != source.enabled)
+            int order = source.SortingOrder + track * _trackOrderStep;
+            if (target.enabled != source.Enabled)
             {
-                target.enabled = source.enabled;
+                target.enabled = source.Enabled;
             }
 
-            if (target.sortingLayerID != source.sortingLayerID)
+            if (target.sortingLayerID != source.SortingLayerId)
             {
-                target.sortingLayerID = source.sortingLayerID;
+                target.sortingLayerID = source.SortingLayerId;
             }
 
             if (target.sortingOrder != order)
@@ -210,29 +272,29 @@ namespace Cocoa.Lib.SpriteAnimation
                 target.sortingOrder = order;
             }
 
-            if (target.color != source.color)
+            if (target.color != source.SpriteColor)
             {
-                target.color = source.color;
+                target.color = source.SpriteColor;
             }
 
-            if (target.flipX != source.flipX)
+            if (target.flipX != source.FlipX)
             {
-                target.flipX = source.flipX;
+                target.flipX = source.FlipX;
             }
 
-            if (target.flipY != source.flipY)
+            if (target.flipY != source.FlipY)
             {
-                target.flipY = source.flipY;
+                target.flipY = source.FlipY;
             }
 
-            if (target.maskInteraction != source.maskInteraction)
+            if (target.maskInteraction != source.MaskInteraction)
             {
-                target.maskInteraction = source.maskInteraction;
+                target.maskInteraction = source.MaskInteraction;
             }
 
-            if (target.sharedMaterial != source.sharedMaterial)
+            if (target.sharedMaterial != source.SharedMaterial)
             {
-                target.sharedMaterial = source.sharedMaterial;
+                target.sharedMaterial = source.SharedMaterial;
             }
         }
 

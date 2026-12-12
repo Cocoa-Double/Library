@@ -247,6 +247,9 @@ namespace Cocoa.Lib.SpriteAnimation
         private int _version;
         private bool _isUpdating;
 
+        //== 끝났고 트랙에도 없어 풀로 돌릴 기록이 생겼는지. 없으면 ReleaseFinished 가 기록을 훑지 않습니다.
+        private bool _hasReleasable;
+
         //== 콜백을 부르는 중인 깊이. 콜백 안에서 Play 해도 처리 중인 기록을 풀로 돌려 재사용하지 않게 합니다.
         private int _callbackDepth;
 
@@ -410,9 +413,11 @@ namespace Cocoa.Lib.SpriteAnimation
             _isUpdating = true;
             try
             {
+                //== 공통 owner 술어는 이번 Update 에서 한 번만 부르고, 따로 술어를 받은 재생만 각자 확인합니다.
+                int sharedAlive = 0;
                 for (int i = 0; i < _tracks.Count; i++)
                 {
-                    CheckAlive(_tracks[i]);
+                    CheckAlive(_tracks[i], ref sharedAlive);
                 }
 
                 if (!IsPaused)
@@ -970,7 +975,7 @@ namespace Cocoa.Lib.SpriteAnimation
         private void FinishCurrent(Track track, Entry entry)
         {
             track.Current = null;
-            entry.IsOnTrack = false;
+            MarkOffTrack(entry);
 
             if (track.Queue.Count > 0)
             {
@@ -1142,24 +1147,48 @@ namespace Cocoa.Lib.SpriteAnimation
             _version++;
         }
 
-        private void CheckAlive(Track track)
+        //== sharedAlive 는 공통 owner 술어의 결과입니다. 0 이면 아직 부르지 않았고, 1 이면 살아 있음, -1 이면 사라짐입니다.
+        private void CheckAlive(Track track, ref int sharedAlive)
         {
             if (track.Current != null)
             {
-                CheckAlive(track.Current);
+                CheckAlive(track.Current, ref sharedAlive);
             }
 
             for (int i = 0; i < track.Queue.Count; i++)
             {
-                CheckAlive(track.Queue[i]);
+                CheckAlive(track.Queue[i], ref sharedAlive);
             }
         }
 
-        private void CheckAlive(Entry entry)
+        private void CheckAlive(Entry entry, ref int sharedAlive)
         {
-            if (!entry.IsResolved && !IsEntryAlive(entry))
+            if (entry.IsResolved)
+            {
+                return;
+            }
+
+            bool isAlive;
+            if (entry.IsAlive != null)
+            {
+                isAlive = InvokeAlive(entry.IsAlive);
+            }
+            else
+            {
+                if (sharedAlive == 0)
+                {
+                    sharedAlive = InvokeAlive(IsOwnerAlive) ? 1 : -1;
+                }
+
+                isAlive = sharedAlive > 0;
+            }
+
+            if (!isAlive)
             {
                 Resolve(entry, SpritePlayResult.OwnerInactive);
+
+                //== 종료 콜백이 owner 상태를 바꿨을 수 있으므로 공통 술어는 다음 재생에서 다시 부릅니다.
+                sharedAlive = 0;
             }
         }
 
@@ -1182,6 +1211,10 @@ namespace Cocoa.Lib.SpriteAnimation
 
             entry.IsResolved = true;
             entry.Result = result;
+            if (!entry.IsOnTrack)
+            {
+                _hasReleasable = true;
+            }
 
             //== 기록은 콜백을 부르는 동안 풀로 돌아가지 않으므로(_callbackDepth) 목록을 그대로 돌며 부르고 끝나면 비웁니다.
             //== 이미 끝난 기록이라 콜백 안에서 새로 거는 종료 콜백은 목록에 쌓이지 않고 바로 불립니다.
@@ -1206,7 +1239,11 @@ namespace Cocoa.Lib.SpriteAnimation
 
         private bool IsEntryAlive(Entry entry)
         {
-            Func<bool> alive = entry.IsAlive ?? IsOwnerAlive;
+            return InvokeAlive(entry.IsAlive ?? IsOwnerAlive);
+        }
+
+        private bool InvokeAlive(Func<bool> alive)
+        {
             if (alive == null)
             {
                 return true;
@@ -1242,22 +1279,32 @@ namespace Cocoa.Lib.SpriteAnimation
         }
 
         //== 트랙의 지금 재생과 큐를 떼어 list 에 모읍니다. 콜백은 아직 부르지 않습니다.
-        private static void DetachAll(Track track, List<Entry> list)
+        private void DetachAll(Track track, List<Entry> list)
         {
             if (track.Current != null)
             {
-                track.Current.IsOnTrack = false;
+                MarkOffTrack(track.Current);
                 list.Add(track.Current);
                 track.Current = null;
             }
 
             for (int i = 0; i < track.Queue.Count; i++)
             {
-                track.Queue[i].IsOnTrack = false;
+                MarkOffTrack(track.Queue[i]);
                 list.Add(track.Queue[i]);
             }
 
             track.Queue.Clear();
+        }
+
+        //== 트랙에서 뗀 기록이 이미 끝났다면 풀로 돌릴 수 있다고 표시합니다. 아직 끝나지 않았다면 Resolve 에서 표시합니다.
+        private void MarkOffTrack(Entry entry)
+        {
+            entry.IsOnTrack = false;
+            if (entry.IsResolved)
+            {
+                _hasReleasable = true;
+            }
         }
 
         private void ResolveScratch(SpritePlayResult result)
@@ -1314,11 +1361,13 @@ namespace Cocoa.Lib.SpriteAnimation
         //== 끝났고 트랙에도 없는 기록을 풀로 돌립니다. 핸들은 ID 로만 찾으므로 재사용해도 옛 핸들이 새 재생을 건드리지 않습니다.
         private void ReleaseFinished()
         {
-            if (_entryById.Count == 0 || _callbackDepth > 0 || _isUpdating)
+            if (!_hasReleasable || _callbackDepth > 0 || _isUpdating)
             {
                 return;
             }
 
+            //== 아래에서 조건에 맞는 기록을 모두 돌려보내므로 표시를 지웁니다. 이후에 끝나는 기록은 다시 표시됩니다.
+            _hasReleasable = false;
             _releaseBuffer.Clear();
             foreach (KeyValuePair<long, Entry> pair in _entryById)
             {

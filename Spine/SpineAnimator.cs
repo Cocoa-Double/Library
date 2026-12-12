@@ -11,6 +11,8 @@ using Cysharp.Threading.Tasks;
 using Cocoa.Lib.Common;
 using Cocoa.Lib.Util;
 
+using SpineAnimation = Spine.Animation;
+using SpineData = Spine.SkeletonData;
 using SpineEvent = Spine.Event;
 using SpineState = Spine.AnimationState;
 using SpineTrackEntry = Spine.TrackEntry;
@@ -29,7 +31,7 @@ namespace Cocoa.Lib.Spine
     /// <item>콜백은 재생이 끝나면 자동으로 해제되므로 TrackEntry 이벤트를 직접 빼지 않아도 됩니다.</item>
     /// </list>
     /// <para>
-    /// 비활성 감지는 UniTask 가 있을 때 매 프레임 확인합니다. UniTask 가 없으면 재생 시작과 Complete, Interrupt 시점에만 판정하므로,
+    /// 비활성 감지는 UniTask 가 있을 때 매 프레임 확인합니다(모든 SpineAnimator 를 루프 하나에서 확인합니다). UniTask 가 없으면 재생 시작과 Complete, Interrupt 시점에만 판정하므로,
     /// 루프 재생 중에 대상이 사라지면 OwnerInactive 로 끝나지 않을 수 있습니다.
     /// 풀링하는 대상은 owner 술어를 넘기거나 반납할 때 CancelAll 을 불러, 루프 재생의 감시가 끝나지 않고 남지 않게 하세요.
     /// </para>
@@ -102,6 +104,9 @@ namespace Cocoa.Lib.Spine
             //== 이 기록의 콜백을 부르는 중인 깊이. 0 보다 크면 콜백 안에서 Play 가 불려도 이 기록은 풀로 돌아가지 않습니다.
             public int InvokeDepth;
 
+            //== 종료 알림이 _pendingNotifications 에서 차례를 기다리는 중인지. 기다리는 동안은 풀로 돌아가지 않습니다.
+            public bool IsNotifyPending;
+
             //== 콜백은 모두 리스트로 들고 기록과 함께 풀에서 재사용합니다. 멀티캐스트 델리게이트를 합치지 않아
             //== 등록과 호출에 할당이 없고, 한 구독자의 예외가 나머지를 막지 않으며, 구독자 사이에서 끝났는지 다시 확인할 수 있습니다.
             public readonly List<EndCallback> Ends = new List<EndCallback>();
@@ -139,6 +144,7 @@ namespace Cocoa.Lib.Spine
                 IsResolved = false;
                 Result = default;
                 InvokeDepth = 0;
+                IsNotifyPending = false;
                 ClearCallbacks();
 #if COCOALIB_UNITASK
                 Completion = null;
@@ -204,8 +210,17 @@ namespace Cocoa.Lib.Spine
         private int _startDepth;
 
 #if COCOALIB_UNITASK
-        //== 비활성 감시는 재생마다가 아니라 인스턴스당 루프 하나로 합니다. 진행 중인 재생이 없으면 루프를 멈춥니다.
+        //== 비활성 감시는 재생마다나 인스턴스마다가 아니라 모든 인스턴스를 도는 정적 루프 하나로 합니다.
+        //== 진행 중인 재생이 있는 인스턴스만 목록에 두고, 목록이 비면 루프를 멈춥니다.
+        private static readonly List<SpineAnimator> _monitored = new List<SpineAnimator>();
+        private static bool _isMonitorLoopRunning;
+
+        //== 도메인 리로드를 끈 에디터에서 이전 플레이의 루프가 다시 깨어나도 새 목록을 건드리지 않게 하는 세대 번호.
+        private static int _monitorGeneration;
+
         private readonly List<PlayEntry> _monitorBuffer = new List<PlayEntry>();
+
+        //== 정적 감시 목록에 들어 있는지.
         private bool _isMonitoring;
 #endif
 
@@ -616,8 +631,10 @@ namespace Cocoa.Lib.Spine
                 return new SpineHandle(this, entry.Id);
             }
 
-            var data = _target.SkeletonData;
-            if (!SpineDiagnostics.HasAnimation(data, animationName))
+            //== SetAnimation(이름) 이 안에서 다시 찾지 않도록 한 번 찾은 Animation 을 그대로 넘깁니다. 이름으로 재생할 때와 같은 데이터에서 찾습니다.
+            SpineData data = state.Data != null ? state.Data.SkeletonData : null;
+            SpineAnimation animation = data != null && !string.IsNullOrEmpty(animationName) ? data.FindAnimation(animationName) : null;
+            if (animation == null)
             {
                 List<string> names = SpineDiagnostics.GetAnimationNames(data);
                 string list = names.Count > 0 ? string.Join(", ", names) : "(조회 불가)";
@@ -634,8 +651,8 @@ namespace Cocoa.Lib.Spine
 
             entry.State = state;
             entry.TrackEntry = isQueue
-                ? state.AddAnimation(track, animationName, loop, delay)
-                : state.SetAnimation(track, animationName, loop);
+                ? state.AddAnimation(track, animation, loop, delay)
+                : state.SetAnimation(track, animation, loop);
 
             Wire(entry);
 
@@ -737,6 +754,7 @@ namespace Cocoa.Lib.Spine
 
             if (_startDepth > 0)
             {
+                entry.IsNotifyPending = true;
                 _pendingNotifications.Enqueue(entry);
                 return;
             }
@@ -782,13 +800,21 @@ namespace Cocoa.Lib.Spine
         {
             while (_pendingNotifications.Count > 0)
             {
-                Notify(_pendingNotifications.Dequeue());
+                PlayEntry entry = _pendingNotifications.Dequeue();
+                entry.IsNotifyPending = false;
+                Notify(entry);
             }
         }
 
         private bool IsOwnerAlive(PlayEntry entry)
         {
-            if (!_target.IsActive)
+            return IsOwnerAlive(entry, _target.IsActive);
+        }
+
+        //== 대상의 활성 여부를 이미 읽었다면 넘겨받아 다시 묻지 않습니다.
+        private static bool IsOwnerAlive(PlayEntry entry, bool isTargetActive)
+        {
+            if (!isTargetActive)
             {
                 return false;
             }
@@ -835,7 +861,7 @@ namespace Cocoa.Lib.Spine
             _pruneBuffer.Clear();
             foreach (KeyValuePair<long, PlayEntry> pair in _entries)
             {
-                if (pair.Value.IsResolved && pair.Value.InvokeDepth == 0 && !_pendingNotifications.Contains(pair.Value))
+                if (pair.Value.IsResolved && pair.Value.InvokeDepth == 0 && !pair.Value.IsNotifyPending)
                 {
                     _pruneBuffer.Add(pair.Key);
                 }
@@ -860,59 +886,143 @@ namespace Cocoa.Lib.Spine
             }
 
             _isMonitoring = true;
-            MonitorAsync().Forget();
+            _monitored.Add(this);
+            if (!_isMonitorLoopRunning)
+            {
+                _isMonitorLoopRunning = true;
+                MonitorLoopAsync(_monitorGeneration).Forget();
+            }
         }
 
-        //== Complete 가 영영 오지 않는 경우를 매 프레임 확인해 끝냅니다.
-        //== 대상이 비활성화되거나 owner 술어가 false 가 되면 OwnerInactive, 대상이 다시 초기화되어 AnimationState 가 바뀌면 Interrupted 입니다.
-        private async UniTaskVoid MonitorAsync()
+        //== 감시 목록의 인스턴스를 매 프레임 한 번씩 확인합니다. 진행 중인 재생이 없어진 인스턴스는 목록에서 뺍니다.
+        //== 확인 도중(콜백 안의 Play)에 새로 들어온 인스턴스는 다음 프레임부터 확인합니다.
+        private static async UniTaskVoid MonitorLoopAsync(int generation)
         {
             try
             {
                 while (true)
                 {
                     await UniTask.Yield();
-
-                    //== 콜백 안에서 Play 가 불려 _entries 가 바뀔 수 있으므로 먼저 목록을 떠 둡니다.
-                    _monitorBuffer.Clear();
-                    foreach (PlayEntry entry in _entries.Values)
-                    {
-                        if (!entry.IsResolved)
-                        {
-                            _monitorBuffer.Add(entry);
-                        }
-                    }
-
-                    if (_monitorBuffer.Count == 0)
+                    if (generation != _monitorGeneration)
                     {
                         return;
                     }
 
-                    SpineState currentState = _target.AnimationState;
-                    for (int i = 0; i < _monitorBuffer.Count; i++)
+                    int count = _monitored.Count;
+                    int write = 0;
+                    for (int read = 0; read < count; read++)
                     {
-                        PlayEntry entry = _monitorBuffer[i];
-                        if (entry.IsResolved)
+                        SpineAnimator animator = _monitored[read];
+                        bool isKept;
+                        try
                         {
-                            continue;
+                            isKept = animator.MonitorStep();
+                        }
+                        catch (Exception exception)
+                        {
+                            //== 한 인스턴스의 예외가 다른 인스턴스의 감시를 막지 않게 합니다. 예외가 난 인스턴스는 감시를 멈춥니다(다음 Play 에서 다시 시작합니다).
+                            Debug.LogException(exception);
+                            isKept = false;
                         }
 
-                        if (!IsOwnerAlive(entry))
+                        if (isKept)
                         {
-                            Resolve(entry, SpinePlayResult.OwnerInactive);
+                            _monitored[write] = animator;
+                            write++;
                         }
-                        else if (!ReferenceEquals(entry.State, currentState))
+                        else
                         {
-                            Resolve(entry, SpinePlayResult.Interrupted);
+                            animator._isMonitoring = false;
                         }
+                    }
+
+                    //== 확인 도중 새로 들어온 인스턴스를 빈자리 뒤로 당깁니다.
+                    for (int read = count; read < _monitored.Count; read++)
+                    {
+                        _monitored[write] = _monitored[read];
+                        write++;
+                    }
+
+                    _monitored.RemoveRange(write, _monitored.Count - write);
+                    if (_monitored.Count == 0)
+                    {
+                        return;
+                    }
+                }
+            }
+            finally
+            {
+                if (generation == _monitorGeneration)
+                {
+                    _isMonitorLoopRunning = false;
+                }
+            }
+        }
+
+        //== Complete 가 영영 오지 않는 경우를 확인해 끝냅니다. 진행 중인 재생이 없으면 false 를 돌려줘 감시 목록에서 빠집니다.
+        //== 대상이 비활성화되거나 owner 술어가 false 가 되면 OwnerInactive, 대상이 다시 초기화되어 AnimationState 가 바뀌면 Interrupted 입니다.
+        private bool MonitorStep()
+        {
+            //== 콜백 안에서 Play 가 불려 _entries 가 바뀔 수 있으므로 먼저 목록을 떠 둡니다.
+            _monitorBuffer.Clear();
+            foreach (PlayEntry entry in _entries.Values)
+            {
+                if (!entry.IsResolved)
+                {
+                    _monitorBuffer.Add(entry);
+                }
+            }
+
+            if (_monitorBuffer.Count == 0)
+            {
+                return false;
+            }
+
+            try
+            {
+                //== 대상의 활성 여부는 한 번만 읽고, 콜백이 불려 바뀌었을 수 있는 재생 종료 뒤에만 다시 읽습니다.
+                SpineState currentState = _target.AnimationState;
+                bool isTargetActive = _target.IsActive;
+                for (int i = 0; i < _monitorBuffer.Count; i++)
+                {
+                    PlayEntry entry = _monitorBuffer[i];
+                    if (entry.IsResolved)
+                    {
+                        continue;
+                    }
+
+                    if (!IsOwnerAlive(entry, isTargetActive))
+                    {
+                        Resolve(entry, SpinePlayResult.OwnerInactive);
+                        isTargetActive = _target.IsActive;
+                    }
+                    else if (!ReferenceEquals(entry.State, currentState))
+                    {
+                        Resolve(entry, SpinePlayResult.Interrupted);
+                        isTargetActive = _target.IsActive;
                     }
                 }
             }
             finally
             {
                 _monitorBuffer.Clear();
-                _isMonitoring = false;
             }
+
+            return true;
+        }
+
+        //== 도메인 리로드를 끈 에디터에서 이전 플레이의 감시 목록이 남지 않게 합니다.
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetMonitorStatics()
+        {
+            for (int i = 0; i < _monitored.Count; i++)
+            {
+                _monitored[i]._isMonitoring = false;
+            }
+
+            _monitored.Clear();
+            _isMonitorLoopRunning = false;
+            _monitorGeneration++;
         }
 #endif
 

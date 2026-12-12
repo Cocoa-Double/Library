@@ -66,9 +66,10 @@ namespace Cocoa.Lib.Spine
             {
 #if COCOALIB_SPINE_4_3_OR_NEWER
                 //== 4.3 이상은 항상 SkeletonAnimation 을 거칩니다. 런타임에 나중에 붙는 경우를 위해 없으면 다시 찾습니다.
+                //== 없을 때 할당이 없는 TryGetComponent 로 찾습니다.
                 if (_animation == null && _graphic != null)
                 {
-                    _animation = _graphic.GetComponent<SkeletonAnimation>();
+                    _graphic.TryGetComponent(out _animation);
                 }
 
                 return _animation != null ? _animation.AnimationState : null;

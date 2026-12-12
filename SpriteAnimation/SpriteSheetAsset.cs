@@ -53,6 +53,12 @@ namespace Cocoa.Lib.SpriteAnimation
         private Dictionary<string, int> _frameIndexByName;
         private Dictionary<string, CompiledClip> _compiledByName;
 
+        //== 재생 경로(HasClip, GetCompiled)에서 이름으로 애니메이션을 찾는 캐시. 찾은 뒤 이름을 다시 확인하고, 없으면 목록을 훑어 채웁니다.
+        private Dictionary<string, SpriteClip> _clipByName;
+
+        //== 애니메이션마다 붙은 이벤트 이름 모음. HasEvent 가 처음 물을 때 만듭니다.
+        private Dictionary<SpriteClip, HashSet<string>> _eventNamesByClip;
+
         #endregion
 
         #region Properties
@@ -126,6 +132,8 @@ namespace Cocoa.Lib.SpriteAnimation
         {
             _frameIndexByName = null;
             _compiledByName = null;
+            _clipByName = null;
+            _eventNamesByClip = null;
         }
 
         /// <summary>이름이 같은 프레임의 번호. 없으면 -1.</summary>
@@ -161,10 +169,10 @@ namespace Cocoa.Lib.SpriteAnimation
             return null;
         }
 
-        /// <summary>애니메이션이 있는지.</summary>
+        /// <summary>애니메이션이 있는지. 이름으로 찾은 결과를 모아 두므로, 코드로 애니메이션을 목록에서 빼거나 같은 이름을 앞쪽에 넣었다면 MarkDirty 를 부르세요.</summary>
         public bool HasClip(string clipName)
         {
-            return FindClip(clipName) != null;
+            return FindClipCached(clipName) != null;
         }
 
         /// <summary>애니메이션 한 바퀴의 길이(초). 없으면 0.</summary>
@@ -174,33 +182,27 @@ namespace Cocoa.Lib.SpriteAnimation
             return compiled != null ? (float)compiled.Duration : 0f;
         }
 
-        /// <summary>애니메이션에 이 이름의 이벤트가 있는지.</summary>
+        /// <summary>애니메이션에 이 이름의 이벤트가 있는지. 이벤트 이름은 처음 물을 때 모아 두므로, 코드로 이벤트를 바꿨다면 MarkDirty 를 부르세요.</summary>
         public bool HasEvent(string clipName, string eventName)
         {
-            SpriteClip clip = FindClip(clipName);
-            if (clip == null || clip.frames == null)
+            SpriteClip clip = FindClipCached(clipName);
+            if (clip == null || clip.frames == null || eventName == null)
             {
                 return false;
             }
 
-            for (int i = 0; i < clip.frames.Count; i++)
+            if (_eventNamesByClip == null)
             {
-                SpriteClipFrame frame = clip.frames[i];
-                if (frame?.events == null)
-                {
-                    continue;
-                }
-
-                for (int e = 0; e < frame.events.Count; e++)
-                {
-                    if (frame.events[e] != null && string.Equals(frame.events[e].name, eventName, StringComparison.Ordinal))
-                    {
-                        return true;
-                    }
-                }
+                _eventNamesByClip = new Dictionary<SpriteClip, HashSet<string>>();
             }
 
-            return false;
+            if (!_eventNamesByClip.TryGetValue(clip, out HashSet<string> names))
+            {
+                names = CollectEventNames(clip);
+                _eventNamesByClip.Add(clip, names);
+            }
+
+            return names.Contains(eventName);
         }
 
         /// <summary>
@@ -224,7 +226,7 @@ namespace Cocoa.Lib.SpriteAnimation
                 return compiled;
             }
 
-            SpriteClip clip = FindClip(clipName);
+            SpriteClip clip = FindClipCached(clipName);
             compiled = clip != null ? Compile(clip) : null;
             _compiledByName[clipName] = compiled;
             return compiled;
@@ -233,6 +235,63 @@ namespace Cocoa.Lib.SpriteAnimation
         #endregion
 
         #region Private Helpers
+
+        //== FindClip 과 같은 결과를 캐시로 빠르게 찾습니다. 캐시에서 찾은 애니메이션은 이름이 그대로인지 확인하고,
+        //== 캐시에 없거나 이름이 바뀌었으면 목록을 훑어 다시 채웁니다. 그래서 MarkDirty 없이 추가하거나 이름을 바꿔도 결과가 맞습니다.
+        //== 목록에서 빼거나 같은 이름의 애니메이션을 앞쪽에 넣었을 때는 MarkDirty 가 있어야 FindClip 과 같은 결과가 됩니다.
+        private SpriteClip FindClipCached(string clipName)
+        {
+            if (string.IsNullOrEmpty(clipName))
+            {
+                return null;
+            }
+
+            if (_clipByName == null)
+            {
+                _clipByName = new Dictionary<string, SpriteClip>(StringComparer.Ordinal);
+            }
+            else if (_clipByName.TryGetValue(clipName, out SpriteClip cached) && cached != null && string.Equals(cached.name, clipName, StringComparison.Ordinal))
+            {
+                return cached;
+            }
+
+            SpriteClip clip = FindClip(clipName);
+            if (clip != null)
+            {
+                _clipByName[clipName] = clip;
+            }
+            else
+            {
+                _clipByName.Remove(clipName);
+            }
+
+            return clip;
+        }
+
+        private static HashSet<string> CollectEventNames(SpriteClip clip)
+        {
+            HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < clip.frames.Count; i++)
+            {
+                SpriteClipFrame frame = clip.frames[i];
+                if (frame?.events == null)
+                {
+                    continue;
+                }
+
+                for (int e = 0; e < frame.events.Count; e++)
+                {
+                    SpriteEventKey key = frame.events[e];
+                    //== 이름 없는 이벤트는 발생하지 않으므로 모으지 않습니다.
+                    if (key != null && key.name != null)
+                    {
+                        names.Add(key.name);
+                    }
+                }
+            }
+
+            return names;
+        }
 
         private void EnsureFrameIndex()
         {

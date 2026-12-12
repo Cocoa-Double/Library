@@ -21,6 +21,10 @@ namespace Cocoa.Lib.SpriteAnimation
     /// Play, Queue 와 콜백 규칙은 SpriteAnimationState 와 같습니다. 직접 상태를 다루려면 State 를 쓰세요.
     /// IAnimationPlayer 를 구현하므로 Spine 과 같은 코드로 다룰 수 있습니다(공통 핸들은 AnimationHandle).
     /// </para>
+    /// <para>
+    /// 상속해서 Awake, OnEnable, OnDisable, OnDestroy 를 재정의하면 반드시 base 를 부르세요. 특히 OnDisable 과 OnDestroy 는 티커 등록을 풀어,
+    /// 콜백 안에서 꺼지거나 파괴된 애니메이터를 그리지 않게 합니다. base 를 부르지 않으면 꺼진 뒤에도 진행하고 그립니다.
+    /// </para>
     /// </remarks>
     public abstract class SpriteAnimatorBase : MonoBehaviour, ISpriteAnimationTickable, IAnimationPlayer
     {
@@ -37,6 +41,13 @@ namespace Cocoa.Lib.SpriteAnimation
             [InspectorName("실제 시간 (timeScale 무시)")]
             Unscaled
         }
+
+        #endregion
+
+        #region Constants
+
+        //== 트랙에 그린 프레임을 아직 모른다는 표시. 프레임 번호(-1 이상)와 겹치지 않습니다.
+        private const int UnknownFrame = int.MinValue;
 
         #endregion
 
@@ -70,6 +81,15 @@ namespace Cocoa.Lib.SpriteAnimation
         private int _appliedTrackCount;
         private int _tickerIndex = -1;
 
+        //== 트랙마다 마지막으로 그린 시트 프레임 번호. 프레임이 바뀐 트랙만 다시 그립니다.
+        private readonly int[] _appliedFrames = CreateAppliedFrames();
+
+        //== _appliedFrames 를 그릴 때의 시트. State.Sheet 를 직접 바꾸면 같은 번호라도 스프라이트가 다르므로 모두 다시 그립니다.
+        private SpriteSheetAsset _appliedSheet;
+
+        //== 마지막으로 판정한 컬링 결과. 프레임이 바뀌지 않은 Tick 에서는 다시 묻지 않고 이 값을 씁니다.
+        private bool _isCulled;
+
         #endregion
 
         #region Properties
@@ -92,7 +112,9 @@ namespace Cocoa.Lib.SpriteAnimation
             {
                 _sheet = value;
                 State.Sheet = value;
-                ApplyFrames();
+
+                //== 같은 프레임 번호라도 시트가 다르면 스프라이트가 다르므로 모든 트랙을 다시 그립니다.
+                RefreshFrames();
             }
         }
 
@@ -156,7 +178,9 @@ namespace Cocoa.Lib.SpriteAnimation
             EnsureState();
             SpriteAnimationTicker.Register(this);
             PlayInitial();
-            ApplyFrames();
+
+            //== 풀에 반납하며 렌더러의 스프라이트를 비웠을 수 있으므로 프레임 번호가 같아도 모든 트랙을 다시 그립니다.
+            RefreshFrames();
         }
 
         protected virtual void OnDisable()
@@ -327,14 +351,18 @@ namespace Cocoa.Lib.SpriteAnimation
         {
         }
 
-        /// <summary>프레임이 바뀌지 않았어도 다음 그리기에서 모든 트랙을 다시 그리게 합니다. 그리기 설정을 바꿨을 때 씁니다.</summary>
-        protected void RefreshFrames()
+        /// <summary>
+        /// 프레임이 바뀌지 않았어도 지금 모든 트랙을 다시 그립니다. 그리기 설정을 바꿨거나 렌더러의 스프라이트를 코드로 직접 바꿨을 때 씁니다.
+        /// </summary>
+        public void RefreshFrames()
         {
             _appliedVersion = -1;
+            ResetAppliedFrames();
             ApplyFrames();
         }
 
         /// <summary>바뀐 프레임을 지금 그립니다. 보통은 자동으로 불리므로 직접 부를 일이 없습니다.</summary>
+        /// <remarks>프레임 번호가 그대로인 트랙은 건너뜁니다. 렌더러의 스프라이트를 코드로 직접 바꿨다면 RefreshFrames 로 다시 맞추세요.</remarks>
         protected void ApplyFrames()
         {
             if (_state == null || _state.Version == _appliedVersion)
@@ -343,9 +371,24 @@ namespace Cocoa.Lib.SpriteAnimation
             }
 
             _appliedVersion = _state.Version;
-            int trackCount = Mathf.Max(_state.TrackCount, _appliedTrackCount);
+            if (!ReferenceEquals(_state.Sheet, _appliedSheet))
+            {
+                _appliedSheet = _state.Sheet;
+                ResetAppliedFrames();
+            }
+
+            //== 그렸으므로 컬링 판정은 다음에 프레임이 바뀔 때 다시 합니다.
+            _isCulled = false;
+            int trackCount = Mathf.Min(Mathf.Max(_state.TrackCount, _appliedTrackCount), _appliedFrames.Length);
             for (int track = 0; track < trackCount; track++)
             {
+                int frame = _state.GetFrameIndex(track);
+                if (_appliedFrames[track] == frame)
+                {
+                    continue;
+                }
+
+                _appliedFrames[track] = frame;
                 SetTrackSprite(track, _state.GetSprite(track));
             }
 
@@ -358,20 +401,27 @@ namespace Cocoa.Lib.SpriteAnimation
 
         void ISpriteAnimationTickable.Tick(float deltaTime, float unscaledDeltaTime)
         {
-            if (this == null || _state == null)
+            //== 티커는 등록된(켜져 있고 파괴되지 않은) 애니메이터만 부르므로 Unity 의 null 비교를 하지 않습니다.
+            if (_state == null)
             {
                 return;
             }
 
             _state.Update(_timeMode == TimeMode.Unscaled ? unscaledDeltaTime : deltaTime);
 
-            //== 콜백 안에서 꺼지거나 파괴됐으면 그리지 않습니다.
-            if (this == null || !isActiveAndEnabled)
+            //== 콜백 안에서 꺼지거나 파괴됐으면 그리지 않습니다. OnDisable, OnDestroy 가 그 자리에서 등록을 풀어 자리 번호가 -1 이 됩니다.
+            if (_tickerIndex < 0)
             {
                 return;
             }
 
-            if (!IsCulled)
+            //== 컬링은 그릴 프레임이 바뀌었을 때만 다시 판정합니다. 컬링된 동안은 그리지 않으므로 계속 바뀐 상태로 남아 매 Tick 다시 판정합니다.
+            if (_state.Version != _appliedVersion)
+            {
+                _isCulled = IsCulled;
+            }
+
+            if (!_isCulled)
             {
                 ApplyFrames();
                 AfterTick();
@@ -381,6 +431,25 @@ namespace Cocoa.Lib.SpriteAnimation
         #endregion
 
         #region Private Helpers
+
+        private void ResetAppliedFrames()
+        {
+            for (int i = 0; i < _appliedFrames.Length; i++)
+            {
+                _appliedFrames[i] = UnknownFrame;
+            }
+        }
+
+        private static int[] CreateAppliedFrames()
+        {
+            int[] frames = new int[SpriteAnimationState.MaxTracks];
+            for (int i = 0; i < frames.Length; i++)
+            {
+                frames[i] = UnknownFrame;
+            }
+
+            return frames;
+        }
 
         private void EnsureState()
         {
