@@ -3,6 +3,7 @@ using UnityEngine;
 using UnityEngine.Pool;
 
 using Cocoa.Lib.Collection;
+using Cocoa.Lib.Common;
 
 #if COCOALIB_UNITASK
 using Task = Cysharp.Threading.Tasks.UniTask;
@@ -41,6 +42,13 @@ namespace Cocoa.Lib.Util
             public readonly Queue<T> Items = new Queue<T>();
             public FactoryObject.OnReturnHandler ReturnHandler;
             public bool IsRemoved;
+
+            //== _database 에 등록된 프리팹과 같은 참조. Create 가 사전을 한 번만 찾도록 함께 들고 있습니다.
+            //== _database 에 값을 넣는 곳에서 항상 SetPrefab 으로 맞춰 둡니다.
+            public T Prefab;
+
+            //== 생성마다 프리팹 transform 을 네이티브로 읽지 않도록 등록 시점의 localScale 을 기억합니다.
+            public Vector3 PrefabLocalScale;
         }
 
         #endregion
@@ -87,7 +95,9 @@ namespace Cocoa.Lib.Util
                     continue;
                 }
 
-                _pool[fObject.ID] = CreateEntry();
+                PoolEntry entry = CreateEntry();
+                SetPrefab(entry, fObject);
+                _pool[fObject.ID] = entry;
                 _database[fObject.ID] = fObject;
             }
         }
@@ -112,6 +122,13 @@ namespace Cocoa.Lib.Util
             return entry;
         }
 
+        //== 프리팹 참조와 기본 크기를 항목에 기록합니다. _database 에 값을 넣을 때마다 함께 부릅니다.
+        private static void SetPrefab(PoolEntry entry, T prefab)
+        {
+            entry.Prefab = prefab;
+            entry.PrefabLocalScale = prefab != null ? prefab.transform.localScale : Vector3.one;
+        }
+
         public void InsertNewData(T data)
         {
             if (data == null || string.IsNullOrEmpty(data.ID))
@@ -122,16 +139,21 @@ namespace Cocoa.Lib.Util
 
             EnsureInitialized();
 
-            if (!_pool.ContainsKey(data.ID))
+            if (!_pool.TryGetValue(data.ID, out PoolEntry entry))
             {
-                _pool.Add(data.ID, CreateEntry());
+                entry = CreateEntry();
+                _pool.Add(data.ID, entry);
                 _innerDatas.Add(data);
             }
 
-            if (!_database.ContainsKey(data.ID))
+            if (!_database.TryGetValue(data.ID, out T registered))
             {
                 _database.Add(data.ID, data);
+                registered = data;
             }
+
+            //== 항목의 프리팹 캐시는 언제나 _database 에 등록된 값과 같아야 합니다.
+            SetPrefab(entry, registered);
         }
 
         /// <summary>
@@ -228,6 +250,7 @@ namespace Cocoa.Lib.Util
             if (!_pool.TryGetValue(id, out PoolEntry entry))
             {
                 entry = CreateEntry();
+                SetPrefab(entry, prefab);
                 _pool[id] = entry;
             }
 
@@ -318,31 +341,42 @@ namespace Cocoa.Lib.Util
 
         public virtual T Create(string id, Transform parent = null, object initializeParam = null, System.Action<T> onCreateSuccess = null)
         {
-            EnsureInitialized();
-
-            if (!_pool.TryGetValue(id, out PoolEntry entry))
-            {
-                Log.Error($"[Factory<{typeof(T).Name}>] Create: unregistered ID '{id}'", LogColor.Red);
-                return null;
-            }
-
-            if (!_database.TryGetValue(id, out T prefab))
-            {
-                Log.Error($"[Factory<{typeof(T).Name}>] Create: prefab missing for ID '{id}'", LogColor.Red);
-                return null;
-            }
-
-            //== 풀에서 살아있는 항목 찾기, 없으면 새로 생성
-            T fObject = TryAcquireFromPool(entry.Items);
+            T fObject = Spawn(id, parent, "Create");
             if (fObject == null)
             {
-                fObject = Object.Instantiate(prefab);
+                return null;
             }
 
-            //== 공통 초기화
-            ActivateAndAttach(fObject, prefab, parent, entry);
             onCreateSuccess?.Invoke(fObject);
             fObject.Initialize(initializeParam);
+
+            return fObject;
+        }
+
+        /// <summary>
+        /// 초기화 인자를 제네릭으로 넘기는 Create 입니다.
+        /// 인스턴스가 <see cref="IInitialize{TParam}"/> 를 구현하면 박싱 없이 그쪽 Initialize 를 부르고,
+        /// 구현하지 않으면 기존처럼 <see cref="FactoryObject.Initialize(object)"/> 로 넘깁니다(이 경우 값 타입은 박싱됩니다).
+        /// </summary>
+        /// <remarks>Create 를 override 한 파생 클래스의 추가 동작은 이 경로에서 실행되지 않습니다. 필요하면 이 메서드도 함께 override 하세요.</remarks>
+        public virtual T CreateWith<TParam>(string id, TParam initializeParam, Transform parent = null, System.Action<T> onCreateSuccess = null)
+        {
+            T fObject = Spawn(id, parent, "CreateWith");
+            if (fObject == null)
+            {
+                return null;
+            }
+
+            onCreateSuccess?.Invoke(fObject);
+
+            if (fObject is IInitialize<TParam> typed)
+            {
+                typed.Initialize(initializeParam);
+            }
+            else
+            {
+                fObject.Initialize(initializeParam);
+            }
 
             return fObject;
         }
@@ -361,13 +395,47 @@ namespace Cocoa.Lib.Util
             return result != null;
         }
 
+        //== 풀에서 꺼내거나 새로 만들어 부모와 transform 을 맞추고 활성화까지 마친 인스턴스를 돌려줍니다. 실패하면 null 입니다.
+        private T Spawn(string id, Transform parent, string caller)
+        {
+            EnsureInitialized();
+
+            //== 프리팹은 항목이 함께 들고 있으므로 사전은 한 번만 찾습니다.
+            if (!_pool.TryGetValue(id, out PoolEntry entry))
+            {
+                Log.Error($"[Factory<{typeof(T).Name}>] {caller}: unregistered ID '{id}'", LogColor.Red);
+                return null;
+            }
+
+            T prefab = entry.Prefab;
+            if (ReferenceEquals(prefab, null))
+            {
+                Log.Error($"[Factory<{typeof(T).Name}>] {caller}: prefab missing for ID '{id}'", LogColor.Red);
+                return null;
+            }
+
+            //== 풀에서 살아있는 항목 찾기, 없으면 새로 생성
+            T fObject = TryAcquireFromPool(entry.Items);
+            if (fObject == null)
+            {
+                //== 처음부터 부모 아래에 만듭니다. 루트에 만든 뒤 옮기면 계층 변경(UI 라면 캔버스 갱신)이 한 번 더 일어납니다.
+                fObject = Object.Instantiate(prefab, parent, false);
+            }
+
+            //== 공통 초기화
+            ActivateAndAttach(fObject, parent, entry);
+            return fObject;
+        }
+
         //== 풀에서 살아있는 인스턴스 dequeue. null/destroyed는 폐기.
         private T TryAcquireFromPool(Queue<T> pool)
         {
             while (pool.Count > 0)
             {
                 T candidate = pool.Dequeue();
-                if (candidate != null && candidate.gameObject != null)
+
+                //== 컴포넌트가 살아 있으면 GameObject 도 살아 있으므로 컴포넌트만 확인합니다.
+                if (candidate != null)
                 {
                     return candidate;
                 }
@@ -377,22 +445,22 @@ namespace Cocoa.Lib.Util
             return null;
         }
 
-        //== 인스턴스 활성화 + 부모 설정 + transform 초기화.
-        private static void ActivateAndAttach(T fObject, T prefab, Transform parent, PoolEntry entry)
+        //== 부모 설정 + transform 초기화 + 인스턴스 활성화.
+        //== 비활성 상태에서 자리를 먼저 잡고 켭니다. 켠 뒤에 옮기면 OnEnable 이 이전 부모 아래에서 돌고, 계층 변경 통지도 활성 상태로 한 번 더 나갑니다.
+        private static void ActivateAndAttach(T fObject, Transform parent, PoolEntry entry)
         {
-            fObject.gameObject.SetActive(true);
-            fObject.OnReturn = entry.ReturnHandler;
-
             Transform t = fObject.transform;
             if (t.parent != parent)
             {
-                t.SetParent(parent);
+                //== local 값은 바로 아래에서 덮어쓰므로 world 좌표를 보존하는 계산은 필요 없습니다.
+                t.SetParent(parent, false);
             }
 
-            t.localPosition = Vector3.zero;
-            t.localScale = prefab.transform.localScale;
-            t.localRotation = Quaternion.identity;
+            t.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+            t.localScale = entry.PrefabLocalScale;
 
+            fObject.gameObject.SetActive(true);
+            fObject.OnReturn = entry.ReturnHandler;
             fObject.IsReturned = false;
         }
 
