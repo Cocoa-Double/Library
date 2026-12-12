@@ -12,14 +12,6 @@ namespace Cocoa.Lib.Collection
     public class UniReactiveList<T> : UniObservableList<T>
         where T : class, INotifyPropertyChanged
     {
-        #region Static Fields
-
-        private static readonly Dictionary<string, PropertyChangedEventArgs> ArgsCache
-            = new Dictionary<string, PropertyChangedEventArgs>();
-        private static readonly object CacheLock = new object();
-
-        #endregion
-
         #region Events
 
         /// <summary>요소의 속성이 변경되면 발화됩니다. sender는 변경된 요소입니다.</summary>
@@ -104,22 +96,11 @@ namespace Cocoa.Lib.Collection
 
         #region Private Helpers
 
-        private static PropertyChangedEventArgs GetCachedArgs(string propertyName)
-        {
-            lock (CacheLock)
-            {
-                if (!ArgsCache.TryGetValue(propertyName, out var args))
-                {
-                    args = new PropertyChangedEventArgs(propertyName);
-                    ArgsCache[propertyName] = args;
-                }
-                return args;
-            }
-        }
-
+        //== 요소가 보낸 인자를 그대로 넘긴다. 이름별 캐시로 다시 매핑하면 변경마다 락과 문자열 해시가 들고,
+        //== "전체 속성 변경"을 뜻하는 null 이름이 사전 키로 들어가 예외가 났다.
         private void OnElementPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
-            ItemPropertyChanged?.Invoke(sender, GetCachedArgs(e.PropertyName));
+            ItemPropertyChanged?.Invoke(sender, e);
         }
 
         #endregion

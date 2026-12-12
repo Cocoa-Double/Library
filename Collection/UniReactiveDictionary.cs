@@ -14,15 +14,6 @@ namespace Cocoa.Lib.Collection
     public class UniReactiveDictionary<TKey, TValue> : UniObservableDictionary<TKey, TValue>
         where TValue : class, INotifyPropertyChanged
     {
-        #region Static Fields
-
-        //== PropertyChangedEventArgs 할당 최소화를 위한 캐시
-        private static readonly Dictionary<string, PropertyChangedEventArgs> ArgsCache
-            = new Dictionary<string, PropertyChangedEventArgs>();
-        private static readonly object CacheLock = new object();
-
-        #endregion
-
         #region Fields
 
         //== 값 → 해당 값이 매핑된 키 집합 (역방향 lookup)
@@ -229,23 +220,17 @@ namespace Cocoa.Lib.Collection
             }
         }
 
-        private static PropertyChangedEventArgs GetCachedArgs(string propertyName)
-        {
-            lock (CacheLock)
-            {
-                if (!ArgsCache.TryGetValue(propertyName, out var args))
-                {
-                    args = new PropertyChangedEventArgs(propertyName);
-                    ArgsCache[propertyName] = args;
-                }
-                return args;
-            }
-        }
-
+        //== 값이 보낸 인자를 그대로 넘긴다. 이름별 캐시로 다시 매핑하면 변경마다 락과 문자열 해시가 들고,
+        //== "전체 속성 변경"을 뜻하는 null 이름이 사전 키로 들어가 예외가 났다.
         private void OnValuePropertyChanged(object sender, PropertyChangedEventArgs e)
         {
-            var args = GetCachedArgs(e.PropertyName);
-            ItemPropertyChanged?.Invoke(sender, args);
+            ItemPropertyChanged?.Invoke(sender, e);
+
+            //== 키 정보가 필요한 구독자가 없으면 역방향 조회를 건너뛴다.
+            if (ValuePropertyChanged == null)
+            {
+                return;
+            }
 
             //== 키 정보가 필요한 이벤트도 발화
             if (sender is TValue value && _valueToKeys.TryGetValue(value, out var keys))
@@ -253,7 +238,7 @@ namespace Cocoa.Lib.Collection
                 //== 같은 값이 여러 키에 매핑된 경우 각 키마다 발화
                 foreach (var key in keys)
                 {
-                    ValuePropertyChanged?.Invoke(key, value, e.PropertyName);
+                    ValuePropertyChanged?.Invoke(key, value, e?.PropertyName);
                 }
             }
         }
