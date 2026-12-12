@@ -23,9 +23,13 @@ namespace Cocoa.Lib.Network
     /// 확인 요청이 진행 중일 때 들어온 호출은 새로 보내지 않고 그 요청의 결과를 함께 기다립니다.
     /// 진행 중인 요청은 특정 호출자의 취소에 묶이지 않으므로, 한 호출자가 취소해도 다른 호출자는 결과를 받습니다. 요청 자체는 TimeoutSeconds 로 끝납니다.
     /// </para>
+    /// <para>
+    /// IReachabilityFeedback 을 구현해, NetworkClient 가 서버 응답을 받으면 확인 요청 없이 온라인으로 기록합니다.
+    /// 그래서 요청이 정상으로 오가는 동안에는 확인 요청을 보내지 않고, 연결 오류가 났을 때만 확인합니다.
+    /// </para>
     /// <para>모든 메서드는 메인 스레드에서 호출해야 합니다.</para>
     /// </remarks>
-    public sealed class ReachabilityMonitor : IReachabilityMonitor
+    public sealed class ReachabilityMonitor : IReachabilityMonitor, IReachabilityFeedback
     {
         #region Constants
 
@@ -107,6 +111,12 @@ namespace Cocoa.Lib.Network
             }
 
             return source.Task.AttachExternalCancellation(cancellationToken);
+        }
+
+        /// <summary>서버에서 응답을 받았다는 알림. 온라인으로 기록하고 확인 시각을 새로 고칩니다. 진행 중인 확인 요청의 결과보다 이 알림이 우선합니다.</summary>
+        public void ReportReachable()
+        {
+            SetState(true);
         }
 
         #endregion

@@ -35,6 +35,11 @@ namespace Cocoa.Lib.Network
 
         private string _accessToken = string.Empty;
 
+        //== 만료 시각을 토큰 참조 기준으로 캐시합니다. 토큰은 갱신 전까지 같으므로 요청마다 base64 와 JSON 을 다시 풀지 않습니다.
+        private string _expiryToken;
+        private bool _hasExpiry;
+        private long _expiryUnixSeconds;
+
         //== 토큰을 바꿀 때마다 올리는 값. 갱신을 시작한 시점과 다르면 결과를 버립니다.
         private int _sessionVersion;
 
@@ -100,7 +105,7 @@ namespace Cocoa.Lib.Network
                 return UniTask.FromCanceled<bool>(cancellationToken);
             }
 
-            if (!string.IsNullOrEmpty(_accessToken) && !JwtHelper.IsExpired(_accessToken, _expirySkewSeconds))
+            if (!string.IsNullOrEmpty(_accessToken) && !IsAccessTokenExpired())
             {
                 return UniTask.FromResult(true);
             }
@@ -145,6 +150,25 @@ namespace Cocoa.Lib.Network
         #endregion
 
         #region Private Helpers
+
+        //== JwtHelper.IsExpired 와 같은 판정입니다. 만료 시각을 읽지 못한 토큰은 만료로 봅니다.
+        private bool IsAccessTokenExpired()
+        {
+            string token = _accessToken;
+            if (!ReferenceEquals(token, _expiryToken))
+            {
+                _hasExpiry = JwtHelper.TryGetExpiry(token, out _expiryUnixSeconds);
+                _expiryToken = token;
+            }
+
+            if (!_hasExpiry)
+            {
+                return true;
+            }
+
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            return _expiryUnixSeconds <= now + _expirySkewSeconds;
+        }
 
         private async UniTaskVoid RunRefreshAsync(UniTaskCompletionSource<bool> source, CancellationTokenSource cts, IDisposable timeout, int version)
         {

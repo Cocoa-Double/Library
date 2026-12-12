@@ -11,11 +11,12 @@ using Cocoa.Lib.Util;
 namespace Cocoa.Lib.Network
 {
     /// <summary>
-    /// INetworkClient 의 기본 구현입니다. 요청 하나를 도달성 확인, 인증, 전송, 분류, 재시도 순서로 처리하고 결과를 돌려줍니다.
+    /// INetworkClient 의 기본 구현입니다. 요청 하나를 인증, 전송, 분류(필요하면 도달성 확인), 재시도 순서로 처리하고 결과를 돌려줍니다.
     /// </summary>
     /// <remarks>
     /// 처리 규칙은 다음과 같습니다.
     /// <list type="bullet">
+    /// <item>요청은 도달성 확인 없이 바로 보냅니다. 연결 오류나 타임아웃이 났을 때만 도달성 모니터로 확인해, 오프라인이면 Offline 으로 바꿉니다. 마지막으로 확인한 상태가 오프라인이면 보내기 전에 다시 확인합니다.</item>
     /// <item>2xx 는 성공이며, 본문을 주입된 ISaveSerializer 로 역직렬화합니다. 본문이 비어 있으면 default 입니다.</item>
     /// <item>5xx, 연결 오류, 타임아웃, 오프라인은 RetryPolicy 에 따라 재시도합니다.</item>
     /// <item>401 은 토큰을 한 번 강제 갱신한 뒤 다시 보내고, 그래도 실패하면 Unauthorized 입니다.</item>
@@ -41,6 +42,12 @@ namespace Cocoa.Lib.Network
 
         #endregion
 
+        #region Static Fields
+
+        private static readonly KeyValuePair<string, string> JsonContentTypeHeader = new KeyValuePair<string, string>(ContentTypeHeader, JsonContentType);
+
+        #endregion
+
         #region Fields
 
         private readonly NetworkClientConfig _config;
@@ -48,6 +55,11 @@ namespace Cocoa.Lib.Network
         private readonly ISaveSerializer _serializer;
         private readonly IAuthProvider _authProvider;
         private readonly IReachabilityMonitor _reachability;
+        private readonly IReachabilityFeedback _reachabilityFeedback;
+
+        //== 토큰은 갱신 전까지 같으므로 "Bearer " 를 붙인 값을 토큰 참조 기준으로 캐시합니다.
+        private string _bearerToken;
+        private string _bearerHeaderValue;
 
         private bool _isDisposed;
 
@@ -81,6 +93,7 @@ namespace Cocoa.Lib.Network
             _serializer = serializer ?? throw new ArgumentNullException(nameof(serializer));
             _authProvider = authProvider;
             _reachability = reachability;
+            _reachabilityFeedback = reachability as IReachabilityFeedback;
 
             if (_reachability != null)
             {
@@ -152,8 +165,9 @@ namespace Cocoa.Lib.Network
 
                 try
                 {
-                    //== 1) 도달성 확인. 오프라인이면 서버로 보내지 않고 재시도 대기로 넘어갑니다.
-                    if (_reachability != null && !await CheckOnlineAsync(cancellationToken))
+                    //== 1) 도달성 확인. 매 요청 확인하면 그만큼 왕복 시간이 더해지므로, 마지막으로 확인한 상태가 오프라인일 때만 미리 확인합니다.
+                    //== 오프라인이면 서버로 보내지 않고 재시도 대기로 넘어갑니다. 온라인으로 알려진 동안은 바로 보내고, 연결 오류가 나면 그때 확인합니다.
+                    if (_reachability != null && !_reachability.IsOnline && !await CheckOnlineAsync(cancellationToken))
                     {
                         if (policy.CanRetry(NetworkStatus.Offline, attempt))
                         {
@@ -173,6 +187,23 @@ namespace Cocoa.Lib.Network
                     //== 3) 전송
                     TransportResponse response = await SendTransportAsync(url, request.Verb, body, timeoutSeconds, baseHeaders, useAuth, cancellationToken);
                     NetworkStatus status = Classify(response, request.RequiresAuth);
+
+                    //== 서버가 응답했다면 온라인이 확실하므로 모니터에 알려, 다음 연결 오류 때까지 확인 요청을 보내지 않게 합니다.
+                    if (response.Result == TransportResult.Success || response.Result == TransportResult.HttpError)
+                    {
+                        _reachabilityFeedback?.ReportReachable();
+                    }
+                    else if (_reachability != null && (status == NetworkStatus.ConnectionError || status == NetworkStatus.Timeout) && !await CheckOnlineAsync(cancellationToken))
+                    {
+                        //== 연결 오류는 기기가 끊긴 것인지 서버 쪽 문제인지 모르므로 이때만 확인합니다. 끊겼으면 오프라인으로 바꿔 오프라인 재시도 규칙을 따릅니다.
+                        if (policy.CanRetry(NetworkStatus.Offline, attempt))
+                        {
+                            await DelayAsync(policy, NetworkStatus.Offline, attempt, cancellationToken);
+                            continue;
+                        }
+
+                        return Fail<TResponse>(new NetworkError(NetworkStatus.Offline, 0, "오프라인", null));
+                    }
 
                     //== 4) 성공이면 역직렬화합니다.
                     if (status == NetworkStatus.Success)
@@ -412,7 +443,11 @@ namespace Cocoa.Lib.Network
 
         private List<KeyValuePair<string, string>> BuildBaseHeaders(NetworkRequest request, byte[] body)
         {
-            var headers = new List<KeyValuePair<string, string>>(_config.DefaultHeaders);
+            //== 들어갈 개수만큼 미리 잡아, 더하는 동안 목록이 늘어나며 복사되지 않게 합니다.
+            List<KeyValuePair<string, string>> defaultHeaders = _config.DefaultHeaders;
+            int requestHeaderCount = request.Headers != null ? request.Headers.Count : 0;
+            var headers = new List<KeyValuePair<string, string>>(defaultHeaders.Count + requestHeaderCount + 3);
+            headers.AddRange(defaultHeaders);
 
             if (!string.IsNullOrEmpty(_config.ClientBuildVersion))
             {
@@ -421,7 +456,7 @@ namespace Cocoa.Lib.Network
 
             if (body != null && body.Length > 0)
             {
-                headers.Add(new KeyValuePair<string, string>(ContentTypeHeader, JsonContentType));
+                headers.Add(JsonContentTypeHeader);
             }
 
             //== 요청별 헤더는 마지막에 붙여 같은 이름의 공통 헤더를 덮게 합니다.
@@ -448,9 +483,20 @@ namespace Cocoa.Lib.Network
             }
 
             var headers = new List<KeyValuePair<string, string>>(baseHeaders.Count + 1);
-            headers.Add(new KeyValuePair<string, string>(AuthorizationHeader, BearerPrefix + token));
+            headers.Add(new KeyValuePair<string, string>(AuthorizationHeader, GetBearerHeaderValue(token)));
             headers.AddRange(baseHeaders);
             return headers;
+        }
+
+        private string GetBearerHeaderValue(string token)
+        {
+            if (!ReferenceEquals(token, _bearerToken))
+            {
+                _bearerHeaderValue = BearerPrefix + token;
+                _bearerToken = token;
+            }
+
+            return _bearerHeaderValue;
         }
 
         private byte[] SerializeBody(object body)
@@ -464,6 +510,16 @@ namespace Cocoa.Lib.Network
             if (body is byte[] raw)
             {
                 return raw;
+            }
+
+            //== 버퍼를 재사용하는 직렬화기면 UTF-16 문자열을 거치지 않고 바로 UTF-8 로 씁니다.
+            //== 본문은 재시도와 전송이 끝날 때까지 쓰므로, 다음 직렬화가 덮어쓸 공용 버퍼 대신 사본을 돌려줍니다.
+            if (_serializer is IUtf8SaveSerializer utf8Serializer)
+            {
+                ArraySegment<byte> segment = utf8Serializer.SerializeToUtf8(body);
+                byte[] bytes = new byte[segment.Count];
+                Buffer.BlockCopy(segment.Array, segment.Offset, bytes, 0, segment.Count);
+                return bytes;
             }
 
             return Encoding.UTF8.GetBytes(_serializer.Serialize(body));
