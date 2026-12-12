@@ -76,6 +76,25 @@ namespace Cocoa.Lib.Editor.MasterTable
             public bool Enabled = true;
         }
 
+        /// <summary>
+        /// String Table Collection 과 동기화할 시트입니다. 생성기가 이 시트의 Table 클래스에 [LocalizationTable] 을 붙입니다.
+        /// </summary>
+        [Serializable]
+        public sealed class LocalizationSheet
+        {
+            [Tooltip("시트 탭 이름. 정확히 일치해야 합니다. 시트 열은 키 하나와 언어 코드 열(ko, en, es_ES ...)로 둡니다")]
+            public string SheetName;
+
+            [Tooltip("동기화할 String Table Collection 이름. 없으면 동기화 때 만들지 물어봅니다")]
+            public string CollectionName;
+
+            [Tooltip("언어 열로 쓸 필드 이름(예: ko, en, es_ES). 비우면 키 열을 뺀 모든 단일 문자열(s_) 필드를 언어 열로 적습니다. 설명·메모 같은 문자열 열이 있으면 언어 열만 적으세요")]
+            public List<string> LocaleColumns = new List<string>();
+
+            [Tooltip("이 매핑 사용 여부")]
+            public bool Enabled = true;
+        }
+
         #endregion
 
         #region Fields - 시트 접근
@@ -133,6 +152,14 @@ namespace Cocoa.Lib.Editor.MasterTable
         [Header("Enum 외부 참조")]
         [Tooltip("특정 이름의 enum 을 게임 코드의 것으로 재사용합니다. 걸리면 enum .cs 를 생성하지 않습니다")]
         public List<EnumExternalMap> EnumExternalMaps = new List<EnumExternalMap>();
+
+        #endregion
+
+        #region Fields - 현지화 시트
+
+        [Header("현지화 시트")]
+        [Tooltip("여기 적은 시트의 Table 클래스에 [LocalizationTable] 을 붙입니다. Localization 패키지가 있으면 MasterTable 에셋이 바뀔 때 String Table Collection 과 자동으로 동기화됩니다. DontAutoClass 시트는 클래스를 만들지 않으므로 특성도 붙지 않습니다(손으로 붙이세요). 한 컬렉션에는 한 시트만 두세요")]
+        public List<LocalizationSheet> LocalizationSheets = new List<LocalizationSheet>();
 
         #endregion
 

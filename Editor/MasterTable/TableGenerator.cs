@@ -130,6 +130,8 @@ namespace Cocoa.Lib.Editor.MasterTable
         //== Temp 는 에디터를 껐다 켜면 비워지므로 컴파일 중에만 살아 있어야 하는 파일에 적당합니다.
         private static readonly string _pendingPath = Path.Combine("Temp", "CocoaTableGen_pending.json");
 
+        private static readonly char[] _controlChars = { '\r', '\n', '\t' };
+
         #endregion
 
         #region Public API - 코드 생성
@@ -224,15 +226,17 @@ namespace Cocoa.Lib.Editor.MasterTable
             }
 
             int injected = 0;
+            List<KeyValuePair<string, string>> keyMarkers = new List<KeyValuePair<string, string>>();
             for (int i = 0; i < batch.Tables.Count; i++)
             {
-                if (InjectOneTable(batch.Tables[i]))
+                if (InjectOneTable(batch.Tables[i], keyMarkers))
                 {
                     injected++;
                 }
             }
 
             AssetDatabase.SaveAssets();
+            WriteKeyMarkers(keyMarkers);
 
             //== 성공이든 실패든 보류 데이터는 지웁니다. 남기면 리로드마다 같은 실패를 반복하고,
             //== 원인은 대개 생성된 코드의 컴파일 오류라 고친 뒤 다시 생성하는 것이 정상 절차입니다.
@@ -284,8 +288,75 @@ namespace Cocoa.Lib.Editor.MasterTable
             SavePending(batch);
             Log.Info($"[TableGen] 코드 생성 완료 (테이블 {batch.Tables.Count}개, 변경된 파일 {writtenPaths.Count}개). 컴파일이 끝나면 데이터를 주입합니다.");
 
+            WarnLocalizationSheets(settings, sheets);
+
+            //== 코드를 새로 썼으면 String Table 동기화가 스크립트 리로드 전에 옛 타입으로 돌지 않도록 표시합니다(MasterTableSyncMarker 참고).
+            if (HasScriptPath(writtenPaths))
+            {
+                SessionState.SetBool(MasterTableSyncMarker.AwaitReloadSessionKey, true);
+            }
+
             ImportWrittenAssets(writtenPaths);
             ScheduleImport();
+        }
+
+        //== Localization Sheets 의 잘못된 항목을 알립니다. 이번 생성에 없는 시트(오타일 수 있음)와 한 컬렉션을 여러 시트가 쓰는 경우입니다.
+        //== 같은 컬렉션을 여러 시트가 쓰면 시트마다 다른 키 목록으로 서로의 키를 지울 수 있습니다(동기화 도구는 합집합으로 막지만 의도를 확인하세요).
+        private static void WarnLocalizationSheets(TableGenSettings settings, List<SheetData> sheets)
+        {
+            if (settings.LocalizationSheets == null || settings.LocalizationSheets.Count == 0)
+            {
+                return;
+            }
+
+            HashSet<string> sheetNames = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < sheets.Count; i++)
+            {
+                sheetNames.Add(sheets[i].SheetName);
+            }
+
+            Dictionary<string, string> sheetByCollection = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (int i = 0; i < settings.LocalizationSheets.Count; i++)
+            {
+                TableGenSettings.LocalizationSheet map = settings.LocalizationSheets[i];
+                if (map == null || !map.Enabled || string.IsNullOrEmpty(map.SheetName))
+                {
+                    continue;
+                }
+
+                if (!sheetNames.Contains(map.SheetName))
+                {
+                    Log.Warning($"[TableGen] Localization Sheets 의 '{map.SheetName}' 은 이번에 생성한 시트에 없습니다. 이름을 확인하세요.", LogColor.Yellow);
+                }
+
+                if (string.IsNullOrEmpty(map.CollectionName))
+                {
+                    continue;
+                }
+
+                string otherSheet;
+                if (sheetByCollection.TryGetValue(map.CollectionName, out otherSheet))
+                {
+                    Log.Warning($"[TableGen] '{otherSheet}' 와 '{map.SheetName}' 이 같은 String Table Collection '{map.CollectionName}' 을 씁니다.", LogColor.Yellow);
+                }
+                else
+                {
+                    sheetByCollection.Add(map.CollectionName, map.SheetName);
+                }
+            }
+        }
+
+        private static bool HasScriptPath(List<string> writtenPaths)
+        {
+            for (int i = 0; i < writtenPaths.Count; i++)
+            {
+                if (writtenPaths[i].EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         //== 헤더를 읽고 클러스터를 나눈 뒤 키 컬럼을 정합니다. 쓸 수 없는 시트는 목록에서 빼냅니다.
@@ -445,6 +516,12 @@ namespace Cocoa.Lib.Editor.MasterTable
             if (IsDontAutoClass(settings, sheet.SheetName))
             {
                 Log.Info($"[TableGen] '{sheet.SheetName}' 은 DontAutoClass 목록에 있어 Table 클래스 생성을 건너뜁니다.");
+
+                //== 클래스를 만들지 않으니 [LocalizationTable] 도 붙지 않습니다. 손으로 쓴 클래스에 직접 붙여야 동기화됩니다.
+                if (ResolveLocalizationCollection(settings, sheet.SheetName) != null)
+                {
+                    Log.Warning($"[TableGen] '{sheet.SheetName}' 은 DontAutoClass 라 [LocalizationTable] 을 붙이지 않습니다. 손으로 쓴 클래스에 직접 붙이세요.", LogColor.Yellow);
+                }
             }
             else
             {
@@ -457,7 +534,9 @@ namespace Cocoa.Lib.Editor.MasterTable
                     settings.RuntimeNamespace,
                     settings.EnumExternalMaps,
                     baseClassFullName,
-                    inheritedFieldNames);
+                    inheritedFieldNames,
+                    ResolveLocalizationCollection(settings, sheet.SheetName),
+                    ResolveLocalizationColumns(settings, sheet));
                 WriteIfChanged(Path.Combine(settings.TableOutputPath, $"{sheet.SheetName}.cs"), tableSource, writtenPaths);
             }
 
@@ -540,7 +619,7 @@ namespace Cocoa.Lib.Editor.MasterTable
 
         #region Private Helpers - 데이터 주입
 
-        private static bool InjectOneTable(PendingTable pending)
+        private static bool InjectOneTable(PendingTable pending, List<KeyValuePair<string, string>> keyMarkers)
         {
             Type tableType = TableReflection.FindType(pending.TableTypeName);
             Type masterType = TableReflection.FindType(pending.MasterTypeName);
@@ -605,7 +684,52 @@ namespace Cocoa.Lib.Editor.MasterTable
             asset.RebuildCache();
 
             EditorUtility.SetDirty(asset);
+            keyMarkers.Add(new KeyValuePair<string, string>(pending.AssetPath, ComputeKeyMarker(tableType, datas)));
             return true;
+        }
+
+        //== 넣은 행의 키 이름(행 순서)으로 지문을 만듭니다. String Table 동기화가 enum 순서 밀림을 알아채는 데 씁니다(MasterTableSyncMarker).
+        private static string ComputeKeyMarker(Type tableType, IList datas)
+        {
+            PropertyInfo keyProperty = null;
+            Type[] interfaces = tableType.GetInterfaces();
+            for (int i = 0; i < interfaces.Length; i++)
+            {
+                if (interfaces[i].IsGenericType && interfaces[i].GetGenericTypeDefinition() == typeof(ITableData<>))
+                {
+                    keyProperty = interfaces[i].GetProperty("Key");
+                    break;
+                }
+            }
+
+            List<string> keys = new List<string>(datas.Count);
+            for (int i = 0; i < datas.Count; i++)
+            {
+                object key = keyProperty != null && datas[i] != null ? keyProperty.GetValue(datas[i]) : null;
+                keys.Add(key != null ? key.ToString() : string.Empty);
+            }
+
+            return MasterTableSyncMarker.ComputeKeysMarker(keys);
+        }
+
+        //== 키 지문을 테이블 에셋 임포터의 userData 에 씁니다. .meta 에만 남아 런타임 데이터 구조는 바뀌지 않으며, 다른 도구가 쓴 userData 는 보존합니다.
+        private static void WriteKeyMarkers(List<KeyValuePair<string, string>> keyMarkers)
+        {
+            for (int i = 0; i < keyMarkers.Count; i++)
+            {
+                AssetImporter importer = AssetImporter.GetAtPath(keyMarkers[i].Key);
+                if (importer == null)
+                {
+                    continue;
+                }
+
+                string userData = MasterTableSyncMarker.ReplaceKeysMarker(importer.userData, keyMarkers[i].Value);
+                if (userData != importer.userData)
+                {
+                    importer.userData = userData;
+                    AssetDatabase.WriteImportSettingsIfDirty(keyMarkers[i].Key);
+                }
+            }
         }
 
         //== 서브 클래스 타입은 행마다 찾을 필요가 없어 미리 한 번만 찾아 둡니다.
@@ -891,6 +1015,104 @@ namespace Cocoa.Lib.Editor.MasterTable
             }
 
             return names;
+        }
+
+        //== 이 시트를 동기화할 String Table Collection 이름. 목록에 없으면 null 이라 생성 결과가 바뀌지 않습니다.
+        private static string ResolveLocalizationCollection(TableGenSettings settings, string sheetName)
+        {
+            if (settings == null || settings.LocalizationSheets == null)
+            {
+                return null;
+            }
+
+            for (int i = 0; i < settings.LocalizationSheets.Count; i++)
+            {
+                TableGenSettings.LocalizationSheet map = settings.LocalizationSheets[i];
+                if (map == null || !map.Enabled || map.SheetName != sheetName || string.IsNullOrEmpty(map.CollectionName))
+                {
+                    continue;
+                }
+
+                //== 줄바꿈이나 탭이 든 이름은 잘못 적은 것이므로 특성을 붙이지 않습니다.
+                if (map.CollectionName.IndexOfAny(_controlChars) >= 0)
+                {
+                    Log.Error($"[TableGen] '{sheetName}' 의 컬렉션 이름에 줄바꿈이나 탭이 있어 [LocalizationTable] 을 붙이지 않습니다.", LogColor.Red);
+                    return null;
+                }
+
+                return map.CollectionName;
+            }
+
+            return null;
+        }
+
+        //== 특성의 Columns 에 적을 언어 열. 생성기(CocoaLib.Editor)는 Localization 패키지를 참조하지 않아 프로젝트 Locale 목록을 볼 수 없으므로,
+        //== Locale 대신 설정과 시트 구조로 정합니다. LocaleColumns 를 적었으면 그 이름만(시트에 없으면 경고), 비었으면 키 열을 뺀 모든 단일 문자열 필드입니다.
+        //== 실제 Locale 과 맞추는 일은 동기화 도구가 합니다(맞는 Locale 이 없는 열은 그쪽에서 경고).
+        private static List<string> ResolveLocalizationColumns(TableGenSettings settings, SheetData sheet)
+        {
+            TableGenSettings.LocalizationSheet map = FindLocalizationSheet(settings, sheet.SheetName);
+            if (map == null)
+            {
+                return null;
+            }
+
+            bool hasExplicit = map.LocaleColumns != null && map.LocaleColumns.Count > 0;
+            List<string> columns = new List<string>();
+            List<FieldMeta> fields = sheet.ClusterAnalysis.LooseFields;
+            for (int i = 0; i < fields.Count; i++)
+            {
+                FieldMeta field = fields[i];
+                bool isPlainString = field.Type.ElementType == "string" && !field.Type.IsList && !field.Type.IsEnum;
+                bool isKey = sheet.KeyField != null && field.Name == sheet.KeyField.Name;
+                if (!isPlainString || isKey)
+                {
+                    continue;
+                }
+
+                if (!hasExplicit || map.LocaleColumns.Contains(field.Name))
+                {
+                    columns.Add(field.Name);
+                }
+            }
+
+            if (hasExplicit)
+            {
+                for (int i = 0; i < map.LocaleColumns.Count; i++)
+                {
+                    string name = map.LocaleColumns[i];
+                    if (!string.IsNullOrEmpty(name) && !columns.Contains(name))
+                    {
+                        Log.Warning($"[TableGen] '{sheet.SheetName}' 의 LocaleColumns '{name}' 은 키가 아닌 단일 문자열(s_) 필드에 없습니다.", LogColor.Yellow);
+                    }
+                }
+            }
+
+            if (columns.Count == 0)
+            {
+                Log.Warning($"[TableGen] '{sheet.SheetName}' 에 언어 열로 쓸 문자열 필드가 없습니다.", LogColor.Yellow);
+            }
+
+            return columns;
+        }
+
+        private static TableGenSettings.LocalizationSheet FindLocalizationSheet(TableGenSettings settings, string sheetName)
+        {
+            if (settings == null || settings.LocalizationSheets == null)
+            {
+                return null;
+            }
+
+            for (int i = 0; i < settings.LocalizationSheets.Count; i++)
+            {
+                TableGenSettings.LocalizationSheet map = settings.LocalizationSheets[i];
+                if (map != null && map.Enabled && map.SheetName == sheetName && !string.IsNullOrEmpty(map.CollectionName))
+                {
+                    return map;
+                }
+            }
+
+            return null;
         }
 
         private static bool IsDontAutoClass(TableGenSettings settings, string sheetName)

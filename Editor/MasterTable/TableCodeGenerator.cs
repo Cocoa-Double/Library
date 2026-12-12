@@ -33,6 +33,11 @@ namespace Cocoa.Lib.Editor.MasterTable
         /// </summary>
         /// <param name="baseClassFullName">이 시트가 상속할 베이스 클래스. 없으면 null 입니다.</param>
         /// <param name="inheritedFieldNames">베이스가 이미 가진 필드명. 재선언하면 필드를 가리므로 건너뜁니다.</param>
+        /// <param name="localizationCollection">
+        /// String Table Collection 이름. 있으면 클래스에 [global::Cocoa.Lib.MasterTable.LocalizationTable] 을 붙이고 KeyField 에 키 열 이름을 적습니다.
+        /// using 을 늘리지 않으려고 global:: 전체 이름으로 적어(게임 네임스페이스에 Cocoa 가 있어도 안전), 이 값이 없는 시트의 생성 결과는 이전과 한 글자도 다르지 않습니다.
+        /// </param>
+        /// <param name="localizationColumns">특성의 Columns 에 적을 언어 열 필드 이름(생성된 필드 식별자 그대로). 비어 있으면 Columns 를 적지 않습니다.</param>
         public static string GenerateTableClass(
             string sheetName,
             IReadOnlyList<FieldMeta> looseFields,
@@ -42,7 +47,9 @@ namespace Cocoa.Lib.Editor.MasterTable
             string runtimeNamespace,
             IReadOnlyList<TableGenSettings.EnumExternalMap> enumExternalMaps,
             string baseClassFullName,
-            HashSet<string> inheritedFieldNames)
+            HashSet<string> inheritedFieldNames,
+            string localizationCollection = null,
+            IReadOnlyList<string> localizationColumns = null)
         {
             string keyType = ResolveKeyType(keyField, enumExternalMaps);
             SplitFullName(baseClassFullName, out string baseNamespace, out string baseSimpleName);
@@ -65,6 +72,15 @@ namespace Cocoa.Lib.Editor.MasterTable
             builder.AppendLine($"namespace {tableNamespace}");
             builder.AppendLine("{");
             builder.AppendLine("    [Serializable]");
+            if (!string.IsNullOrEmpty(localizationCollection))
+            {
+                //== 키 열 이름을 함께 적어, 동기화 도구가 키 열을 값 비교로 추측하지 않게 합니다.
+                //== 언어 열도 적어, 동기화 도구가 설명·메모 같은 다른 문자열 열을 언어 열로 읽지 않게 합니다. 이름은 생성된 필드 식별자와 같습니다.
+                string keyFieldArgument = keyField != null ? $", KeyField = \"{EscapeString(keyField.Name)}\"" : string.Empty;
+                string columnsArgument = BuildColumnsArgument(localizationColumns);
+                builder.AppendLine($"    [global::Cocoa.Lib.MasterTable.LocalizationTable(\"{EscapeString(localizationCollection)}\"{keyFieldArgument}{columnsArgument})]");
+            }
+
             builder.AppendLine(string.IsNullOrEmpty(baseSimpleName)
                 ? $"    public class {sheetName} : ITableData<{keyType}>"
                 : $"    public class {sheetName} : {baseSimpleName}, ITableData<{keyType}>");
@@ -334,6 +350,40 @@ namespace Cocoa.Lib.Editor.MasterTable
             }
 
             list.Add(candidate);
+        }
+
+        //== ", Columns = new[] { "ko", "en" }" 형태의 인자 문자열. 목록이 비면 빈 문자열입니다.
+        private static string BuildColumnsArgument(IReadOnlyList<string> columns)
+        {
+            if (columns == null || columns.Count == 0)
+            {
+                return string.Empty;
+            }
+
+            StringBuilder builder = new StringBuilder(", Columns = new[] { ");
+            for (int i = 0; i < columns.Count; i++)
+            {
+                if (i > 0)
+                {
+                    builder.Append(", ");
+                }
+
+                builder.Append('"').Append(EscapeString(columns[i])).Append('"');
+            }
+
+            builder.Append(" }");
+            return builder.ToString();
+        }
+
+        //== C# 문자열 리터럴 안에 넣을 수 있게 역슬래시, 큰따옴표, 줄바꿈과 탭을 이스케이프합니다.
+        private static string EscapeString(string value)
+        {
+            return value
+                .Replace("\\", "\\\\")
+                .Replace("\"", "\\\"")
+                .Replace("\r", "\\r")
+                .Replace("\n", "\\n")
+                .Replace("\t", "\\t");
         }
 
         private static void SplitFullName(string fullName, out string namespaceName, out string simpleName)
