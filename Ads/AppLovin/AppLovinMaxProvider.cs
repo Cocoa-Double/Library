@@ -30,6 +30,10 @@ namespace Cocoa.Lib.Ads
     /// 매출은 MAX 가 알려 준 값(USD)을 RevenuePaid 로 넘기고, 매출을 받지 못한 노출(-1)은 넘기지 않습니다.
     /// MAX 콜백은 메인 스레드에서 온다고 가정합니다(플러그인 기본 설정).
     /// </para>
+    /// <para>
+    /// IsReady 는 로드 콜백으로 갱신한 상태를 돌려주고 SDK 를 부르지 않습니다. Android 에서 SDK 확인은 Java 호출이라, UI 가 매 프레임 물어도 부담이 없게 하기 위해서입니다.
+    /// 실제 SDK 확인은 보여 주기 직전과 로드 요청 때 합니다. 만료 등으로 상태가 어긋나면 ShowAsync 가 NotReady 를 돌려주고 다시 로드합니다.
+    /// </para>
     /// </remarks>
     public sealed class AppLovinMaxProvider : IAdProvider, IDisposable
     {
@@ -41,6 +45,9 @@ namespace Cocoa.Lib.Ads
             public readonly AdFormat Format;
             public readonly string AdUnitId;
             public bool IsLoading;
+
+            //== 로드 콜백으로 갱신하는 준비 상태. IsReady 가 SDK 를 부르지 않고 이 값을 돌려줍니다.
+            public bool IsLoaded;
             public int RetryAttempt;
             public UniTaskCompletionSource<AdShowStatus> ShowSource;
             public bool IsRewardReceived;
@@ -145,18 +152,20 @@ namespace Cocoa.Lib.Ads
         public bool IsReady(AdFormat format)
         {
             Slot slot = GetSlot(format);
-            if (slot == null || !IsInitialized)
-            {
-                return false;
-            }
-
-            return format == AdFormat.Rewarded ? MaxSdk.IsRewardedAdReady(slot.AdUnitId) : MaxSdk.IsInterstitialReady(slot.AdUnitId);
+            return slot != null && IsInitialized && slot.IsLoaded;
         }
 
         public void Load(AdFormat format)
         {
             Slot slot = GetSlot(format);
-            if (slot == null || !IsInitialized || slot.IsLoading || IsReady(format))
+            if (slot == null || !IsInitialized || slot.IsLoading)
+            {
+                return;
+            }
+
+            //== 로드는 자주 불리지 않으므로 여기서 SDK 에 직접 물어 준비 상태를 바로잡습니다. 이미 준비됐으면 다시 로드하지 않습니다.
+            slot.IsLoaded = IsSdkReady(slot);
+            if (slot.IsLoaded)
             {
                 return;
             }
@@ -175,11 +184,20 @@ namespace Cocoa.Lib.Ads
         public UniTask<AdShowStatus> ShowAsync(AdFormat format, string placement, CancellationToken cancellationToken)
         {
             Slot slot = GetSlot(format);
-            if (slot == null || !IsReady(format))
+            if (slot == null || !IsInitialized || !IsSdkReady(slot))
             {
+                //== 들고 있던 상태가 낡았을 수 있어 지우고 다시 로드합니다.
+                if (slot != null)
+                {
+                    slot.IsLoaded = false;
+                }
+
                 Load(format);
                 return UniTask.FromResult(AdShowStatus.NotReady);
             }
+
+            //== 보여 주는 광고는 소비되므로 다음 로드 콜백까지는 준비되지 않은 것으로 봅니다.
+            slot.IsLoaded = false;
 
             //== 앞선 요청이 결과 없이 남아 있으면 실패로 끝냅니다. AdManager 가 시간 초과로 포기한 경우입니다.
             slot.ShowSource?.TrySetResult(AdShowStatus.Failed);
@@ -278,6 +296,12 @@ namespace Cocoa.Lib.Ads
         private Slot GetSlot(AdFormat format)
         {
             return format == AdFormat.Rewarded ? _rewarded : _interstitial;
+        }
+
+        //== SDK 에 직접 묻습니다. Android 에서는 Java 호출이라 보여 주기와 로드처럼 드문 경로에서만 부릅니다.
+        private static bool IsSdkReady(Slot slot)
+        {
+            return slot.Format == AdFormat.Rewarded ? MaxSdk.IsRewardedAdReady(slot.AdUnitId) : MaxSdk.IsInterstitialReady(slot.AdUnitId);
         }
 
         //== MAX 콜백은 모든 광고 단위에 대해 오므로 이 공급자의 단위인지 확인합니다.
@@ -416,6 +440,7 @@ namespace Cocoa.Lib.Ads
             }
 
             slot.IsLoading = false;
+            slot.IsLoaded = true;
             slot.RetryAttempt = 0;
         }
 
@@ -427,6 +452,7 @@ namespace Cocoa.Lib.Ads
             }
 
             slot.IsLoading = false;
+            slot.IsLoaded = false;
             slot.RetryAttempt++;
             double delaySeconds = Math.Pow(2d, Math.Min(MaxRetryExponent, slot.RetryAttempt));
             Log.Warning($"[AppLovinMaxProvider] {slot.Format} 로드 실패({errorInfo?.Code}: {errorInfo?.Message}). {delaySeconds}초 뒤 다시 시도합니다.", LogColor.Yellow);
@@ -441,6 +467,7 @@ namespace Cocoa.Lib.Ads
             }
 
             Log.Warning($"[AppLovinMaxProvider] {slot.Format} 표시 실패({errorInfo?.Code}: {errorInfo?.Message}).", LogColor.Yellow);
+            slot.IsLoaded = false;
             slot.ShowSource?.TrySetResult(AdShowStatus.Failed);
             Load(slot.Format);
         }

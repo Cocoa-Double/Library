@@ -26,7 +26,10 @@ namespace Cocoa.Lib.Diagnostics
     /// </para>
     /// <para>
     /// 모바일에는 Unity 가 남기는 로그 파일이 없어 세션 로그를 직접 씁니다. 에러 계열은 즉시 내보내 크래시 직전 로그가 남게 합니다.
+    /// 예외는 늘 즉시 내보내고, 에러와 Assert 는 같은 로그가 매 프레임 나도 파일 쓰기가 줄마다 일어나지 않도록 즉시 내보내기를 1초에 몇 번으로 제한하고 나머지는 0.5초마다 모아 내보냅니다.
     /// Log.Info, Log.Warning 은 릴리스 빌드에서 호출 자체가 빠지므로, 릴리스 세션 로그에는 에러와 Debug.Log 로 직접 남긴 로그, Unity 자체 로그만 남습니다.
+    /// 세션 로그는 에러 계열의 스택만 남기므로, 릴리스 빌드에서는 Application.SetStackTraceLogType(LogType.Log, StackTraceLogType.None) 처럼
+    /// 일반 로그와 경고의 스택 수집을 꺼 두면 Unity 가 버려질 스택 문자열을 만드는 비용을 아낄 수 있습니다(게임 쪽 설정입니다).
     /// </para>
     /// <para>
     /// 비정상 종료를 알아채면 보고서를 pending 폴더로 옮기고 CrashDetected 를 알립니다. 보내는 것은 HasConsent 가 true 이고 Sender 가 있을 때만 합니다.
