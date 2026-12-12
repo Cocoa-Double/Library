@@ -45,12 +45,30 @@ namespace Cocoa.Lib.Localization
             }
         }
 
+        //== 테이블 하나의 펼친 데이터. 항목은 키 ID 사전 하나에만 넣습니다.
+        //== LocalizedString 은 키를 ID 로 저장하므로(키 이름을 바꿔도 연결 유지) 컴포넌트 경로는 바로 이 사전을 탑니다.
+        //== 키 이름 조회는 테이블의 공유 데이터(Shared.GetId)로 ID 를 얻은 뒤 같은 사전을 봅니다. 키 이름 사전을 따로 두지 않아 메모리가 절반입니다.
+        private sealed class TableData
+        {
+            public readonly string Name;
+            public readonly SharedTableData Shared;
+            public readonly Dictionary<long, PreloadedEntry> Entries;
+
+            public TableData(string name, SharedTableData shared, int capacity)
+            {
+                Name = name;
+                Shared = shared;
+                Entries = new Dictionary<long, PreloadedEntry>(capacity);
+            }
+        }
+
         //== 한 언어의 조회 데이터 전체. 전환 때 새 인스턴스를 끝까지 만든 뒤 _active 참조 하나만 바꿉니다.
         //== 스마트 항목이 가리키는 StringTable 이 StringDatabase 의 해제(언어 변경 시)로 내려가지 않도록, 읽은 테이블 핸들마다 참조를 하나씩 더 잡고 이 데이터를 버릴 때 놓습니다.
         //== Handles 의 칸은 일찍 놓은 핸들 자리에 default 를 넣어 비웁니다. default 핸들은 IsValid 가 false 라 ReleaseSnapshot 이 건너뜁니다.
         private sealed class LanguageSnapshot
         {
-            public readonly Dictionary<string, Dictionary<string, PreloadedEntry>> Tables = new Dictionary<string, Dictionary<string, PreloadedEntry>>(StringComparer.Ordinal);
+            public readonly Dictionary<string, TableData> Tables = new Dictionary<string, TableData>(StringComparer.Ordinal);
+            public readonly Dictionary<Guid, TableData> TablesByGuid = new Dictionary<Guid, TableData>();
             public readonly List<AsyncOperationHandle<StringTable>> Handles = new List<AsyncOperationHandle<StringTable>>();
             public readonly CultureInfo Culture;
             public readonly bool HasFallback;
@@ -94,6 +112,8 @@ namespace Cocoa.Lib.Localization
         private static readonly HashSet<string> _warnedTables = new HashSet<string>(StringComparer.Ordinal);
         private static readonly HashSet<(string Table, string Key)> _warnedKeys = new HashSet<(string Table, string Key)>();
         private static readonly HashSet<(string Table, string Key)> _warnedFormats = new HashSet<(string Table, string Key)>();
+        private static readonly HashSet<Guid> _warnedTableGuids = new HashSet<Guid>();
+        private static readonly HashSet<(string Table, long Id)> _warnedIds = new HashSet<(string Table, long Id)>();
         private static bool _warnedNotReady;
 
         #endregion
@@ -104,7 +124,7 @@ namespace Cocoa.Lib.Localization
         /// 현재 언어의 문자열을 돌려줍니다. 현재 언어에 없거나 비어 있으면 대체 언어 값, 둘 다 없으면 key 를 그대로 돌려줍니다.
         /// </summary>
         /// <remarks>
-        /// 일반 항목은 Unity API 를 부르지 않고 할당도 없는 사전 조회입니다.
+        /// 일반 항목은 Unity API 를 부르지 않고 할당도 없는 조회입니다(키 이름 → 키 ID 는 테이블의 SharedTableData.GetId, 그다음 ID 사전).
         /// 스마트 항목은 인자 없이 서식을 적용하므로(전역 변수 반영) 부를 때마다 문자열을 만듭니다.
         /// 누락된 키와 미리 읽지 않은 테이블은 에디터와 개발 빌드에서 (table, key) 마다 한 번 경고합니다.
         /// table 은 Table Collection 이름입니다. PreloadTables 에 GUID("GUID:...")로 적었어도 이름으로 찾습니다.
@@ -154,41 +174,103 @@ namespace Cocoa.Lib.Localization
                 return key ?? string.Empty;
             }
 
-            if (entry.SmartEntry != null)
-            {
-                return FormatSmart(table, key, entry, args);
-            }
-
-            if (args == null || args.Length == 0)
-            {
-                return entry.Text;
-            }
-
-            LanguageSnapshot snapshot = _active;
-            CultureInfo culture = snapshot != null && snapshot.Culture != null ? snapshot.Culture : CultureInfo.CurrentCulture;
-            try
-            {
-                return string.Format(culture, entry.Text, args);
-            }
-            catch (Exception e)
-            {
-                //== FormatException 외에도 인자의 ToString/IFormattable 구현이 던지는 예외까지 막습니다.
-                WarnFormatFailed(table, key, e.Message);
-                return entry.Text;
-            }
+            return FormatFound(table, key, null, default, entry, args);
         }
 
         /// <summary>현재 언어 또는 대체 언어에 그 키가 있는지. 경고를 남기지 않습니다.</summary>
         public static bool Contains(string table, string key)
         {
-            LanguageSnapshot snapshot = _active;
-            if (snapshot == null || table == null || key == null)
+            PreloadedEntry entry;
+            return TryFindEntry(table, key, false, out entry);
+        }
+
+        #endregion
+
+        #region Public API - Lookup (Reference)
+
+        /// <summary>
+        /// LocalizedString 등에 저장된 테이블·항목 참조로 현재 언어의 문자열을 돌려줍니다. 규칙은 Get(string, string) 과 같습니다.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// 테이블은 Table Collection 이름 또는 GUID, 항목은 키 이름 또는 키 ID 로 찾으며 어느 쪽이든 할당 없는 사전 조회입니다.
+        /// LocalizedString 은 항목을 키 ID 로 저장하므로 테이블에서 키 이름을 바꿔도 연결이 끊기지 않습니다.
+        /// </para>
+        /// <para>
+        /// 없으면 키 이름을 돌려줍니다. 키 이름을 알 수 없는 ID 참조(테이블을 읽지 않았거나 공유 데이터에 없는 ID)는 진단용 "{테이블}/#{ID}" 를 돌려줍니다.
+        /// 비어 있는 참조는 빈 문자열입니다.
+        /// </para>
+        /// <para>
+        /// (string, string) 오버로드와 이름이 같습니다. 문자열 두 개로 부르면 사용자 정의 변환이 필요 없는 그 오버로드가 골라집니다.
+        /// 참조와 문자열을 섞거나(Get(tableRef, "key")) Get(null, null) 처럼 부르면 컴파일러가 하나를 고르지 못할 수 있으니, (TableEntryReference)"key" 처럼 명시적으로 바꿔 넘기세요.
+        /// </para>
+        /// </remarks>
+        public static string Get(TableReference table, TableEntryReference entry)
+        {
+            TableData data;
+            PreloadedEntry found;
+            if (!TryFindEntry(table, entry, true, out data, out found))
             {
+                return GetMissingText(data, table, entry);
+            }
+
+            return found.SmartEntry != null ? FormatSmart(data.Name, null, found, null) : found.Text;
+        }
+
+        /// <summary>참조로 찾은 문자열이 있으면 text 에 넣고 true 를 돌려줍니다. 없으면 text 는 null 이며 경고를 남기지 않습니다.</summary>
+        public static bool TryGet(TableReference table, TableEntryReference entry, out string text)
+        {
+            TableData data;
+            PreloadedEntry found;
+            if (!TryFindEntry(table, entry, false, out data, out found))
+            {
+                text = null;
                 return false;
             }
 
-            Dictionary<string, PreloadedEntry> entries;
-            return snapshot.Tables.TryGetValue(table, out entries) && entries.ContainsKey(key);
+            text = found.SmartEntry != null ? FormatSmart(data.Name, null, found, null) : found.Text;
+            return true;
+        }
+
+        /// <summary>참조로 찾은 문자열에 인자를 넣어 서식을 적용합니다. 규칙은 Format(string, string, object[]) 과, 없을 때의 반환값은 Get(TableReference, TableEntryReference) 와 같습니다.</summary>
+        public static string Format(TableReference table, TableEntryReference entry, params object[] args)
+        {
+            TableData data;
+            PreloadedEntry found;
+            if (!TryFindEntry(table, entry, true, out data, out found))
+            {
+                return GetMissingText(data, table, entry);
+            }
+
+            return FormatFound(data.Name, null, data, entry, found, args);
+        }
+
+        /// <summary>참조가 가리키는 항목이 현재 언어 또는 대체 언어에 있는지. 경고를 남기지 않습니다.</summary>
+        public static bool Contains(TableReference table, TableEntryReference entry)
+        {
+            TableData data;
+            PreloadedEntry found;
+            return TryFindEntry(table, entry, false, out data, out found);
+        }
+
+        #endregion
+
+        #region Internal API - Components
+
+        //== UI 컴포넌트 전용. 찾으면 글자(args 가 있으면 서식 적용)를 넣고 true, 없으면 false 입니다(경고는 남김).
+        //== 공개 Get 은 없을 때 키 이름이나 진단 문자열을 돌려주지만, 컴포넌트는 그 문자열로 디자이너가 넣어 둔 글자를 덮지 않도록 실패를 구분해야 합니다.
+        internal static bool TryResolve(TableReference table, TableEntryReference entry, object[] args, out string text)
+        {
+            TableData data;
+            PreloadedEntry found;
+            if (!TryFindEntry(table, entry, true, out data, out found))
+            {
+                text = null;
+                return false;
+            }
+
+            text = FormatFound(data.Name, null, data, entry, found, args);
+            return true;
         }
 
         #endregion
@@ -214,8 +296,8 @@ namespace Cocoa.Lib.Localization
                 return false;
             }
 
-            Dictionary<string, PreloadedEntry> entries;
-            if (table == null || !snapshot.Tables.TryGetValue(table, out entries))
+            TableData data;
+            if (table == null || !snapshot.Tables.TryGetValue(table, out data))
             {
                 if (warn)
                 {
@@ -225,7 +307,7 @@ namespace Cocoa.Lib.Localization
                 return false;
             }
 
-            if (entries.TryGetValue(key, out entry))
+            if (TryGetByKey(data, key, out entry))
             {
                 return true;
             }
@@ -238,16 +320,185 @@ namespace Cocoa.Lib.Localization
             return false;
         }
 
+        //== 참조로 테이블과 항목을 찾습니다. 테이블을 찾았으면 항목이 없어도 data 를 채워, 호출자가 없는 키의 이름을 알아낼 수 있게 합니다.
+        //== 참조 종류에 맞는 속성만 읽습니다(이름 참조의 GUID 를 읽는 식의 변환을 하지 않아 할당과 에디터 전용 조회가 없습니다).
+        private static bool TryFindEntry(TableReference table, TableEntryReference entry, bool warn, out TableData data, out PreloadedEntry found)
+        {
+            data = null;
+            found = default;
+
+            LanguageSnapshot snapshot = _active;
+            if (snapshot == null)
+            {
+                if (warn)
+                {
+                    WarnNotReady();
+                }
+
+                return false;
+            }
+
+            bool hasTable = false;
+            switch (table.ReferenceType)
+            {
+                case TableReference.Type.Name:
+                    {
+                        string name = table.TableCollectionName;
+                        hasTable = name != null && snapshot.Tables.TryGetValue(name, out data);
+                        if (!hasTable && warn)
+                        {
+                            WarnMissingTable(name);
+                        }
+
+                        break;
+                    }
+                case TableReference.Type.Guid:
+                    {
+                        Guid guid = table.TableCollectionNameGuid;
+                        hasTable = snapshot.TablesByGuid.TryGetValue(guid, out data);
+                        if (!hasTable && warn)
+                        {
+                            WarnMissingTableGuid(guid);
+                        }
+
+                        break;
+                    }
+            }
+
+            if (!hasTable)
+            {
+                data = null;
+                return false;
+            }
+
+            bool hasEntry = false;
+            switch (entry.ReferenceType)
+            {
+                case TableEntryReference.Type.Id:
+                    {
+                        hasEntry = data.Entries.TryGetValue(entry.KeyId, out found);
+                        break;
+                    }
+                case TableEntryReference.Type.Name:
+                    {
+                        hasEntry = TryGetByKey(data, entry.Key, out found);
+                        break;
+                    }
+            }
+
+            if (!hasEntry && warn)
+            {
+                WarnMissingEntry(data, entry);
+            }
+
+            return hasEntry;
+        }
+
+        //== 키 이름 → 키 ID 는 테이블의 공유 데이터(SharedTableData.GetId)가 맡습니다. 없는 키면 EmptyId 를 돌려줍니다(1.5 문서).
+        //== 키 이름 사전을 따로 두지 않아 언어마다 테이블 하나당 사전 하나만 듭니다.
+        private static bool TryGetByKey(TableData data, string key, out PreloadedEntry found)
+        {
+            found = default;
+            if (key == null || data.Shared == null)
+            {
+                return false;
+            }
+
+            long id = data.Shared.GetId(key);
+            return id != SharedTableData.EmptyId && data.Entries.TryGetValue(id, out found);
+        }
+
+        //== 찾은 항목에 인자를 적용합니다. key 가 null 이면(참조 조회) 오류가 났을 때만 data 와 entryReference 로 키 이름을 찾습니다.
+        private static string FormatFound(string table, string key, TableData data, TableEntryReference entryReference, PreloadedEntry found, object[] args)
+        {
+            if (found.SmartEntry != null)
+            {
+                return FormatSmart(table, key, found, args);
+            }
+
+            if (args == null || args.Length == 0)
+            {
+                return found.Text;
+            }
+
+            LanguageSnapshot snapshot = _active;
+            CultureInfo culture = snapshot != null && snapshot.Culture != null ? snapshot.Culture : CultureInfo.CurrentCulture;
+            try
+            {
+                return string.Format(culture, found.Text, args);
+            }
+            catch (Exception e)
+            {
+                //== FormatException 외에도 인자의 ToString/IFormattable 구현이 던지는 예외까지 막습니다.
+                WarnFormatFailed(table, key ?? GetEntryName(data, entryReference), e.Message);
+                return found.Text;
+            }
+        }
+
+        //== 항목 참조의 키 이름. 이름 참조면 그대로, ID 참조면 테이블의 공유 데이터에서 찾습니다. 모르면 null 입니다. 새 문자열을 만들지 않습니다.
+        private static string GetEntryName(TableData data, TableEntryReference entry)
+        {
+            if (entry.ReferenceType == TableEntryReference.Type.Name)
+            {
+                return entry.Key;
+            }
+
+            if (entry.ReferenceType == TableEntryReference.Type.Id && data != null && data.Shared != null)
+            {
+                SharedTableData.SharedTableEntry shared = data.Shared.GetEntry(entry.KeyId);
+                return shared != null ? shared.Key : null;
+            }
+
+            return null;
+        }
+
+        //== 참조로 찾지 못했을 때 돌려줄 글자. 키 이름을 알면 그 이름, ID 만 알면 진단용 "{테이블}/#{ID}", 빈 참조면 빈 문자열입니다.
+        //== 진단 문자열은 찾지 못한 조회마다 만들지만, 그 자체가 고쳐야 할 데이터 오류라 할당은 문제되지 않습니다.
+        private static string GetMissingText(TableData data, TableReference table, TableEntryReference entry)
+        {
+            string name = GetEntryName(data, entry);
+            if (name != null)
+            {
+                return name;
+            }
+
+            if (entry.ReferenceType != TableEntryReference.Type.Id)
+            {
+                return string.Empty;
+            }
+
+            string tableName;
+            if (data != null)
+            {
+                tableName = data.Name;
+            }
+            else if (table.ReferenceType == TableReference.Type.Name)
+            {
+                tableName = table.TableCollectionName;
+            }
+            else if (table.ReferenceType == TableReference.Type.Guid)
+            {
+                tableName = table.TableCollectionNameGuid.ToString();
+            }
+            else
+            {
+                tableName = string.Empty;
+            }
+
+            return tableName + "/#" + entry.KeyId;
+        }
+
         //== args 가 null 이면 인자 없이 서식을 적용합니다. 서식 오류는 원본 서식 문자열로 대신합니다.
+        //== key 가 null 이면(참조 조회) 경고에 쓸 키 이름을 오류가 났을 때만 항목에서 읽습니다.
         private static string FormatSmart(string table, string key, PreloadedEntry entry, object[] args)
         {
             try
             {
-                return args == null ? entry.SmartEntry.GetLocalizedString() : entry.SmartEntry.GetLocalizedString(args);
+                return args == null || args.Length == 0 ? entry.SmartEntry.GetLocalizedString() : entry.SmartEntry.GetLocalizedString(args);
             }
             catch (Exception e)
             {
-                WarnFormatFailed(table, key, e.Message);
+                WarnFormatFailed(table, key ?? entry.SmartEntry.Key, e.Message);
                 return entry.Text;
             }
         }
@@ -288,6 +539,34 @@ namespace Cocoa.Lib.Localization
             LanguageSnapshot snapshot = _active;
             string location = snapshot != null && snapshot.HasFallback ? $"현재 언어({_currentCode})와 대체 언어 모두에" : $"현재 언어({_currentCode})에";
             Log.Warning($"{LogTag} '{table}' 테이블에 '{key}' 가 {location} 없습니다. 키를 그대로 돌려줍니다.", LogColor.Yellow);
+        }
+
+        [Conditional("UNITY_EDITOR")]
+        [Conditional("DEVELOPMENT_BUILD")]
+        private static void WarnMissingTableGuid(Guid guid)
+        {
+            if (_warnedTableGuids.Add(guid))
+            {
+                Log.Warning($"{LogTag} 미리 읽지 않은 테이블입니다(GUID {guid}). LocalizationOptions.PreloadTables 에 추가하세요.", LogColor.Yellow);
+            }
+        }
+
+        //== 키 이름을 알면 문자열 조회와 같은 경고를, ID 만 알면 (테이블, ID) 기준으로 한 번 경고합니다.
+        [Conditional("UNITY_EDITOR")]
+        [Conditional("DEVELOPMENT_BUILD")]
+        private static void WarnMissingEntry(TableData data, TableEntryReference entry)
+        {
+            string name = GetEntryName(data, entry);
+            if (name != null)
+            {
+                WarnMissingKey(data.Name, name);
+                return;
+            }
+
+            if (entry.ReferenceType == TableEntryReference.Type.Id && _warnedIds.Add((data.Name, entry.KeyId)))
+            {
+                Log.Warning($"{LogTag} '{data.Name}' 테이블에 키 ID {entry.KeyId} 항목이 없습니다.", LogColor.Yellow);
+            }
         }
 
         [Conditional("UNITY_EDITOR")]
@@ -386,7 +665,8 @@ namespace Cocoa.Lib.Localization
 
                     ReportProgress(LocalizationStage.Tables, tableFrom, tableName);
                     int capacity = Math.Max(GetEntryCount(primary), GetEntryCount(secondary));
-                    Dictionary<string, PreloadedEntry> entries = new Dictionary<string, PreloadedEntry>(capacity, StringComparer.Ordinal);
+                    SharedTableData shared = primary != null ? primary.SharedData : secondary.SharedData;
+                    TableData entries = new TableData(tableName, shared, capacity);
                     float split = secondary != null && primary != null ? Mathf.Lerp(tableFrom, tableTo, 0.5f) : tableTo;
 
                     if (primary != null)
@@ -415,6 +695,10 @@ namespace Cocoa.Lib.Localization
                     }
 
                     snapshot.Tables[tableName] = entries;
+                    if (shared != null)
+                    {
+                        snapshot.TablesByGuid[shared.TableCollectionNameGuid] = entries;
+                    }
 
                     //== 테이블 사이에서도 예산을 확인합니다. 작은 테이블이 많을 때 64 개 단위 확인에 걸리지 않기 때문입니다.
                     if (watch.ElapsedTicks > _flattenBudgetTicks)
@@ -456,6 +740,8 @@ namespace Cocoa.Lib.Localization
             _warnedTables.Clear();
             _warnedKeys.Clear();
             _warnedFormats.Clear();
+            _warnedTableGuids.Clear();
+            _warnedIds.Clear();
             _warnedNotReady = false;
             ReleaseSnapshot(previous);
         }
@@ -477,6 +763,8 @@ namespace Cocoa.Lib.Localization
             _warnedTables.Clear();
             _warnedKeys.Clear();
             _warnedFormats.Clear();
+            _warnedTableGuids.Clear();
+            _warnedIds.Clear();
             _warnedNotReady = false;
         }
 
@@ -635,12 +923,12 @@ namespace Cocoa.Lib.Localization
         }
 
         //== 테이블의 항목을 펼치고, 스마트 항목을 하나라도 가져왔으면 true 를 돌려줍니다.
-        //== 현재 언어 패스(isPrimary)는 사전이 비어 있고 한 테이블 안의 키는 겹치지 않으므로 ContainsKey 없이 인덱서로 넣습니다.
-        //== 대체 언어 패스는 현재 언어가 채운 키를 건너뜁니다. 값이 비어 있는 항목은 대체 언어가 채우도록 넣지 않습니다.
+        //== 현재 언어 패스(isPrimary)는 사전이 비어 있고 한 테이블 안의 키 ID 는 겹치지 않으므로 ContainsKey 없이 인덱서로 넣습니다.
+        //== 대체 언어 패스는 키 이름 대신 키 ID 로(ContainsKey) 현재 언어가 채운 항목을 건너뜁니다. 값이 비어 있는 항목은 대체 언어가 채우도록 넣지 않습니다.
         //== 일반 항목은 여기서 GetLocalizedString 을 한 번 불러 완성된 문자열을 저장하므로 조회 때는 문자열만 돌려주면 됩니다.
         //== 프레임을 넘기는 동안 테이블 열거자를 들고 있으면, 에디터에서 테이블을 고칠 때 InvalidOperationException 이 날 수 있습니다.
         //== 그래서 프레임을 넘기기 전에 항목을 배열로 한 번에 복사해 두고 그 배열을 돕니다. 배열은 테이블마다 한 번, 언어 전환 때만 만듭니다.
-        private static async BoolTask FlattenAsync(Dictionary<string, PreloadedEntry> entries, StringTable table, bool isPrimary, Stopwatch watch, float from, float to, string detail, int epoch)
+        private static async BoolTask FlattenAsync(TableData entries, StringTable table, bool isPrimary, Stopwatch watch, float from, float to, string detail, int epoch)
         {
             StringTableEntry[] items = CopyEntries(table);
             bool tookSmart = false;
@@ -666,13 +954,8 @@ namespace Cocoa.Lib.Localization
                     continue;
                 }
 
-                string key = entry.Key;
-                if (string.IsNullOrEmpty(key))
-                {
-                    continue;
-                }
-
-                if (!isPrimary && entries.ContainsKey(key))
+                long id = entry.KeyId;
+                if (!isPrimary && entries.Entries.ContainsKey(id))
                 {
                     continue;
                 }
@@ -683,15 +966,18 @@ namespace Cocoa.Lib.Localization
                     continue;
                 }
 
+                PreloadedEntry preloaded;
                 if (entry.IsSmart)
                 {
-                    entries[key] = new PreloadedEntry(raw, entry);
+                    preloaded = new PreloadedEntry(raw, entry);
                     tookSmart = true;
                 }
                 else
                 {
-                    entries[key] = new PreloadedEntry(entry.GetLocalizedString(), null);
+                    preloaded = new PreloadedEntry(entry.GetLocalizedString(), null);
                 }
+
+                entries.Entries[id] = preloaded;
             }
 
             return tookSmart;
@@ -775,6 +1061,7 @@ namespace Cocoa.Lib.Localization
 
             snapshot.Handles.Clear();
             snapshot.Tables.Clear();
+            snapshot.TablesByGuid.Clear();
         }
 
         //== 플레이 세션을 넘길 때 쓰는 버리기입니다. 핸들을 놓지 않고 목록만 비워 참조를 끊습니다.
@@ -787,6 +1074,7 @@ namespace Cocoa.Lib.Localization
 
             snapshot.Handles.Clear();
             snapshot.Tables.Clear();
+            snapshot.TablesByGuid.Clear();
         }
 
         #endregion

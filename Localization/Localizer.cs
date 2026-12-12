@@ -85,6 +85,11 @@ namespace Cocoa.Lib.Localization
     /// bool changed = await Localizer.SetLanguageAsync("ja");
     /// Localizer.LanguageChanged += code =&gt; RefreshAllTexts();
     /// </code>
+    /// <para><b>참조로 조회</b></para>
+    /// <para>
+    /// 두 모드 모두 (string, string) 조회와 함께 (TableReference, TableEntryReference) 조회를 제공합니다. LocalizedString 필드가 저장한 참조(테이블 이름 또는 GUID, 키 이름 또는 키 ID)를 그대로 넘기면 됩니다.
+    /// UI 컴포넌트 AutoLocalizedText, AutoLocalizedDropdown(CocoaLib.Localization.UI, TextMeshPro 필요)이 이 경로로 글자를 채웁니다.
+    /// </para>
     /// <para><b>Unity 의 시작 언어 선택기와의 관계</b></para>
     /// <para>
     /// Localization Settings 의 Startup Locale Selectors 는 LocalizationSettings 초기화 중에 먼저 언어를 고르고, Localizer 는 초기화 ⑥ 에서 자기 결정으로 SelectedLocale 을 덮어씁니다.
@@ -169,6 +174,12 @@ namespace Cocoa.Lib.Localization
         //== 차례를 기다리는 요청 수. 같은 언어 빠른 경로는 실행 중인 전환도, 기다리는 요청도 없을 때만 씁니다.
         //== 전환이 막 끝나 _isSwitching 은 false 지만 기다리던 요청이 아직 깨어나지 않은 프레임에 빠른 경로가 true 를 돌려주면, 그 요청이 나중에 언어를 바꿔 마지막 요청 우선이 깨지기 때문입니다.
         private static int _waitingRequests;
+
+        //== 언어가 적용될 때 알릴 UI 컴포넌트 목록. 공개 이벤트 대신 쓰는 이유는 ILocalizedTarget 설명을 보세요.
+        private static readonly List<ILocalizedTarget> _targets = new List<ILocalizedTarget>();
+
+        //== 알리는 동안 대상이 등록·해제돼도 순회가 깨지지 않도록 복사해 두는 버퍼. 대상 수가 늘 때만 다시 만듭니다.
+        private static ILocalizedTarget[] _targetBuffer = new ILocalizedTarget[0];
 
         //== 플레이 세대 번호. 도메인 리로드를 끈 에디터에서 ResetStatics 가 올립니다. 비동기 흐름은 시작할 때 값을 잡고, await 뒤 달라졌으면 정적 상태를 건드리지 않고 끝냅니다.
         private static int _epoch;
@@ -326,8 +337,8 @@ namespace Cocoa.Lib.Localization
         /// </para>
         /// <para>
         /// 실패는 대부분 데이터를 바꾸기 전(코드 확인, 준비기, 테이블 적재)에 일어나며, 그때는 현재 언어가 그대로 유지되고 false 를 돌려줍니다.
-        /// 드물게 데이터와 CurrentCode 를 바꾼 뒤(SelectedLocale 설정이나 선택 저장 중 예외)에 실패하면 되돌리지 않습니다. 오류를 남기고 성공과 같은 마무리
-        /// (LanguageChanged, 다음 프레임의 OnLanguageApplied)를 밟은 뒤 true 를 돌려줍니다. 이 경우 선택이 저장되지 않았거나 Unity 의 SelectedLocale 이 이전 언어로 남았을 수 있습니다.
+        /// 드물게 데이터와 CurrentCode 를 바꾼 뒤(SelectedLocale 설정 중 예외)에 실패하면 되돌리지 않습니다. 오류를 남기고 성공과 같은 마무리
+        /// (선택 저장, LanguageChanged, 다음 프레임의 OnLanguageApplied)를 밟은 뒤 true 를 돌려줍니다. 이 경우 Unity 의 SelectedLocale 이 이전 언어로 남았을 수 있습니다.
         /// </para>
         /// </remarks>
         public static async BoolTask SetLanguageAsync(string code, IProgress<LocalizationProgress> progress = null)
@@ -574,6 +585,7 @@ namespace Cocoa.Lib.Localization
             ReportProgress(LocalizationStage.Ready, 1f, null);
             Log.Info($"{LogTag} 초기화 완료: {code}", LogColor.Green);
 
+            NotifyTargets(true);
             RaiseLanguageEvent(LanguageInitialized, code, nameof(LanguageInitialized));
             NotifyLanguageApplied(code);
             return true;
@@ -611,20 +623,29 @@ namespace Cocoa.Lib.Localization
             SetCurrent(locale, code);
             LocalizationSettings.SelectedLocale = locale;
 
-            if (_options.SaveSelection)
-            {
-                PlayerPrefs.SetString(GetSelectionKey(), code);
-                PlayerPrefs.Save();
-            }
-
             Log.Info($"{LogTag} 언어 전환 완료: {code}", LogColor.Green);
             return await CompleteSwitchAsync(code, epoch);
         }
 
         //== 언어를 바꾼 뒤의 마무리입니다. 성공 경로와, 데이터를 바꾼 뒤 예외가 난 경로가 함께 씁니다.
+        //== 선택 저장도 여기서 하므로 SelectedLocale 설정에서 예외가 난 경로도 똑같이 저장합니다. 저장 실패는 기록만 하고 마무리를 계속합니다.
         private static async BoolTask CompleteSwitchAsync(string code, int epoch)
         {
+            if (_options.SaveSelection)
+            {
+                try
+                {
+                    PlayerPrefs.SetString(GetSelectionKey(), code);
+                    PlayerPrefs.Save();
+                }
+                catch (Exception e)
+                {
+                    Log.Error($"{LogTag} 언어 선택 저장 실패({code}): {e}", LogColor.Red);
+                }
+            }
+
             ReportProgress(LocalizationStage.Ready, 1f, null);
+            NotifyTargets(false);
             RaiseLanguageEvent(LanguageChanged, code, nameof(LanguageChanged));
 
             //== 구독자가 다시 그린 화면이 한 번 렌더링된 뒤에 이전 언어 리소스를 풀도록 한 프레임 기다립니다.
@@ -891,7 +912,93 @@ namespace Cocoa.Lib.Localization
 
         #endregion
 
+        #region Internal API - Targets
+
+        /// <summary>UI 컴포넌트를 언어 알림 대상에 넣습니다. 이미 들어 있으면 아무것도 하지 않습니다. O(1).</summary>
+        /// <remarks>
+        /// 대상이 기억한 번호가 실제로 그 자리를 가리킬 때만 이미 등록된 것으로 봅니다.
+        /// 도메인 리로드를 끈 에디터에서 목록이 비워졌거나 번호가 어긋난 대상이 영영 등록되지 않는 일을 막기 위해서입니다.
+        /// </remarks>
+        internal static void RegisterTarget(ILocalizedTarget target)
+        {
+            if (target == null)
+            {
+                return;
+            }
+
+            int index = target.TargetIndex;
+            if (index >= 0 && index < _targets.Count && ReferenceEquals(_targets[index], target))
+            {
+                return;
+            }
+
+            target.TargetIndex = _targets.Count;
+            _targets.Add(target);
+        }
+
+        /// <summary>
+        /// 알림 대상에서 뺍니다. 마지막 대상을 빈 자리로 옮기고(swap-remove) 그 대상의 번호를 고쳐, 목록 중간을 당기지 않습니다. O(1).
+        /// </summary>
+        internal static void UnregisterTarget(ILocalizedTarget target)
+        {
+            if (target == null)
+            {
+                return;
+            }
+
+            int index = target.TargetIndex;
+            target.TargetIndex = -1;
+            if (index < 0 || index >= _targets.Count || !ReferenceEquals(_targets[index], target))
+            {
+                return;
+            }
+
+            int last = _targets.Count - 1;
+            if (index != last)
+            {
+                ILocalizedTarget moved = _targets[last];
+                _targets[index] = moved;
+                moved.TargetIndex = index;
+            }
+
+            _targets.RemoveAt(last);
+        }
+
+        #endregion
+
         #region Private Helpers - Progress & Events
+
+        //== 등록된 UI 컴포넌트에 언어 적용을 알립니다. 대상이 알림 안에서 다른 대상을 켜고 끌 수 있으므로 버퍼에 복사한 뒤 돕니다.
+        //== 대상 하나의 예외가 나머지를 막지 않게 따로 잡습니다. 다 돈 뒤 버퍼를 비워 파괴된 컴포넌트를 붙잡지 않습니다.
+        private static void NotifyTargets(bool initialized)
+        {
+            int count = _targets.Count;
+            if (count == 0)
+            {
+                return;
+            }
+
+            if (_targetBuffer.Length < count)
+            {
+                _targetBuffer = new ILocalizedTarget[Math.Max(count, _targetBuffer.Length * 2)];
+            }
+
+            _targets.CopyTo(_targetBuffer);
+            for (int i = 0; i < count; i++)
+            {
+                try
+                {
+                    _targetBuffer[i].OnLanguageApplied(initialized);
+                }
+                catch (Exception e)
+                {
+                    Log.Error($"{LogTag} 현지화 컴포넌트 갱신 중 예외 발생: {e}", LogColor.Red);
+                }
+            }
+
+            Array.Clear(_targetBuffer, 0, count);
+        }
+
 
         private static void BeginOperation(IProgress<LocalizationProgress> progress)
         {
@@ -997,6 +1104,7 @@ namespace Cocoa.Lib.Localization
             _isSwitching = false;
             _waitingRequests = 0;
             _epoch++;
+            _targets.Clear();
             LanguageInitialized = null;
             LanguageChanged = null;
             ResetModeState();
