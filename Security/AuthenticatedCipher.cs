@@ -17,7 +17,7 @@ namespace Cocoa.Lib.Security
     /// </para>
     /// <para>
     /// 클라이언트에 들어 있는 키는 결국 꺼낼 수 있습니다. 이 클래스는 파일을 손으로 고치거나 다른 계정의 파일을 옮겨 오는 것을 막는 장치이고, 중요한 값은 서버에서 다시 검증해야 합니다.
-    /// 인스턴스는 상태를 바꾸지 않으므로 여러 스레드에서 함께 써도 됩니다.
+    /// 여러 스레드에서 함께 써도 됩니다. 호출마다 만들던 AES 와 HMAC 객체를 인스턴스에 한 벌 두고 잠금으로 나눠 쓰므로, 같은 인스턴스의 호출은 한 번에 하나씩 처리됩니다.
     /// </para>
     /// </remarks>
     public sealed class AuthenticatedCipher
@@ -40,6 +40,13 @@ namespace Cocoa.Lib.Security
 
         private readonly byte[] _encryptionKey;
         private readonly byte[] _macKey;
+
+        //== Aes.Create 는 이름으로 구현을 찾고 HMAC 은 생성할 때 키 패드를 다시 만들어, 호출마다 만들면 저장마다 할당과 조회 비용이 듭니다.
+        //== 한 벌만 만들어 두고 잠금 안에서만 씁니다. 두 객체 모두 스레드에 안전하지 않습니다.
+        private readonly object _gate = new object();
+        private readonly byte[] _lengthBuffer = new byte[4];
+        private Aes _aes;
+        private HMACSHA256 _hmac;
 
         #endregion
 
@@ -78,8 +85,9 @@ namespace Cocoa.Lib.Security
 
             byte[] cipher;
             byte[] iv;
-            using (Aes aes = CreateAes())
+            lock (_gate)
             {
+                Aes aes = GetAes();
                 aes.GenerateIV();
                 iv = aes.IV;
                 using (ICryptoTransform encryptor = aes.CreateEncryptor())
@@ -118,8 +126,9 @@ namespace Cocoa.Lib.Security
 
             try
             {
-                using (Aes aes = CreateAes())
+                lock (_gate)
                 {
+                    Aes aes = GetAes();
                     byte[] iv = new byte[IvSize];
                     Buffer.BlockCopy(sealedData, Magic.Length, iv, 0, IvSize);
                     aes.IV = iv;
@@ -151,30 +160,49 @@ namespace Cocoa.Lib.Security
 
         #region Private Helpers
 
-        private Aes CreateAes()
+        //== _gate 안에서만 부릅니다. IV 는 호출마다 정하므로 키와 모드만 한 번 맞춰 둡니다.
+        private Aes GetAes()
         {
+            if (_aes != null)
+            {
+                return _aes;
+            }
+
             //== IL2CPP 코드 제거 수준이 높으면 Aes.Create 가 이름으로 찾는 구현이 지워져 null 을 돌려줄 수 있어 직접 만든 구현으로 대신합니다.
             Aes aes = Aes.Create() ?? new AesManaged();
             aes.Mode = CipherMode.CBC;
             aes.Padding = PaddingMode.PKCS7;
             aes.Key = _encryptionKey;
+            _aes = aes;
             return aes;
         }
 
         //== 서명 대상: associatedData 길이(4) + associatedData + 표식 + IV + 암호문. 길이를 앞에 넣어 경계를 옮겨 붙이는 위조를 막습니다.
         private byte[] ComputeTag(byte[] buffer, int signedLength, byte[] associatedData)
         {
-            using (HMACSHA256 hmac = new HMACSHA256(_macKey))
+            lock (_gate)
             {
-                byte[] length = BitConverter.GetBytes(associatedData.Length);
-                if (!BitConverter.IsLittleEndian)
+                if (_hmac == null)
                 {
-                    Array.Reverse(length);
+                    _hmac = new HMACSHA256(_macKey);
                 }
 
-                hmac.TransformBlock(length, 0, length.Length, null, 0);
+                //== 앞선 호출이 예외로 중간에 끊겼어도 남은 상태 없이 새로 시작합니다.
+                HMACSHA256 hmac = _hmac;
+                hmac.Initialize();
+
+                //== 길이는 기기와 상관없이 리틀 엔디언 4바이트로 넣습니다. 기존 형식과 같은 바이트입니다.
+                int length = associatedData.Length;
+                _lengthBuffer[0] = (byte)length;
+                _lengthBuffer[1] = (byte)(length >> 8);
+                _lengthBuffer[2] = (byte)(length >> 16);
+                _lengthBuffer[3] = (byte)(length >> 24);
+
+                hmac.TransformBlock(_lengthBuffer, 0, _lengthBuffer.Length, null, 0);
                 hmac.TransformBlock(associatedData, 0, associatedData.Length, null, 0);
                 hmac.TransformFinalBlock(buffer, 0, signedLength);
+
+                //== Hash 는 내부 값의 사본을 돌려주므로 다음 호출이 덮어쓰지 않습니다.
                 return hmac.Hash;
             }
         }

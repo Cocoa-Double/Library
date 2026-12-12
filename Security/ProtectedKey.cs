@@ -43,6 +43,16 @@ namespace Cocoa.Lib.Security
             return key == 0 ? unchecked((int)0x9E3779B9) : key;
         }
 
+        /// <summary>0 이 아닌 32비트 키와, 같은 64비트 난수의 나머지 절반에서 뽑은 32비트 잡음.</summary>
+        /// <remarks>키와 잡음이 함께 필요한 곳에서 상태를 한 번만 올리도록 씁니다. 두 값은 SplitMix64 출력의 위아래 절반이라 서로 독립적으로 흩어져 있습니다.</remarks>
+        public static int NextInt(out int noise)
+        {
+            long value = NextLong();
+            noise = unchecked((int)value);
+            int key = unchecked((int)(value >> 32));
+            return key == 0 ? unchecked((int)0x9E3779B9) : key;
+        }
+
         #endregion
 
         #region Private Helpers

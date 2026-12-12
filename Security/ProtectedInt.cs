@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 
 namespace Cocoa.Lib.Security
@@ -139,6 +140,8 @@ namespace Cocoa.Lib.Security
 
         #region Private Helpers
 
+        //== 읽기는 매 프레임 여러 번 불릴 수 있어 짧게 유지하고 인라인을 요청합니다. 감지 경로는 ReportTampered 로 떼어 둡니다.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private int Read()
         {
             int value = Unmask(_masked, _key);
@@ -146,17 +149,26 @@ namespace Cocoa.Lib.Security
             //== 검색기로 찾은 평문(미끼)을 고치면 마스크 값과 어긋납니다.
             if (_decoy != value)
             {
-                TamperDetector.Report(nameof(ProtectedInt), value, _decoy);
+                ReportTampered(value, _decoy);
             }
 
             return value;
         }
 
+        //== 변조를 발견했을 때만 지나는 경로입니다. Read 를 작게 두려고 인라인하지 않습니다.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void ReportTampered(int real, int decoy)
+        {
+            TamperDetector.Report(nameof(ProtectedInt), real, decoy);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static int Mask(int value, int key)
         {
             return value ^ key;
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static int Unmask(int masked, int key)
         {
             return masked ^ key;

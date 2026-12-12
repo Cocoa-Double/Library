@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 
 namespace Cocoa.Lib.Security
@@ -38,8 +39,9 @@ namespace Cocoa.Lib.Security
 
         public ProtectedBool(bool value)
         {
-            _key = ProtectedKey.NextInt();
-            _masked = Mask(value, _key);
+            //== 키와 잡음을 한 번 뽑은 64비트에서 나눠 써, 쓰기마다 난수를 한 번만 뽑습니다.
+            _key = ProtectedKey.NextInt(out int noise);
+            _masked = Mask(value, _key, noise);
             _decoy = value;
         }
 
@@ -51,8 +53,8 @@ namespace Cocoa.Lib.Security
         public void RandomizeKey()
         {
             bool value = Unmask(_masked, _key);
-            _key = ProtectedKey.NextInt();
-            _masked = Mask(value, _key);
+            _key = ProtectedKey.NextInt(out int noise);
+            _masked = Mask(value, _key, noise);
         }
 
         /// <summary>
@@ -109,6 +111,8 @@ namespace Cocoa.Lib.Security
 
         #region Private Helpers
 
+        //== 읽기는 매 프레임 여러 번 불릴 수 있어 짧게 유지하고 인라인을 요청합니다. 감지 경로는 ReportTampered 로 떼어 둡니다.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private bool Read()
         {
             bool value = Unmask(_masked, _key);
@@ -116,19 +120,27 @@ namespace Cocoa.Lib.Security
             //== 검색기로 찾은 평문(미끼)을 고치면 마스크 값과 어긋납니다.
             if (_decoy != value)
             {
-                TamperDetector.Report(nameof(ProtectedBool), value, _decoy);
+                ReportTampered(value, _decoy);
             }
 
             return value;
         }
 
-        //== 무작위 수의 가장 낮은 비트를 값으로 바꿔 키로 XOR 합니다. 나머지 비트는 매번 달라 참과 거짓의 무늬가 고정되지 않습니다.
-        private static int Mask(bool value, int key)
+        //== 변조를 발견했을 때만 지나는 경로입니다. Read 를 작게 두려고 인라인하지 않습니다.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void ReportTampered(bool real, bool decoy)
         {
-            int noise = ProtectedKey.NextInt() & ~1;
-            return (noise | (value ? 1 : 0)) ^ key;
+            TamperDetector.Report(nameof(ProtectedBool), real, decoy);
         }
 
+        //== 무작위 수의 가장 낮은 비트를 값으로 바꿔 키로 XOR 합니다. 나머지 비트는 매번 달라 참과 거짓의 무늬가 고정되지 않습니다.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static int Mask(bool value, int key, int noise)
+        {
+            return ((noise & ~1) | (value ? 1 : 0)) ^ key;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static bool Unmask(int masked, int key)
         {
             return ((masked ^ key) & 1) != 0;
