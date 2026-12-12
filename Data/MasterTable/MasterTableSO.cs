@@ -23,6 +23,9 @@ namespace Cocoa.Lib.MasterTable
         //== 제약 없는 제네릭을 null 과 비교하면 값 타입에서도 박싱이 일어나고 결과는 항상 false 입니다.
         private static readonly bool _keyCanBeNull = !typeof(TKey).IsValueType;
 
+        //== 데이터가 없을 때 GetEnumerator 가 돌려줄 빈 목록. 열거만 하고 고치지 않습니다.
+        private static readonly List<T> _emptyDatas = new List<T>();
+
         #endregion
 
         #region Fields
@@ -57,7 +60,26 @@ namespace Cocoa.Lib.MasterTable
 
         #endregion
 
+        #region Public API - Enumeration
+
+        /// <summary>
+        /// 전체 데이터를 박싱 없이 순회합니다. <c>foreach (T row in table)</c> 로 씁니다.
+        /// Datas 를 foreach 로 돌면 IReadOnlyList 의 열거자가 박싱되어 순회마다 할당이 생기므로, 자주 도는 곳에서는 이쪽을 쓰세요.
+        /// </summary>
+        public List<T>.Enumerator GetEnumerator()
+        {
+            return (_datas ?? _emptyDatas).GetEnumerator();
+        }
+
+        #endregion
+
         #region Public API - Lookup
+
+        /// <summary>키 조회용 캐시를 미리 만듭니다. 로딩 화면에서 불러 두면 게임 중 첫 조회의 끊김이 없어집니다.</summary>
+        public override void Warmup()
+        {
+            EnsureCache();
+        }
 
         /// <summary>키로 조회합니다. 없으면 기본값(참조 타입이면 null)을 반환합니다.</summary>
         public T Get(TKey id)

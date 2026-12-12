@@ -55,8 +55,8 @@ namespace Cocoa.Lib.Assets
 
         private sealed class GroupState
         {
-            //== ReleaseGroup 이 목록을 통째로 바꿔 끼우므로 readonly 가 아닙니다.
-            public List<TrackedAsset> Assets = new List<TrackedAsset>();
+            //== ReleaseGroup 이 목록을 통째로 바꿔 끼우므로 readonly 가 아닙니다. 목록은 풀에서 빌려 씁니다.
+            public List<TrackedAsset> Assets = RentTrackedList();
 
             //== ReleaseGroup 때마다 1 증가합니다. 로드 시작 때의 값과 다르면 그 사이에 그룹이 해제된 것입니다.
             public int Generation;
@@ -72,11 +72,17 @@ namespace Cocoa.Lib.Assets
         /// <summary>그룹을 지정하지 않았을 때 쓰는 기본 그룹.</summary>
         public const string DefaultGroup = "default";
 
+        //== 풀에 남겨 둘 목록 수의 상한. 넘치는 것은 버려 GC 에 맡깁니다.
+        private const int MaxPooledListCount = 8;
+
         #endregion
 
         #region Static
 
         private static readonly Dictionary<string, GroupState> _groupByName = new Dictionary<string, GroupState>(StringComparer.Ordinal);
+
+        //== 그룹 목록 풀. 그룹을 해제하고 다시 만들 때마다 목록을 새로 할당하지 않게 합니다. 메인 스레드에서만 씁니다.
+        private static readonly Stack<List<TrackedAsset>> _trackedListPool = new Stack<List<TrackedAsset>>();
 
         #endregion
 
@@ -88,6 +94,7 @@ namespace Cocoa.Lib.Assets
         private static void ResetStatics()
         {
             _groupByName.Clear();
+            _trackedListPool.Clear();
         }
 
         #endregion
@@ -164,7 +171,7 @@ namespace Cocoa.Lib.Assets
             //== 목록을 새것으로 바꿔 끼운 뒤 옛 목록으로 해제합니다. 해제 중 구독자가 같은 그룹에 다시 로드하거나
             //== 다른 그룹을 해제해도(재진입) 순회 중인 목록이 바뀌지 않습니다.
             List<TrackedAsset> released = state.Assets;
-            state.Assets = new List<TrackedAsset>();
+            state.Assets = RentTrackedList();
             RemoveGroupIfIdle(group, state);
 
             for (int i = 0; i < released.Count; i++)
@@ -179,6 +186,8 @@ namespace Cocoa.Lib.Assets
                     Log.Error($"[AssetGroupManager] '{group}' 그룹의 '{tracked.Key}' 해제 실패: {e}", LogColor.Red);
                 }
             }
+
+            ReturnTrackedList(released);
         }
 
         /// <summary>모든 그룹을 해제합니다.</summary>
@@ -276,6 +285,24 @@ namespace Cocoa.Lib.Assets
             if (_groupByName.TryGetValue(group, out GroupState current) && current == state)
             {
                 _groupByName.Remove(group);
+
+                //== 지운 그룹은 더 이상 쓰이지 않으므로(진행 중인 로드가 없을 때만 지웁니다) 빈 목록을 풀에 돌려줍니다.
+                ReturnTrackedList(state.Assets);
+                state.Assets = null;
+            }
+        }
+
+        private static List<TrackedAsset> RentTrackedList()
+        {
+            return _trackedListPool.Count > 0 ? _trackedListPool.Pop() : new List<TrackedAsset>();
+        }
+
+        private static void ReturnTrackedList(List<TrackedAsset> list)
+        {
+            list.Clear();
+            if (_trackedListPool.Count < MaxPooledListCount)
+            {
+                _trackedListPool.Push(list);
             }
         }
 

@@ -295,9 +295,16 @@ namespace Cocoa.Lib.Sound
             for (int i = 0; i < clips.Count; i++)
             {
                 AudioClip clip = clips[i];
-                if (clip != null && _soundManager.RegisterClip(clip.name, channel, clip, defaultVolume))
+                if (clip == null)
                 {
-                    clipIds.Add(clip.name);
+                    continue;
+                }
+
+                //== clip.name 은 부를 때마다 새 문자열을 만들므로 한 번만 읽습니다.
+                string clipId = clip.name;
+                if (_soundManager.RegisterClip(clipId, channel, clip, defaultVolume))
+                {
+                    clipIds.Add(clipId);
                 }
             }
 

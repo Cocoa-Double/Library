@@ -21,6 +21,18 @@ namespace Cocoa.Lib.MasterTable
 
         #endregion
 
+        #region Public API
+
+        /// <summary>
+        /// 키 조회용 캐시를 미리 만듭니다. 캐시는 첫 조회 때 만들어지므로, 큰 테이블은 로딩 화면에서 불러 두면 게임 중 첫 조회의 끊김을 없앨 수 있습니다.
+        /// 이미 만들어져 있으면 아무것도 하지 않습니다.
+        /// </summary>
+        public virtual void Warmup()
+        {
+        }
+
+        #endregion
+
 #if UNITY_EDITOR
         #region Editor API
 

@@ -101,18 +101,63 @@ namespace Cocoa.Lib.Assets
         private readonly Dictionary<AssetCacheKey, AssetEntry> _entryByKey = new Dictionary<AssetCacheKey, AssetEntry>();
         private int _generation;
 
+        //== 이벤트 구독자와 그 호출 목록 캐시. 구독이 바뀔 때만 목록을 다시 만들어, 로드와 해제마다 배열을 할당하지 않습니다.
+        //== 캐시한 배열은 고치지 않고 버리므로, 알리는 도중 구독이 바뀌어도 그 순회는 알리기 시작할 때의 목록으로 끝납니다.
+        private Action<AssetCacheKey, object> _assetLoaded;
+        private Delegate[] _assetLoadedList;
+        private Action<AssetCacheKey> _assetReleased;
+        private Delegate[] _assetReleasedList;
+        private Action<AssetCacheKey, Exception> _assetLoadFailed;
+        private Delegate[] _assetLoadFailedList;
+
         #endregion
 
         #region Events
 
         /// <summary>에셋이 처음 로드되어 캐시에 들어갔을 때 발생합니다. (key, asset) 라벨 로드는 asset 이 IReadOnlyList{T} 입니다.</summary>
-        public event Action<AssetCacheKey, object> AssetLoaded;
+        public event Action<AssetCacheKey, object> AssetLoaded
+        {
+            add
+            {
+                _assetLoaded += value;
+                _assetLoadedList = null;
+            }
+            remove
+            {
+                _assetLoaded -= value;
+                _assetLoadedList = null;
+            }
+        }
 
         /// <summary>참조가 모두 해제되어 핸들을 반납하고 캐시에서 빠졌을 때 발생합니다.</summary>
-        public event Action<AssetCacheKey> AssetReleased;
+        public event Action<AssetCacheKey> AssetReleased
+        {
+            add
+            {
+                _assetReleased += value;
+                _assetReleasedList = null;
+            }
+            remove
+            {
+                _assetReleased -= value;
+                _assetReleasedList = null;
+            }
+        }
 
         /// <summary>로드가 실패했을 때 발생합니다. (key, exception)</summary>
-        public event Action<AssetCacheKey, Exception> AssetLoadFailed;
+        public event Action<AssetCacheKey, Exception> AssetLoadFailed
+        {
+            add
+            {
+                _assetLoadFailed += value;
+                _assetLoadFailedList = null;
+            }
+            remove
+            {
+                _assetLoadFailed -= value;
+                _assetLoadFailedList = null;
+            }
+        }
 
         #endregion
 
@@ -1024,16 +1069,31 @@ namespace Cocoa.Lib.Assets
 
         #region Private Helpers - Events
 
+        //== 구독자가 없으면 null. 캐시가 비어 있으면 지금 구독자로 만들어 둡니다.
+        private static Delegate[] GetCachedInvocationList(Delegate handlers, ref Delegate[] cache)
+        {
+            if (handlers == null)
+            {
+                return null;
+            }
+
+            if (cache == null)
+            {
+                cache = handlers.GetInvocationList();
+            }
+
+            return cache;
+        }
+
         //== 구독자 하나의 예외가 나머지 구독자와 로더 상태 갱신을 막지 않도록 개별로 호출합니다.
         private void RaiseLoaded(AssetCacheKey key, object asset)
         {
-            Action<AssetCacheKey, object> handlers = AssetLoaded;
-            if (handlers == null)
+            Delegate[] list = GetCachedInvocationList(_assetLoaded, ref _assetLoadedList);
+            if (list == null)
             {
                 return;
             }
 
-            Delegate[] list = handlers.GetInvocationList();
             for (int i = 0; i < list.Length; i++)
             {
                 try
@@ -1049,13 +1109,12 @@ namespace Cocoa.Lib.Assets
 
         private void RaiseReleased(AssetCacheKey key)
         {
-            Action<AssetCacheKey> handlers = AssetReleased;
-            if (handlers == null)
+            Delegate[] list = GetCachedInvocationList(_assetReleased, ref _assetReleasedList);
+            if (list == null)
             {
                 return;
             }
 
-            Delegate[] list = handlers.GetInvocationList();
             for (int i = 0; i < list.Length; i++)
             {
                 try
@@ -1071,13 +1130,12 @@ namespace Cocoa.Lib.Assets
 
         private void RaiseLoadFailed(AssetCacheKey key, Exception exception)
         {
-            Action<AssetCacheKey, Exception> handlers = AssetLoadFailed;
-            if (handlers == null)
+            Delegate[] list = GetCachedInvocationList(_assetLoadFailed, ref _assetLoadFailedList);
+            if (list == null)
             {
                 return;
             }
 
-            Delegate[] list = handlers.GetInvocationList();
             for (int i = 0; i < list.Length; i++)
             {
                 try

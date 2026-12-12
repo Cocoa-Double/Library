@@ -42,15 +42,46 @@ namespace Cocoa.Lib.UI
         //== 전역 차단 조건. 하나라도 true 면 Back 을 무시합니다.
         private readonly List<Func<bool>> _blockConditions = new List<Func<bool>>();
 
+        //== 이벤트 구독자와 그 호출 목록 캐시. 구독이 바뀔 때만 목록을 다시 만들어, 열고 닫을 때마다 배열을 할당하지 않습니다.
+        //== 캐시한 배열은 고치지 않고 버리므로, 알리는 도중 구독이 바뀌어도 그 순회는 알리기 시작할 때의 목록으로 끝납니다.
+        private Action<IUI> _opened;
+        private Delegate[] _openedList;
+        private Action<IUI> _closed;
+        private Delegate[] _closedList;
+
         #endregion
 
         #region Events
 
         /// <summary>UI 가 스택에 새로 등록되었을 때 발생합니다. 이미 등록된 UI 를 다시 Open 해도 발생하지 않습니다.</summary>
-        public event Action<IUI> Opened;
+        public event Action<IUI> Opened
+        {
+            add
+            {
+                _opened += value;
+                _openedList = null;
+            }
+            remove
+            {
+                _opened -= value;
+                _openedList = null;
+            }
+        }
 
         /// <summary>UI 가 스택에서 제거되었을 때 발생합니다.</summary>
-        public event Action<IUI> Closed;
+        public event Action<IUI> Closed
+        {
+            add
+            {
+                _closed += value;
+                _closedList = null;
+            }
+            remove
+            {
+                _closed -= value;
+                _closedList = null;
+            }
+        }
 
         #endregion
 
@@ -88,8 +119,10 @@ namespace Cocoa.Lib.UI
         {
             Default.Clear();
             Default.ClearBlockConditions();
-            Default.Opened = null;
-            Default.Closed = null;
+            Default._opened = null;
+            Default._openedList = null;
+            Default._closed = null;
+            Default._closedList = null;
         }
 
         #endregion
@@ -129,7 +162,7 @@ namespace Cocoa.Lib.UI
             //== 열린 UI 수를 세거나 배경을 흐리게 하는 구독자가 어긋납니다.
             if (isNew)
             {
-                Raise(Opened, ui, nameof(Opened));
+                Raise(GetCachedInvocationList(_opened, ref _openedList), ui, nameof(Opened));
             }
         }
 
@@ -152,7 +185,7 @@ namespace Cocoa.Lib.UI
             GetStack(layer).Remove(ui);
             _layerByUI.Remove(ui);
 
-            Raise(Closed, ui, nameof(Closed));
+            Raise(GetCachedInvocationList(_closed, ref _closedList), ui, nameof(Closed));
         }
 
         #endregion
@@ -378,15 +411,30 @@ namespace Cocoa.Lib.UI
             return false;
         }
 
-        //== 구독자 하나의 예외가 나머지를 막지 않도록 개별로 호출합니다.
-        private static void Raise(Action<IUI> handlers, IUI ui, string eventName)
+        //== 구독자가 없으면 null. 캐시가 비어 있으면 지금 구독자로 만들어 둡니다.
+        private static Delegate[] GetCachedInvocationList(Delegate handlers, ref Delegate[] cache)
         {
             if (handlers == null)
+            {
+                return null;
+            }
+
+            if (cache == null)
+            {
+                cache = handlers.GetInvocationList();
+            }
+
+            return cache;
+        }
+
+        //== 구독자 하나의 예외가 나머지를 막지 않도록 개별로 호출합니다.
+        private static void Raise(Delegate[] list, IUI ui, string eventName)
+        {
+            if (list == null)
             {
                 return;
             }
 
-            Delegate[] list = handlers.GetInvocationList();
             for (int i = 0; i < list.Length; i++)
             {
                 try
