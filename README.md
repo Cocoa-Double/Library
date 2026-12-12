@@ -1,6 +1,6 @@
 # CocoaLib
 
-라이브 서비스 모바일 게임에서 반복해서 만들게 되는 기반 코드(컬렉션, 이벤트, 세이브, 사운드, UI 스택, 마스터 테이블, 에셋 로딩, 네트워크, 푸시, Spine, 스프라이트 시트 애니메이션, 광고, 레드닷)를 모은 Unity 라이브러리입니다. Unity 6000.0 이상을 대상으로 합니다.
+라이브 서비스 모바일 게임에서 반복해서 만들게 되는 기반 코드(컬렉션, 이벤트, 세이브, 사운드, UI 스택, 마스터 테이블, 에셋 로딩, 네트워크, 푸시, Spine, 스프라이트 시트 애니메이션, 광고, 레드닷, 현지화)를 모은 Unity 라이브러리입니다. Unity 6000.0 이상을 대상으로 합니다.
 
 ## 설계 원칙
 
@@ -21,13 +21,13 @@ https://github.com/Cocoa-Double/Library.git
 특정 버전 고정 (태그):
 
 ```
-https://github.com/Cocoa-Double/Library.git#v0.10.0
+https://github.com/Cocoa-Double/Library.git#v0.11.0
 ```
 
 또는 `Packages/manifest.json` 에 직접 추가:
 
 ```json
-"com.cocoa.lib": "https://github.com/Cocoa-Double/Library.git#v0.10.0"
+"com.cocoa.lib": "https://github.com/Cocoa-Double/Library.git#v0.11.0"
 ```
 
 ## 모듈 한눈에 보기
@@ -52,6 +52,7 @@ https://github.com/Cocoa-Double/Library.git#v0.10.0
 | Diagnostics | `Cocoa.Lib.Diagnostics` | `CocoaLib` (+ `CocoaLib.Diagnostics.Network`) | `CrashReporter`, `CrashReport`, `NetworkCrashLogSender` |
 | Reddot | `Cocoa.Lib.Reddot` | `CocoaLib`, `CocoaLib.Reddot.Unity`, `CocoaLib.Editor` | `ReddotManager`, `ReddotRegistry`, `ReddotBadge`, `ReddotAction`, Reddot Debugger 창 |
 | Ads | `Cocoa.Lib.Ads` | `CocoaLib.Ads` + SDK 별 | `AdManager`, `AdResult`, `AppLovinMaxProvider`, `SimulatedAdProvider` |
+| Localization | `Cocoa.Lib.Localization` | `CocoaLib.Localization`, `CocoaLib.Localization.UI`, `CocoaLib.Localization.Editor` | `Localizer`, `AutoLocalizedText`, `AutoLocalizedDropdown`, `LanguageDropdown`, `LocalizedFonts`, `AutoLocalizedFont` |
 
 ## 모듈 소개
 
@@ -62,7 +63,8 @@ Unity 인스펙터에 보이고 JsonUtility 로 왕복 직렬화되는 컬렉션
 - `UniDictionary`, `UniHashSet`: 직렬화 백킹 리스트를 두어 인스펙터 편집 값이 런타임 컬렉션에 양방향으로 반영됩니다.
 - `UniObservable*`: 추가, 제거, 교체 시점에 변경을 통지합니다. 인스펙터 미러는 지연 동기화해 런타임 비용을 줄였습니다.
 - `UniReactiveList`, `UniReactiveDictionary`: 요소 내부의 `INotifyPropertyChanged` 까지 구독해 통지합니다.
-- `UniEnumMap`: enum 키 전용 맵입니다. 누락 키 처리 정책을 고를 수 있습니다.
+- `UniEnumMap`: enum 키 전용 맵입니다. 누락 키 처리 정책을 고를 수 있고, 값이 0부터 촘촘한 enum 은 사전 대신 배열로 조회합니다.
+- 모든 컬렉션의 `foreach` 는 구조체 열거자를 써서 박싱과 할당이 없습니다.
 
 ### Event
 
@@ -80,11 +82,13 @@ EventBus.Default.SubscribeFor<GoldChanged>(this, e => _label.text = e.Amount.ToS
 EventBus.Default.Publish(new GoldChanged(1200));
 ```
 
+발행은 타입별 채널의 스냅샷 배열만 읽어 lock 과 할당이 없고, 스냅샷은 구독이 바뀐 뒤 첫 발행에서 한 번만 다시 만듭니다.
+
 ### Util
 
-- `Scheduler`: Update 위에서 도는 간격, 기간, 1회 콜백 스케줄러. 등록 결과는 다른 시스템의 ID 와 섞이지 않는 `ScheduleHandle` 입니다.
+- `Scheduler`: Update 위에서 도는 간격, 기간, 1회 콜백 스케줄러. 등록 결과는 다른 시스템의 ID 와 섞이지 않는 `ScheduleHandle` 입니다. `RegisterIntervalWithState` 처럼 `WithState` 가 붙은 버전은 상태를 박싱 없이 넘겨 클로저 할당을 없앱니다.
 - `CoroutineHandler`: MonoBehaviour 가 아닌 객체에서 코루틴을 실행하고 일시정지, 재개합니다.
-- `Factory<T>`: ID 별 프리팹 풀. 미리 만들기(`Preload`), 개수 맞추기(`EnsureCount`), 자동 파괴 한도, 개별 등록 제거(`RemoveData`)를 지원합니다.
+- `Factory<T>`: ID 별 프리팹 풀. 미리 만들기(`Preload`), 개수 맞추기(`EnsureCount`), 자동 파괴 한도, 개별 등록 제거(`RemoveData`)를 지원합니다. `CreateWith(id, param)` 은 `IInitialize<TParam>` 을 구현한 인스턴스에 초기화 값을 박싱 없이 넘깁니다.
 - `AppLifecycle`: 종료와 백그라운드 전환을 MonoBehaviour 없이 구독합니다.
 - `SystemPower`: 노트북 덮개 닫기 같은 기기 절전 진입과 복귀를 운영체제 신호로 받습니다(Windows 8 이상).
 - `EnumStringCache`, `WaitCache`: enum 문자열 변환과 `WaitForSeconds` 생성의 GC 할당을 없앱니다.
@@ -109,6 +113,8 @@ DOTween 과 PrimeTween 을 같은 핸들(`TweenHandle`)과 전역 제어(`ITween
 - 생성한 클래스는 컴파일된 뒤에야 데이터를 넣을 수 있어 코드 생성과 데이터 주입을 2패스로 나눴습니다.
 - 한 시트의 모든 행은 에셋 하나(`MasterTableSO<TKey, T>`)에 담기고, 키 조회는 처음 한 번 만든 Dictionary 로 O(1) 입니다.
 - 변환에 실패한 셀은 컬럼별로 묶어 한 줄씩 보고해, 오타가 조용히 0 이 되지 않게 합니다.
+- 큰 테이블은 로딩 화면에서 `Warmup()` 으로 키 조회 사전을 미리 만들어 첫 조회의 끊김을 옮길 수 있고, `foreach` 는 박싱 없이 순회합니다.
+- 설정의 Localization Sheets 에 시트를 등록하면 생성 코드에 `[LocalizationTable]` 이 붙고, Localization 모듈이 그 테이블을 String Table Collection 으로 동기화합니다(아래 Localization 참고).
 
 ### Save
 
@@ -127,6 +133,8 @@ if (loaded.Status == SaveStatus.NotFound)
 - `FileSaveStorage`: 임시 파일에 끝까지 쓰고 디스크로 내린 뒤 이름을 바꾸는 원자적 쓰기. 직전 기록본을 백업으로 남겨, 읽은 데이터를 해석하지 못하면 백업을 한 번 더 시도합니다.
 - 버전 봉투와 마이그레이터 체인(v1 → v2 → v3), 자동 저장, 백그라운드 저장.
 - `NewtonsoftSerializer`, `PooledJsonSerializer`: Unity 직렬화 규칙을 따르는 ContractResolver 를 써서 JsonUtility 로 저장하던 데이터와 호환됩니다.
+- `MarkDirty(key, data)`: 매 프레임 불러도 할당 없이 표시만 하고, 자동 저장 시점에 한 번 기록합니다.
+- `PlayerPrefsSaveStorage(keyPrefix)`: 접두어마다 키 목록을 하나로 공유해, 같은 접두어의 인스턴스가 여럿이어도 서로의 키를 지우지 않습니다.
 
 **암호화와 시간별 백업**
 
@@ -229,6 +237,7 @@ ReddotManager.Clear("Inventory");   // 인벤토리를 닫음 → 아래 레드�
 ```
 
 - `ReddotBadge`: 레드닷을 보여 주는 컴포넌트. Awake 에서 등록하므로 나중에 생성되거나 비동기로 만들어진 UI 도 현재 개수로 맞춥니다. 점 오브젝트를 꺼 둔 채 저장하려면 항상 켜진 부모에 붙이고 Target 을 지정하세요. 아이템 칸은 Use Id 를 켜고 `SetId(itemId)` 를 부릅니다.
+- 서버 동기화처럼 많은 레드닷을 한꺼번에 바꿀 때는 `using (ReddotManager.BeginBatch()) { ... }` 로 묶으면, 끝날 때 합계가 바뀐 레드닷마다 한 번만 알립니다. 정수 ID 는 `On("NewItem", 22)` 처럼 int/long 오버로드로 박싱 없이 붙습니다.
 - `ReddotAction`: 클릭, 창 열기, 창 닫기에 개수를 바꾸는 컴포넌트. 창 닫기는 기본으로 그 오브젝트 자신이 꺼질 때만 실행해 씬 전환이나 앱 종료로 레드닷이 지워지지 않습니다.
 - `On` 은 꺼져 있을 때만 1 로 켜고, `Subtract`/`Off` 는 자기 개수만 바꿉니다. 아래 레드닷 때문에 켜진 부모를 끄려면 `Clear` 를 씁니다.
 - 부모가 여럿이어도 같은 조상에는 한 번만 세고, 순환 관계는 거부합니다. 알림 도중 구독이 풀리거나 다시 바인딩돼도 마지막 표시 값이 맞습니다.
@@ -289,7 +298,7 @@ AssetLoader.Default.Release<Sprite>("icon_gold");
 
 ### Network (선택)
 
-요청 하나를 도달성 확인 → 인증 → 전송 → 분류 → 재시도 순서로 처리하는 HTTP 파이프라인입니다. UI 를 띄우거나 앱을 종료하지 않고, 실패는 결과와 이벤트로만 알립니다.
+요청 하나를 인증 → 전송 → 분류 → 재시도 순서로 처리하는 HTTP 파이프라인입니다. UI 를 띄우거나 앱을 종료하지 않고, 실패는 결과와 이벤트로만 알립니다.
 
 ```csharp
 NetworkResult<Profile> result = await client.SendAsync<Profile>(
@@ -302,7 +311,7 @@ result.OnSuccess(Apply)
 
 - `RetryPolicy`: 오프라인, 타임아웃, 연결 오류, 5xx 만 지수 백오프 + jitter 로 재시도합니다.
 - `JwtAuthProvider`: 만료가 가까운 토큰을 보내기 전에 갱신하고, 401 은 한 번 갱신한 뒤 재전송합니다. 동시에 받은 401 은 갱신 한 번으로 합치고, 로그인과 로그아웃 시 진행 중인 갱신을 무효화해 늦게 끝난 갱신이 세션을 되살리지 않게 합니다.
-- `ReachabilityMonitor`: HEAD 요청으로 온라인을 확인하고 짧게 캐시해, 요청이 몰려도 확인은 한 번만 보냅니다.
+- `ReachabilityMonitor`: 요청은 확인 없이 바로 보내고, 마지막 상태가 오프라인일 때만 보내기 전에, 연결 오류나 타임아웃이 났을 때 HEAD 요청으로 온라인을 확인합니다. 확인은 짧게 캐시하고 동시 확인은 하나로 합치며, 서버 응답을 받으면 `IReachabilityFeedback` 으로 온라인임을 알립니다.
 - `ITransport`: 송수신만 맡는 계층을 분리해 테스트용 가짜 전송으로 바꿔 넣을 수 있습니다.
 
 ### Push (선택)
@@ -367,6 +376,63 @@ if (result.ShouldGrantReward) { GiveReward(); }
 - `AppLovinMaxProvider` (`CocoaLib.Ads.AppLovin`): 광고 단위별 로드 재시도, 닫힌 뒤 늦게 오는 보상 이벤트 대기, 자신의 광고 단위 매출만 `RevenuePaid` 로 넘깁니다.
 - `SimulatedAdProvider`: SDK 없이 보상, 닫힘, NotReady 흐름을 확인하는 테스트용 공급자입니다.
 
+### Localization (선택)
+
+Unity Localization(1.5 이상) 위에서 초기화, 언어 결정과 전환, 진행률, 문자열 조회를 `Localizer` 한곳에서 다룹니다. UniTask 가 있으면 `UniTask`, 없으면 `Task` 를 반환해 외부 라이브러리 없이도 씁니다.
+
+**조회 모드 고르기**
+
+메뉴 `Cocoa > Lib > Localization > 조회 모드` 에서 둘 중 하나를 고릅니다(정의 기호 `COCOALIB_LOCALIZATION_PRELOAD` 를 모든 빌드 대상에 켜고 끔). 켜진 모드의 함수만 컴파일되므로, 모드를 바꾸면 남은 호출이 컴파일 오류로 드러나 동기와 비동기 조회가 섞이지 않습니다.
+
+| | 미리 캐싱 (동기 조회) | 필요할 때 조회 (비동기 조회, 기본) |
+|---|---|---|
+| 조회 함수 | `Get`, `TryGet`, `Format`, `Contains` | `GetAsync`, `FormatAsync` |
+| 동작 | 초기화·전환 때 테이블 전체를 사전으로 펼침 | 필요한 순간 StringDatabase 에 묻고 결과를 캐시 |
+| 맞는 곳 | 작고 자주 쓰는 UI 문구, await 없이 그려야 하는 코드 | 큰 테이블, 메모리와 시작 시간을 아낄 때 |
+
+```csharp
+// 부트 씬
+LocalizedFonts.Initialize(fontSettings, new AddressablesFontGroupLoader());   //== 언어별 폰트(선택), Localizer 보다 먼저
+await Localizer.InitializeAsync(new LocalizationOptions { FallbackCode = "en" },
+    new Progress<LocalizationProgress>(p => loadingBar.value = p.Value));
+
+// 미리 캐싱 모드
+titleText.text = Localizer.Get("UI", "title");
+goldText.text = Localizer.Format("UI", "gold_format", gold);
+
+// 필요할 때 조회 모드
+titleText.text = await Localizer.GetAsync("UI", "title");
+
+// 설정 화면
+bool changed = await Localizer.SetLanguageAsync("ja");
+```
+
+- 시작 언어는 저장된 선택 → 기기 언어 → `FallbackCode` → 첫 Locale 순서로 정하고, `LanguageMatcher` 가 지역 변형(zh-CN → zh-Hans, pt-PT → pt-BR 등)을 사용 가능한 코드에 맞춥니다.
+- 진행률은 단계(`LocalizationStage`)와 0~1 값으로 보고하며 줄어들지 않습니다. 실패해도 마지막 보고는 (Ready, 1) 이라 로딩 화면이 닫히고, 성공 여부는 반환값과 `IsReady` 로 확인합니다.
+- 언어 전환은 한 번에 하나씩, 마지막 요청을 우선합니다. 새 언어 데이터를 모두 만든 뒤 참조 하나만 바꿔, 전환 도중의 조회는 이전 언어의 완전한 데이터를 봅니다.
+- `ILanguagePreparer` 로 폰트 같은 언어별 리소스를 전환 전에 준비하고, 준비에 실패하면 전환을 취소해 지금 언어를 유지합니다.
+
+**UI 컴포넌트** (`CocoaLib.Localization.UI`, uGUI 2.0 이상)
+
+- `AutoLocalizedText`: 인스펙터에서 고른 `LocalizedString` 을 TMP 글자에 채우고 언어가 바뀌면 다시 채웁니다. 서식 인자는 `SetArguments`, 항목과 인자를 함께 바꿀 때는 `SetEntry` 를 씁니다.
+- `AutoLocalizedDropdown`: 고정된 선택지 목록을 현지화하고 선택 번호를 유지합니다.
+- `LanguageDropdown`: 사용 가능한 언어를 그 언어 이름으로 보여 주고 고르면 바로 전환합니다.
+- 컴포넌트는 정적 이벤트 대신 내부 목록에 O(1) 로 등록·해제되어, 목록 칸이 많이 켜지고 꺼져도 가비지가 없습니다.
+
+**언어별 폰트**
+
+언어마다 다른 TMP 폰트(`FontGroup`: 폰트와 Outline 같은 이름 붙은 스타일 머티리얼)를 `LocalizedFontSettings` 에 적고, 글자에 `AutoLocalizedFont` 를 붙입니다. 지금 언어의 그룹 하나만 메모리에 두고, 새 폰트는 전환 준비 단계에서 읽어 글자와 같은 프레임에 적용하며, 이전 폰트는 꺼진 글자의 내부 캐시까지 비운 뒤 놓습니다. 프리팹의 TMP 글자는 작은 기본 폰트를 참조하게 두어야 한중일 폰트가 메모리에 붙잡히지 않습니다. 정확한 해제에는 `AddressablesFontGroupLoader` 를 권합니다.
+
+**마스터 테이블 → String Table 동기화** (`CocoaLib.Localization.Editor`)
+
+Table Generator 설정의 Localization Sheets 에 시트와 컬렉션 이름을 등록하면, 생성 코드에 `[LocalizationTable]` 이 붙고 테이블 에셋이 임포트될 때마다 키와 언어 열 값이 String Table Collection 에 반영됩니다. 손으로 만든 테이블에는 특성을 직접 붙이면 됩니다.
+
+- 기존 키는 ID 를 유지한 채 값만 바꿔, 이미 연결된 `LocalizedString` 참조가 끊기지 않습니다.
+- 언어 열은 이름이 프로젝트 Locale 코드와 같은 문자열 필드(`ko`, `en`, `zh_Hans` …)입니다. 메모 같은 다른 문자열 열이 있으면 설정의 `LocaleColumns` 에 언어 열만 적으세요.
+- 데이터를 읽지 못했거나, 빈 키·중복 키가 있거나, 시트를 바꾼 뒤 아직 컴파일 전이라 enum 이 옛것이면(키 이름 지문으로 확인) 그 컬렉션을 바꾸지 않습니다.
+- 시트에서 사라진 키는 지우되(`RemoveMissingKeys`), 지울 수가 많으면 자동 동기화는 삭제를 멈추고 메뉴 실행은 확인을 받습니다.
+- 메뉴: `Cocoa > Lib > Localization > 테이블 → String Table 동기화 (전체)`, 테이블 인스펙터와 Assets 메뉴의 `String Table 동기화`.
+
 ## 선택 모듈
 
 아래 어셈블리는 해당 패키지가 설치돼 있을 때만 컴파일됩니다 (asmdef versionDefines).
@@ -384,6 +450,9 @@ if (result.ShouldGrantReward) { GiveReward(); }
 | `CocoaLib.Ads.AppLovin` | `com.cysharp.unitask`, `com.applovin.mediation.ads` |
 | `CocoaLib.Reddot.Unity` | `com.unity.ugui` 2.0 이상 (TextMeshPro 포함) |
 | `CocoaLib.SpriteAnimation.UI` | `com.unity.ugui` 2.0 이상 |
+| `CocoaLib.Localization` | `com.unity.localization` 1.5 이상 (Addressables 포함, UniTask 가 있으면 UniTask 반환) |
+| `CocoaLib.Localization.UI` | `com.unity.localization` 1.5 이상, `com.unity.ugui` 2.0 이상 |
+| `CocoaLib.Localization.Editor` | `com.unity.localization` 1.5 이상 (에디터 전용) |
 | `CocoaLib.Spine` | `com.esotericsoftware.spine.spine-unity` (UniTask 가 있으면 비활성 감시와 `WaitAsync` 사용) |
 | `CocoaLib.Save.Newtonsoft` | `com.unity.nuget.newtonsoft-json` |
 | `CocoaLib.Tweening.PrimeTween` | `com.kyrylokuzyk.primetween` |
@@ -402,6 +471,9 @@ UniTask 가 설치돼 있으면 코어의 `Factory.Preload`, `AsyncSingleton.Ini
 | Mobile Notifications | `COCOALIB_MOBILE_NOTIFICATIONS` |
 | Spine | `COCOALIB_SPINE`, 4.3 이상이면 `COCOALIB_SPINE_4_3_OR_NEWER` 도 |
 | AppLovin MAX | `COCOALIB_APPLOVIN_MAX` |
+| Localization | `COCOALIB_LOCALIZATION` |
+
+Localization 의 조회 모드 기호 `COCOALIB_LOCALIZATION_PRELOAD` 는 패키지 감지와 상관없이 직접 고르는 기호이며, 메뉴 `Cocoa > Lib > Localization > 조회 모드` 로 바꿉니다.
 
 ## 업데이트 배포
 

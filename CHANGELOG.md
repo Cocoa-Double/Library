@@ -1,5 +1,50 @@
 # Changelog
 
+## [0.11.0] - 2026-12-12
+
+### Added
+- 선택 모듈 `CocoaLib.Localization` (`com.unity.localization` 1.5 이상 설치 시). Unity Localization 위에서 초기화, 언어 결정과 전환, 진행률, 문자열 조회를 `Localizer` 한곳에서 다룬다. UniTask 가 있으면 UniTask, 없으면 Task 를 반환한다.
+  - 조회 모드 두 가지를 정의 기호 `COCOALIB_LOCALIZATION_PRELOAD` 로 고르고, 켜진 모드의 함수만 컴파일된다. 미리 캐싱은 `Get`/`TryGet`/`Format`/`Contains` 가 동기이고 일반 항목 조회에 할당이 없다. 필요할 때 조회(기본)는 `GetAsync`/`FormatAsync` 이며 일반 문자열과 없는 키를 현재 언어 동안 캐시하고, 같은 키의 동시 조회를 하나로 합친다. 메뉴 `Cocoa > Lib > Localization > 조회 모드` 에서 모든 빌드 대상의 기호를 한 번에 바꾼다.
+  - `InitializeAsync`: 저장된 선택 → 기기 언어 → `FallbackCode` → 첫 Locale 순서로 시작 언어를 정하고, 단계별 진행률(`LocalizationProgress`, `IProgress` 또는 `Progress` 속성)을 보고한다. 실패해도 마지막 보고는 (Ready, 1) 이다.
+  - `SetLanguageAsync`: 한 번에 하나씩 실행하고 마지막 요청을 우선한다. 새 언어 데이터를 모두 만든 뒤 참조 하나로 바꿔, 전환 도중의 조회는 이전 언어의 완전한 데이터를 본다.
+  - `ILanguagePreparer`: 폰트 같은 언어별 리소스를 전환 전에 준비하고, 실패하면 전환을 취소한다.
+  - `LanguageMatcher`: SystemLanguage → 언어 코드, BCP 47 정규화(zh-CN → zh-Hans, no → nb 등), 같은 언어·문자 체계 우선의 지역 변형 매칭.
+  - (TableReference, TableEntryReference) 조회 오버로드로 `LocalizedString` 필드의 참조를 그대로 쓴다.
+  - 도메인 리로드를 끈 에디터에서 이전 플레이의 비동기 흐름이 새 플레이의 상태를 건드리지 않는다.
+- `CocoaLib.Localization.UI` (uGUI 2.0 이상 추가 설치 시).
+  - `AutoLocalizedText`, `AutoLocalizedDropdown`: 인스펙터에서 고른 `LocalizedString` 을 TMP 글자와 드롭다운에 채우고 언어가 바뀌면 다시 채운다. 공개 정적 이벤트 대신 O(1) 등록·해제되는 내부 목록으로 알림을 받는다.
+  - `LanguageDropdown`: 사용 가능한 언어를 그 언어 이름으로 보여 주고 바로 전환하며, 실패하면 선택을 되돌린다.
+  - `LocalizedFonts`, `AutoLocalizedFont`, `LocalizedFontSettings`, `FontGroup`: 언어마다 다른 TMP 폰트와 스타일 머티리얼을 지금 언어의 것만 메모리에 두고 바꿔 끼운다. 새 폰트는 전환 준비 단계에서 읽어 글자와 같은 프레임에 적용하고, 이전 폰트는 참조를 정리한 뒤 놓는다. 로더는 `ResourcesFontGroupLoader` 와 `AddressablesFontGroupLoader`(권장).
+- `CocoaLib.Localization.Editor`: `[LocalizationTable]` 이 붙은 마스터 테이블을 임포트 시 String Table Collection 으로 자동 동기화한다. 기존 키 ID 를 유지하고, 빈 데이터·중복 키·컴파일 전의 옛 enum·테이블 간 키 중복이 보이면 그 컬렉션을 바꾸지 않으며, 대량 삭제는 멈추거나 확인을 받는다. 메뉴 `Cocoa > Lib > Localization > 테이블 → String Table 동기화 (전체)`, 테이블 인스펙터와 Assets 메뉴의 `String Table 동기화`.
+- MasterTable: `LocalizationTableAttribute`, Table Generator 설정의 Localization Sheets(등록한 시트의 생성 코드에 특성을 자동으로 붙임), 키 이름 지문(에디터 전용, `.meta` 에 기록).
+- MasterTable: `MasterTableBase.Warmup()`/`MasterTableSO.Warmup()` 으로 키 조회 캐시를 로딩 시점에 미리 만들고, `MasterTableSO.GetEnumerator()` 로 박싱 없이 foreach 한다.
+- Reddot: `ReddotManager.BeginBatch()` 로 많은 변경을 묶어 바뀐 레드닷마다 한 번만 알리고, `Key`/`On`/`Off`/`SetCount`/`GetCount`/`IsOn` 의 int/long 오버로드와 `ReddotBadge.SetId(int/long)` 로 박싱 없이 ID 를 붙인다.
+- Scheduler: `RegisterIntervalWithState`, `RegisterOverDurationWithState`, `ScheduleOnceWithState` 와 각 `...ForWithState` 버전. 상태를 박싱 없이 넘겨 클로저 할당을 없앤다.
+- Factory: `IInitialize<TParam>` 과 `CreateWith<TParam>`.
+- Save: `PlayerPrefsSaveStorage(string keyPrefix)` 생성자, `DefaultKeyPrefix`, `KeyPrefix`, UTF-8 로 바로 직렬화하는 선택 계약 `IUtf8SaveSerializer`.
+- Network: 서버 응답을 도달성 모니터에 알리는 선택 계약 `IReachabilityFeedback` (`ReachabilityMonitor` 구현).
+- Util: `WaitCache` 에 공유 `WaitForEndOfFrame`, `WaitForFixedUpdate`.
+
+### Changed
+- 라이브러리 전반의 반복 할당과 프레임당 비용을 줄였다(동작과 데이터 형식은 유지).
+  - Collection: 모든 Uni 컬렉션이 구조체 열거자를 반환하고, 변경 통지와 직렬화에서 UniPair 를 재사용하며, 촘촘한 enum 의 `UniEnumMap` 은 배열로 조회한다.
+  - EventBus: 타입별 채널의 스냅샷 배열로 발행해 lock 과 구독마다의 배열 생성을 없앴다. Scheduler 취소 정리를 한 번의 압축 패스로 바꿨다.
+  - Save: `MarkDirty` 가 키마다 보류 객체를 재사용하고 자동 저장 스케줄을 다시 등록하지 않으며, `NewtonsoftSerializer` 가 JsonSerializer 를 재사용한다.
+  - Security: `ProtectedString` 읽기 할당을 없애고, `AuthenticatedCipher` 가 AES·HMAC 객체를 재사용한다.
+  - Network: 요청마다 보내던 도달성 확인을 마지막 상태가 오프라인일 때와 연결 오류·타임아웃 때로 미뤘다. JWT 만료 시각과 Bearer 헤더를 토큰별로 캐시한다.
+  - Sprite·Spine 애니메이터, Sound, DOTween 등록, AssetLoader·UIStack 이벤트, Factory 생성 경로, EnumStringCache, Diagnostics 세션 로그, AppLovin 준비 확인의 비용을 줄였다.
+- **호환성 주의**
+  - `UniDictionary`, `UniObservableDictionary` 의 `Keys`/`Values` 반환 타입이 `ICollection` 에서 `Dictionary<,>.KeyCollection`/`ValueCollection` 으로 바뀌었다(LINQ 없이 `Keys.Contains` 를 쓰던 코드는 `ContainsKey` 로 바꿔야 함).
+  - 촘촘한 enum 키의 `UniEnumMap` 은 열거와 직렬화 순서가 enum 값 순서가 된다.
+  - Factory 의 새 인스턴스는 부모 아래에서 Awake/OnEnable 이 돌고, 풀 인스턴스는 자리를 잡은 뒤 활성화된다.
+  - AdManager 기본 대기 시간 저장소가 광고 전용 접두어를 쓴다(이전 기록은 처음 읽을 때 옮김).
+
+### Fixed
+- `UniReactiveList`, `UniReactiveDictionary`: 요소가 null 속성명(전체 변경)으로 알리면 예외가 나던 문제.
+- `UniObservableHashSet.SymmetricExceptWith` 가 입력을 두 번 열거하던 문제.
+- Scheduler: 즉시 발화 콜백 안에서 스스로 취소하거나 정지한 스케줄이 같은 프레임에 한 번 더 발화하던 문제. `SubscriptionToken.Dispose` 동시 호출이 겹치던 문제.
+- `PlayerPrefsSaveStorage`: 같은 접두어의 인스턴스끼리 키 목록을 덮어써 다른 인스턴스의 키가 목록에서 사라지던 문제.
+
 ## [0.10.0] - 2026-12-11
 
 ### Added
