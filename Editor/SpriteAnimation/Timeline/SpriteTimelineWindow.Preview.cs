@@ -196,6 +196,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         private void OnEditorUpdate()
         {
+            //== 사각형 고르기 중에 마우스가 트랙 가장자리에 머물러 있으면 계속 스크롤합니다.
+            UpdateMarqueeAutoScroll();
             if (!_isPlaying)
             {
                 return;

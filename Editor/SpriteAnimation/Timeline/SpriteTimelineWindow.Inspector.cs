@@ -7,7 +7,7 @@ using Cocoa.Lib.SpriteAnimation;
 
 namespace Cocoa.Lib.Editor.SpriteAnimation
 {
-    //== 오른쪽 패널. 고른 블록의 재료, 시간, 반복, 위치, 기준점 맞춤을 편집합니다.
+    //== 오른쪽 패널. 고른 블록의 재료, 시간, 반복, 위치, 기준점 맞춤을 편집합니다. 여러 개를 고르면 모두에 함께 적용할 칸만 보여 줍니다.
     //== 숫자 칸은 입력을 마칠 때(Enter, 포커스 이동) 반영해 글자마다 다시 계산하지 않고, 드롭다운 항목은 시트가 바뀔 때만 다시 만듭니다.
     public sealed partial class SpriteTimelineWindow
     {
@@ -26,6 +26,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private static readonly GUIContent OffsetLabel = new GUIContent("위치 (px)", "그릴 위치를 옮길 거리. 오른쪽, 위쪽이 양수.");
         private static readonly GUIContent SocketLabel = new GUIContent("기준점 맞춤", "이 이름의 기준점이 아래 레이어의 같은 기준점에 겹치도록 옮깁니다.");
         private static readonly GUIContent NoSocketContent = new GUIContent("(맞추지 않음)");
+        private static readonly GUIContent ShiftLabel = new GUIContent("시작 이동 (ms)", "고른 블록의 시작을 모두 이만큼 옮깁니다(음수는 앞으로). 0 ms 앞이나 최대 시각 뒤로는 가지 않습니다.");
+        private static readonly GUIContent MultiSocketLabel = new GUIContent("기준점 맞춤", "고른 블록 모두에 이 기준점 이름을 넣습니다. 비우면 맞추지 않습니다.");
+        private static readonly GUIContent ClearSocketContent = new GUIContent("맞춤 끄기", "고른 블록 모두의 기준점 맞춤을 비웁니다.");
 
         #endregion
 
@@ -44,7 +47,11 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             SpriteTimelineBlock block = SelectedBlock;
             SpriteTimelineLayer layer = SelectedLayer;
-            if (block != null)
+            if (BlockSelectionCount > 1)
+            {
+                DrawMultiBlockInspector();
+            }
+            else if (block != null)
             {
                 DrawBlockInspector(layer, block);
             }
@@ -132,6 +139,177 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             EditorGUIUtility.labelWidth = labelWidth;
+        }
+
+        //== 여러 블록: 시작 이동, 위치, 기준점 맞춤, 반복(애니메이션 블록만)을 모두에 적용합니다. 값이 다르면 "—" 로 보여 줍니다. 각 변경은 Undo 한 번입니다.
+        private void DrawMultiBlockInspector()
+        {
+            GUILayout.Label($"블록 {BlockSelectionCount}개 선택", EditorStyles.boldLabel);
+
+            //== 함께 옮기는 중에는 번호가 잠시 어긋나므로 칸을 그리지 않습니다.
+            if (_dragMode == DragMode.GroupMove)
+            {
+                EditorGUILayout.HelpBox("옮기는 중…", MessageType.None);
+                return;
+            }
+
+            CollectSelectedBlocks(SelectedTimeline);
+            if (_tempBlocks.Count == 0)
+            {
+                return;
+            }
+
+            SpriteTimelineBlock first = _tempBlocks[0];
+            bool mixedX = false;
+            bool mixedY = false;
+            bool mixedSocket = false;
+            SpriteTimelineBlock firstClip = null;
+            bool mixedLoop = false;
+            int minStart = int.MaxValue;
+            int maxStart = 0;
+            foreach (SpriteTimelineBlock block in _tempBlocks)
+            {
+                mixedX |= block.offset.x != first.offset.x;
+                mixedY |= block.offset.y != first.offset.y;
+                mixedSocket |= (block.alignSocket ?? string.Empty) != (first.alignSocket ?? string.Empty);
+                minStart = Mathf.Min(minStart, block.startMs);
+                maxStart = Mathf.Max(maxStart, block.startMs);
+                if (block.kind == SpriteTimelineBlockKind.Clip)
+                {
+                    if (firstClip == null)
+                    {
+                        firstClip = block;
+                    }
+                    else
+                    {
+                        mixedLoop |= block.loopMode != firstClip.loopMode;
+                    }
+                }
+            }
+
+            float labelWidth = EditorGUIUtility.labelWidth;
+            EditorGUIUtility.labelWidth = 96f;
+            EditorGUILayout.LabelField("시작", $"{minStart} ~ {maxStart} ms", EditorStyles.miniLabel);
+
+            EditorGUI.BeginChangeCheck();
+            int shift = EditorGUILayout.DelayedIntField(ShiftLabel, 0);
+            if (EditorGUI.EndChangeCheck())
+            {
+                shift = Mathf.Clamp(shift, -minStart, MaxMs - maxStart);
+                if (shift != 0)
+                {
+                    RecordUndo("블록 여러 개 시작 옮기기");
+                    foreach (SpriteTimelineBlock block in _tempBlocks)
+                    {
+                        block.startMs += shift;
+                    }
+
+                    MarkEdited();
+                }
+            }
+
+            //== 위치: X, Y 중 바꾼 칸만 모두에 넣습니다.
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.PrefixLabel(OffsetLabel);
+                EditorGUIUtility.labelWidth = 14f;
+                EditorGUI.showMixedValue = mixedX;
+                EditorGUI.BeginChangeCheck();
+                int x = EditorGUILayout.DelayedIntField("X", first.offset.x);
+                bool changedX = EditorGUI.EndChangeCheck();
+                EditorGUI.showMixedValue = mixedY;
+                EditorGUI.BeginChangeCheck();
+                int y = EditorGUILayout.DelayedIntField("Y", first.offset.y);
+                bool changedY = EditorGUI.EndChangeCheck();
+                EditorGUI.showMixedValue = false;
+                EditorGUIUtility.labelWidth = 96f;
+                if (changedX || changedY)
+                {
+                    RecordUndo("블록 여러 개 위치 바꾸기");
+                    foreach (SpriteTimelineBlock block in _tempBlocks)
+                    {
+                        block.offset = new Vector2Int(changedX ? Mathf.Clamp(x, -MaxOffset, MaxOffset) : block.offset.x, changedY ? Mathf.Clamp(y, -MaxOffset, MaxOffset) : block.offset.y);
+                    }
+
+                    MarkEdited();
+                }
+            }
+
+            //== 기준점 이름은 재료마다 다르므로 여러 개일 때는 이름을 직접 넣습니다.
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUI.showMixedValue = mixedSocket;
+                EditorGUI.BeginChangeCheck();
+                string socket = EditorGUILayout.DelayedTextField(MultiSocketLabel, mixedSocket ? string.Empty : first.alignSocket ?? string.Empty);
+                EditorGUI.showMixedValue = false;
+                if (EditorGUI.EndChangeCheck())
+                {
+                    RecordUndo("블록 여러 개 기준점 맞춤 바꾸기");
+                    foreach (SpriteTimelineBlock block in _tempBlocks)
+                    {
+                        block.alignSocket = socket.Trim();
+                    }
+
+                    MarkEdited();
+                }
+
+                //== 맞춤 끄기: 고른 블록 모두의 기준점 맞춤을 비웁니다(Undo 한 번). 이미 모두 비었으면 끕니다.
+                bool hasAnySocket = mixedSocket || !string.IsNullOrEmpty(first.alignSocket);
+                using (new EditorGUI.DisabledScope(!hasAnySocket))
+                {
+                    if (GUILayout.Button(ClearSocketContent, EditorStyles.miniButton, GUILayout.Width(56f)))
+                    {
+                        ClearFocus();
+                        RecordUndo("블록 여러 개 기준점 맞춤 끄기");
+                        foreach (SpriteTimelineBlock block in _tempBlocks)
+                        {
+                            block.alignSocket = string.Empty;
+                        }
+
+                        MarkEdited();
+                    }
+                }
+            }
+
+            if (firstClip != null)
+            {
+                EditorGUI.showMixedValue = mixedLoop;
+                EditorGUI.BeginChangeCheck();
+                SpriteTimelineLoopMode loopMode = (SpriteTimelineLoopMode)EditorGUILayout.EnumPopup(LoopModeLabel, firstClip.loopMode);
+                EditorGUI.showMixedValue = false;
+                if (EditorGUI.EndChangeCheck())
+                {
+                    RecordUndo("블록 여러 개 반복 바꾸기");
+                    foreach (SpriteTimelineBlock block in _tempBlocks)
+                    {
+                        if (block.kind == SpriteTimelineBlockKind.Clip)
+                        {
+                            block.loopMode = loopMode;
+                        }
+                    }
+
+                    MarkEdited();
+                }
+            }
+
+            EditorGUIUtility.labelWidth = labelWidth;
+            EditorGUILayout.Space(6f);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button(new GUIContent("복제", "고른 블록을 모두 고른 범위 바로 뒤에 복제합니다(Ctrl/Cmd+D)."), EditorStyles.miniButtonLeft))
+                {
+                    DuplicateSelectedBlocks();
+                    GUIUtility.ExitGUI();
+                }
+
+                if (GUILayout.Button(new GUIContent("삭제", "고른 블록을 모두 지웁니다(Delete)."), EditorStyles.miniButtonRight))
+                {
+                    DeleteSelectedBlocks();
+                    GUIUtility.ExitGUI();
+                }
+            }
+
+            EditorGUILayout.HelpBox("가운데를 끌면 함께 옮깁니다. Shift·Ctrl/Cmd 클릭으로 더하거나 빼고, Esc 로 선택을 비웁니다. 우클릭: 왼쪽 정렬 · 붙여 놓기.", MessageType.None);
         }
 
         private void DrawOffsetFields(SpriteTimelineBlock block)

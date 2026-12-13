@@ -15,6 +15,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
     /// <para>
     /// 왼쪽은 타임라인 목록과 굽기, 가운데는 재생 위치의 겹친 모습, 오른쪽은 고른 블록의 설정, 아래는 레이어와 블록을 놓는 타임라인입니다.
     /// 트랙을 우클릭해 블록을 추가하고, 블록을 끌어 옮기거나 양 끝을 끌어 길이를 바꿉니다. 10 ms 격자, 다른 블록의 끝, 재료 프레임이 바뀌는 시각에 붙으며 Alt 를 누르면 붙지 않습니다.
+    /// 빈 트랙을 누르고 끌면 사각형에 걸린 블록을 여러 개 고르고(Shift·Ctrl/Cmd 클릭으로 하나씩 더하기), 고른 블록은 함께 옮기기·복제·삭제·정렬합니다.
     /// 왼쪽 아래 재료 목록에서 애니메이션이나 프레임을 레이어 줄로 끌어다 놓으면 놓은 시각에 블록이 생기고(맨 아래 빈 곳이면 새 레이어), 두 번 클릭하면 재생 위치에 놓입니다.
     /// </para>
     /// <para>
@@ -227,6 +228,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             EditorApplication.projectChanged -= OnProjectChanged;
             EditorApplication.update -= OnEditorUpdate;
             FinishBlockDrag();
+            EndMarquee();
             _isPlaying = false;
         }
 
@@ -243,6 +245,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private void OnLostFocus()
         {
             FinishBlockDrag();
+            EndMarquee();
         }
 
         private void OnGUI()
@@ -790,11 +793,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         {
             ClearFocus();
             FinishBlockDrag();
+            EndMarquee();
             if (_asset != asset)
             {
                 _selectedTimeline = asset != null && asset.Timelines.Count > 0 ? 0 : -1;
                 _selectedLayer = -1;
-                _selectedBlock = -1;
+                ClearBlockSelection();
                 _playheadMs = 0;
                 _isPlaying = false;
                 _lastReport = null;
@@ -813,7 +817,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             if (index != _selectedTimeline)
             {
                 _selectedLayer = -1;
-                _selectedBlock = -1;
+                ClearBlockSelection();
                 _playheadMs = 0;
                 _isPlaying = false;
             }
@@ -868,10 +872,10 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 _selectedLayer = layerCount - 1;
             }
 
-            int blockCount = SelectedLayer?.blocks?.Count ?? 0;
-            if (_selectedBlock >= blockCount)
+            //== 고른 블록 목록과 주 블록의 범위를 확인합니다. 함께 옮기는 중에는 번호가 잠시 어긋나므로(끝날 때 다시 맞춤) 건너뜁니다.
+            if (_dragMode != DragMode.GroupMove)
             {
-                _selectedBlock = -1;
+                ValidateBlockSelection(timeline);
             }
         }
 
@@ -908,6 +912,11 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             {
                 _asset.InvalidateCaches();
             }
+
+            //== Undo 로 블록 목록이 바뀌면 저장한 번호가 다른 블록을 가리킬 수 있으므로 블록 선택을 비웁니다(레이어 선택은 남김).
+            _blockSelection.Clear();
+            _selectedBlock = -1;
+            _blockSelectionSet = null;
 
             _editVersion++;
             _isSheetCacheDirty = true;

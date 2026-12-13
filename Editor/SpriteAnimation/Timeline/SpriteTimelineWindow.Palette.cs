@@ -331,8 +331,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             layer.blocks.Add(CreateBlock(item.Kind, item.Name, startMs, item.DurationMs));
-            _selectedLayer = layerIndex;
-            _selectedBlock = layer.blocks.Count - 1;
+            SelectSingleBlock(layerIndex, layer.blocks.Count - 1);
             MarkEdited();
         }
 

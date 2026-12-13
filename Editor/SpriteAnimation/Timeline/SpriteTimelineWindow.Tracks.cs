@@ -7,7 +7,7 @@ using Cocoa.Lib.SpriteAnimation;
 namespace Cocoa.Lib.Editor.SpriteAnimation
 {
     //== 아래 타임라인. 눈금자(재생 위치 끌기), 레이어 머리(이름, 끄기, 순서, 삭제), 블록 트랙(끌어 옮기기, 양 끝 끌어 길이 바꾸기, 우클릭 메뉴)을 다룹니다.
-    //== 레이어는 위 줄이 위 레이어(번호가 큰 쪽)입니다.
+    //== 레이어는 위 줄이 위 레이어(번호가 큰 쪽)입니다. 여러 블록 고르기와 함께 옮기기는 SpriteTimelineWindow.Selection.cs 에 있습니다.
     public sealed partial class SpriteTimelineWindow
     {
         #region Nested Types
@@ -18,7 +18,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             Scrub,
             Move,
             ResizeStart,
-            ResizeEnd
+            ResizeEnd,
+            GroupMove
         }
 
         #endregion
@@ -75,6 +76,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         {
             //== 끌기를 이 창이 끝까지 받도록 매번 같은 순서로 컨트롤 ID 를 받습니다.
             int controlId = GUIUtility.GetControlID(TracksControlHint, FocusType.Passive);
+            _marqueeControlId = GUIUtility.GetControlID(MarqueeControlHint, FocusType.Passive);
             _pixelsPerMs = Mathf.Clamp(_pixelsPerMs, MinPixelsPerMs, MaxPixelsPerMs);
 
             SpriteTimeline timeline = SelectedTimeline;
@@ -106,6 +108,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             DrawTracks(tracks, timeline, length, controlId);
             HandleZoomAndScroll(new Rect(ruler.x, ruler.y, ruler.width, ruler.height + tracks.height));
             HandleDrag(timeline, controlId, tracks, ruler);
+            HandleMarquee(timeline);
         }
 
         private void DrawTimelineHeader(Rect rect, SpriteTimeline timeline)
@@ -126,7 +129,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             x = rect.x + LayerHeaderWidth;
-            GUI.Label(new Rect(x, rect.y + 1f, rect.xMax - x - 170f, rect.height), "재료 끌어 놓기 · 우클릭: 블록 추가 · 끌기: 옮기기 · 양 끝: 길이 · Alt: 붙지 않기 · 휠: 확대 · Shift+휠: 스크롤 · Delete: 삭제 · Space: 재생", EditorStyles.miniLabel);
+            GUI.Label(new Rect(x, rect.y + 1f, rect.xMax - x - 170f, rect.height), "재료 끌어 놓기 · 우클릭: 블록 추가 · 끌기: 옮기기 · 양 끝: 길이 · Alt: 붙지 않기 · 빈 곳 끌기: 여러 개 고르기(Shift·Ctrl 더하기) · 휠: 확대 · Shift+휠: 스크롤 · Delete: 삭제 · Space: 재생", EditorStyles.miniLabel);
             GUI.Label(new Rect(rect.xMax - 166f, rect.y + 1f, 36f, rect.height), "확대", EditorStyles.miniLabel);
 
             //== 배율은 로그 눈금으로 움직입니다. 바꿨을 때만 반영해 그리기마다 값이 조금씩 흔들리지 않게 합니다.
@@ -332,8 +335,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             UnityEngine.Event current = UnityEngine.Event.current;
             if (current.type == EventType.MouseDown && current.button == 0 && row.Contains(current.mousePosition))
             {
-                _selectedLayer = layerIndex;
-                _selectedBlock = -1;
+                SelectSingleBlock(layerIndex, -1);
                 current.Use();
                 Repaint();
             }
@@ -382,6 +384,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             if (UnityEngine.Event.current.type == EventType.Repaint)
             {
                 DrawTrackHints(local, timeline);
+                DrawMarquee();
             }
 
             //== 재료 목록에서 끌어온 항목을 놓습니다. 블록 클릭보다 먼저 봅니다(끌기 이벤트만 다룸).
@@ -414,7 +417,10 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     continue;
                 }
 
-                bool isSelected = layerIndex == _selectedLayer && blockIndex == _selectedBlock;
+                //== 함께 옮기는 중에는 블록이 레이어 사이를 오가 번호가 바뀌므로 참조로 봅니다.
+                bool isGroupDrag = _dragMode == DragMode.GroupMove;
+                bool isSelected = isGroupDrag ? _groupRefs.Contains(block) : IsBlockSelected(layerIndex, blockIndex);
+                bool isPrimary = isGroupDrag ? ReferenceEquals(block, _dragBlockRef) : layerIndex == _selectedLayer && blockIndex == _selectedBlock;
                 bool isClip = block.kind == SpriteTimelineBlockKind.Clip;
                 SpriteTimelineResolver.ClipSchedule schedule = isClip ? GetSchedule(block.source) : null;
                 bool isMissing = isClip ? schedule == null : _asset.Sheet == null || _asset.Sheet.FindFrameIndex(block.source) < 0 || _asset.OwnsFrame(block.source);
@@ -461,7 +467,14 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     }
                 }
 
-                if (isSelected)
+                //== 고른 블록은 흰 테두리, 여러 개를 골랐을 때 주 블록(오른쪽 패널·미리보기 기준)은 두꺼운 노란 테두리입니다.
+                if (isSelected && isPrimary && BlockSelectionCount > 1)
+                {
+                    Color primaryColor = new Color(1f, 0.8f, 0.2f);
+                    DrawOutline(rect, primaryColor);
+                    DrawOutline(new Rect(rect.x + 1f, rect.y + 1f, rect.width - 2f, rect.height - 2f), primaryColor);
+                }
+                else if (isSelected)
                 {
                     DrawOutline(rect, Color.white);
                 }
@@ -539,8 +552,18 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 if (layerIndex >= 0)
                 {
                     ClearFocus();
-                    _selectedLayer = layerIndex;
-                    _selectedBlock = blockIndex;
+
+                    //== 여러 개 고른 블록 중 하나를 우클릭하면 선택을 그대로 두고 선택 메뉴를 보여 줍니다.
+                    if (blockIndex >= 0 && BlockSelectionCount > 1 && IsBlockSelected(layerIndex, blockIndex))
+                    {
+                        _selectedLayer = layerIndex;
+                        _selectedBlock = blockIndex;
+                    }
+                    else
+                    {
+                        SelectSingleBlock(layerIndex, blockIndex);
+                    }
+
                     ShowTrackMenu(layerIndex, blockIndex, SnapToGrid(Mathf.RoundToInt(XToTime(mouse.x)), current.alt));
                 }
 
@@ -554,11 +577,43 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             ClearFocus();
-            _selectedLayer = layerIndex;
-            _selectedBlock = blockIndex;
-            if (blockIndex >= 0)
+
+            //== 빈 곳: 사각형 고르기를 시작합니다. 끌지 않고 놓으면 예전처럼 그 레이어만 고른 상태가 됩니다.
+            if (blockIndex < 0)
             {
-                //== 끌기 계산은 클립 밖(창 좌표)에서 하므로 시작 위치도 창 좌표로 둡니다.
+                BeginMarquee(timeline, new Rect(clipOrigin, local.size), mouse + clipOrigin, layerIndex, current);
+                current.Use();
+                Repaint();
+                return;
+            }
+
+            //== Shift·Ctrl/Cmd 클릭: 블록을 선택에 더하거나 뺍니다(끌지 않음).
+            if (current.shift || EditorGUI.actionKey)
+            {
+                ToggleBlockSelection(layerIndex, blockIndex);
+                current.Use();
+                return;
+            }
+
+            //== 끌기 계산은 클립 밖(창 좌표)에서 하므로 시작 위치도 창 좌표로 둡니다.
+            //== 여러 개 고른 블록의 가운데를 끌면 함께 옮기고, 양 끝은 그 블록 하나만 길이를 바꿉니다(선택은 유지).
+            bool isInSelection = BlockSelectionCount > 1 && IsBlockSelected(layerIndex, blockIndex);
+            if (isInSelection && mode == DragMode.Move)
+            {
+                BeginGroupDrag(timeline, layerIndex, blockIndex, mouse.x + clipOrigin.x, controlId);
+            }
+            else
+            {
+                if (isInSelection)
+                {
+                    _selectedLayer = layerIndex;
+                    _selectedBlock = blockIndex;
+                }
+                else
+                {
+                    SelectSingleBlock(layerIndex, blockIndex);
+                }
+
                 BeginBlockDrag(timeline, layerIndex, blockIndex, mode, mouse.x + clipOrigin.x, controlId);
             }
 
@@ -595,7 +650,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         }
 
         //== 붙을 시각: 0, 재생 위치, 정한 길이, 다른 블록의 시작과 끝, 다른 애니메이션 블록 안에서 칸이 바뀌는 시각.
-        private void BuildSnapTargets(SpriteTimeline timeline, int dragLayer, int dragBlock)
+        //== 끄는 블록(dragLayer, dragBlock)과 exclude 에 든 블록(함께 옮기는 블록)은 뺍니다.
+        private void BuildSnapTargets(SpriteTimeline timeline, int dragLayer, int dragBlock, HashSet<SpriteTimelineBlock> exclude = null)
         {
             _snapTargets.Clear();
             _snapTargets.Add(0);
@@ -616,7 +672,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 for (int blockIndex = 0; blockIndex < layer.blocks.Count; blockIndex++)
                 {
                     SpriteTimelineBlock block = layer.blocks[blockIndex];
-                    if (block == null || block.durationMs <= 0 || (layerIndex == dragLayer && blockIndex == dragBlock))
+                    if (block == null || block.durationMs <= 0 || (layerIndex == dragLayer && blockIndex == dragBlock) || (exclude != null && exclude.Contains(block)))
                     {
                         continue;
                     }
@@ -665,6 +721,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             {
                 ScrubTo(current.mousePosition.x - ruler.x, current.alt);
                 current.Use();
+                return;
+            }
+
+            if (_dragMode == DragMode.GroupMove)
+            {
+                HandleGroupDrag(timeline, current, tracks);
                 return;
             }
 
@@ -737,8 +799,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     target.blocks.Add(block);
                     _dragLayer = targetLayer;
                     _dragBlock = target.blocks.Count - 1;
-                    _selectedLayer = _dragLayer;
-                    _selectedBlock = _dragBlock;
+                    SelectSingleBlock(_dragLayer, _dragBlock);
                     BuildSnapTargets(timeline, _dragLayer, _dragBlock);
                     _dragChanged = true;
                     _isResolveDirty = true;
@@ -755,11 +816,20 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             DragMode mode = _dragMode;
             SpriteTimelineBlock block = _dragBlockRef;
             _dragMode = DragMode.None;
-            _dragBlockRef = null;
             if (GUIUtility.hotControl != 0 && mode != DragMode.None)
             {
                 GUIUtility.hotControl = 0;
             }
+
+            //== 함께 옮기기는 따로 마칩니다(누른 블록 참조가 필요해 비우기 전에 부름).
+            if (mode == DragMode.GroupMove)
+            {
+                FinishGroupDrag();
+                _dragBlockRef = null;
+                return;
+            }
+
+            _dragBlockRef = null;
 
             if (mode == DragMode.None || mode == DragMode.Scrub || block == null || !_dragChanged || _asset == null)
             {
@@ -797,8 +867,18 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             block.startMs = finalStart;
             block.durationMs = finalDuration;
             block.clipOffsetMs = finalOffset;
-            _selectedLayer = currentLayerIndex;
-            _selectedBlock = currentLayer.blocks.IndexOf(block);
+
+            //== 옮기기는 그 블록 하나만 고르고, 길이 바꾸기는 번호가 그대로라 여러 개 선택을 유지합니다.
+            if (mode == DragMode.Move)
+            {
+                SelectSingleBlock(currentLayerIndex, currentLayer.blocks.IndexOf(block));
+            }
+            else
+            {
+                _selectedLayer = currentLayerIndex;
+                _selectedBlock = currentLayer.blocks.IndexOf(block);
+            }
+
             MarkEdited();
         }
 
@@ -923,8 +1003,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             timeline.layers.Add(new SpriteTimelineLayer { name = $"layer {timeline.layers.Count}", muted = false });
-            _selectedLayer = timeline.layers.Count - 1;
-            _selectedBlock = -1;
+            SelectSingleBlock(timeline.layers.Count - 1, -1);
             MarkEdited();
         }
 
@@ -949,6 +1028,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 _selectedLayer = from;
             }
 
+            //== 옆 레이어와 자리를 바꾸므로 선택한 블록의 레이어 번호도 서로 바꿉니다.
+            SwapSelectionLayers(from, to);
             MarkEdited();
         }
 
@@ -971,7 +1052,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             RecordUndo("레이어 삭제");
             timeline.layers.RemoveAt(layerIndex);
             _selectedLayer = -1;
+            RemoveSelectionLayer(layerIndex);
             _selectedBlock = -1;
+            SetPrimaryToLast();
             MarkEdited();
             GUIUtility.ExitGUI();
         }
@@ -979,7 +1062,11 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private void ShowTrackMenu(int layerIndex, int blockIndex, int timeMs)
         {
             GenericMenu menu = new GenericMenu();
-            if (blockIndex >= 0)
+            if (blockIndex >= 0 && BlockSelectionCount > 1 && IsBlockSelected(layerIndex, blockIndex))
+            {
+                AddSelectionMenuItems(menu);
+            }
+            else if (blockIndex >= 0)
             {
                 menu.AddItem(new GUIContent("블록 복제"), false, () => DuplicateBlock(layerIndex, blockIndex));
                 menu.AddItem(new GUIContent("블록 삭제"), false, () => DeleteBlock(layerIndex, blockIndex));
@@ -1033,8 +1120,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             layer.blocks.Add(block);
-            _selectedLayer = layerIndex;
-            _selectedBlock = layer.blocks.Count - 1;
+            SelectSingleBlock(layerIndex, layer.blocks.Count - 1);
             MarkEdited();
         }
 
@@ -1062,16 +1148,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             RecordUndo("블록 삭제");
             layer.blocks.RemoveAt(blockIndex);
-            if (_selectedLayer == layerIndex)
-            {
-                _selectedBlock = -1;
-            }
-
+            RemoveSelectionBlock(layerIndex, blockIndex);
             MarkEdited();
         }
 
-        //== Delete 로 고른 블록을 지우고(맥은 Cmd+Backspace 도), Ctrl/Cmd+D 로 복제하고, Space 로 재생합니다. 글자를 입력하는 중에는 하지 않습니다.
-        //== 그냥 Backspace 는 다른 곳을 고친다고 생각하고 누르는 일이 많아 블록을 지우지 않습니다.
+        //== Delete 로 고른 블록을 모두 지우고(맥은 Cmd+Backspace 도), Ctrl/Cmd+D 로 모두 복제하고, Ctrl/Cmd+A 로 모든 블록을 고르고, Esc 로 선택을 비우고, Space 로 재생합니다.
+        //== 글자를 입력하는 중에는 하지 않습니다. 그냥 Backspace 는 다른 곳을 고친다고 생각하고 누르는 일이 많아 블록을 지우지 않습니다.
         private void HandleKeyboard()
         {
             UnityEngine.Event current = UnityEngine.Event.current;
@@ -1080,26 +1162,34 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return;
             }
 
-            bool hasBlock = SelectedBlock != null;
+            SpriteTimeline timeline = SelectedTimeline;
+            bool hasBlock = BlockSelectionCount > 0;
             if (current.type == EventType.ValidateCommand || current.type == EventType.ExecuteCommand)
             {
                 bool isDelete = current.commandName == "SoftDelete" || current.commandName == "Delete";
                 bool isDuplicate = current.commandName == "Duplicate";
-                if (hasBlock && (isDelete || isDuplicate))
+                bool isSelectAll = current.commandName == "SelectAll";
+                if ((hasBlock && (isDelete || isDuplicate)) || (isSelectAll && timeline != null && HasAnyBlock(timeline)))
                 {
+                    current.Use();
                     if (current.type == EventType.ExecuteCommand)
                     {
                         if (isDelete)
                         {
-                            DeleteBlock(_selectedLayer, _selectedBlock);
+                            DeleteSelectedBlocks();
+                        }
+                        else if (isDuplicate)
+                        {
+                            DuplicateSelectedBlocks();
                         }
                         else
                         {
-                            DuplicateBlock(_selectedLayer, _selectedBlock);
+                            SelectAllBlocks(timeline);
                         }
-                    }
 
-                    current.Use();
+                        //== 블록 수나 오른쪽 패널 구성이 바뀌므로 이번 그리기를 끝냅니다.
+                        GUIUtility.ExitGUI();
+                    }
                 }
 
                 return;
@@ -1113,8 +1203,15 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             bool isMacDelete = current.keyCode == KeyCode.Backspace && current.command && Application.platform == RuntimePlatform.OSXEditor;
             if (hasBlock && (current.keyCode == KeyCode.Delete || isMacDelete))
             {
-                DeleteBlock(_selectedLayer, _selectedBlock);
                 current.Use();
+                DeleteSelectedBlocks();
+                GUIUtility.ExitGUI();
+            }
+            else if (hasBlock && current.keyCode == KeyCode.Escape && GUIUtility.hotControl == 0)
+            {
+                current.Use();
+                ClearBlockSelection();
+                GUIUtility.ExitGUI();
             }
             else if (current.keyCode == KeyCode.Space)
             {
