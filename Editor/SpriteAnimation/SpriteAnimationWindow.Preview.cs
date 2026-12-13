@@ -83,14 +83,26 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             DrawPreviewFrame(view);
 
             Rect eventsRect = new Rect(area.x, view.yMax + 2f, area.width, 38f);
-            GUI.Label(eventsRect, _recentEvents.Count > 0 ? "이벤트: " + string.Join(", ", _recentEvents) : "재생 중 발생한 이벤트가 여기에 보입니다.", EditorStyles.wordWrappedMiniLabel);
+            if (IsFrameViewActive)
+            {
+                DrawFrameViewInfo(eventsRect);
+            }
+            else
+            {
+                GUI.Label(eventsRect, _recentEvents.Count > 0 ? "이벤트: " + string.Join(", ", _recentEvents) : "재생 중 발생한 이벤트가 여기에 보입니다.", EditorStyles.wordWrappedMiniLabel);
+            }
         }
 
         //== 지금 애니메이션의 모든 프레임이 들어가는 범위로 배율을 정하고, 피벗을 한 점에 고정해 그립니다. 잘라 낸 시트에서도 흔들림 없이 보입니다.
         private void DrawPreviewFrame(Rect view)
         {
-            Sprite sprite = _previewState?.GetSprite(0);
-            if (!TryGetPreviewLayout(view, out Vector2 origin, out float scale))
+            //== 프레임 보기면 고른 프레임을 시트 전체 기준 배율로, 아니면 애니메이션의 지금 프레임을 그 애니메이션 기준 배율로 그립니다.
+            bool isFrameView = IsFrameViewActive;
+            SpriteFrame frame = isFrameView ? _sheet.GetFrame(PreviewFrameIndex) : _previewState?.GetFrame(0);
+            Sprite sprite = isFrameView ? frame?.sprite : _previewState?.GetSprite(0);
+            Vector2 origin;
+            float scale;
+            if (!(isFrameView ? TryGetFrameViewLayout(view, out origin, out scale) : TryGetPreviewLayout(view, out origin, out scale)))
             {
                 return;
             }
@@ -108,7 +120,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             EditorGUI.DrawRect(new Rect(origin.x - 6f, origin.y, 13f, 1f), pivotColor);
             EditorGUI.DrawRect(new Rect(origin.x, origin.y - 6f, 1f, 13f), pivotColor);
 
-            SpriteFrame frame = _previewState?.GetFrame(0);
             if (frame?.sockets != null)
             {
                 for (int i = 0; i < frame.sockets.Count; i++)
@@ -185,7 +196,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private void HandleSocketPlacement(Rect view, Vector2 origin, float scale)
         {
             UnityEngine.Event current = UnityEngine.Event.current;
-            if (!_isPlacingSocket || _isPlaying || current.type != EventType.MouseDown || current.button != 0 || !view.Contains(current.mousePosition))
+            //== 선택 범위 재생 중에는 보이는 프레임이 계속 바뀌므로 찍지 않습니다.
+            if (!_isPlacingSocket || _isPlaying || (_isRangePlaying && IsFrameViewActive) || current.type != EventType.MouseDown || current.button != 0 || !view.Contains(current.mousePosition))
             {
                 return;
             }
@@ -367,7 +379,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private void DrawSockets(Rect area)
         {
             GUILayout.BeginArea(area);
-            int frameIndex = _previewState != null ? _previewState.GetFrameIndex(0) : -1;
+            int frameIndex = PreviewFrameIndex;
             SerializedProperty sockets = GetSocketsProperty(frameIndex);
             if (sockets == null)
             {
@@ -382,7 +394,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 _selectedSocket = -1;
             }
 
-            if (_isPlaying)
+            if (_isPlaying || (_isRangePlaying && IsFrameViewActive))
             {
                 GUILayout.Label("재생 중에는 기준점을 편집할 수 없습니다. 정지하고 재생 위치 막대에서 칸을 고르세요.", EditorStyles.wordWrappedMiniLabel);
                 GUILayout.EndArea();
@@ -586,7 +598,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         private SerializedProperty GetSocketProperty(int socketIndex)
         {
-            SerializedProperty sockets = GetSocketsProperty(_previewState != null ? _previewState.GetFrameIndex(0) : -1);
+            SerializedProperty sockets = GetSocketsProperty(PreviewFrameIndex);
             return sockets != null && socketIndex >= 0 && socketIndex < sockets.arraySize ? sockets.GetArrayElementAtIndex(socketIndex) : null;
         }
 
@@ -596,6 +608,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         private void TogglePlay()
         {
+            //== 재생을 누르면 프레임 보기에서 애니메이션 보기로 돌아갑니다.
+            ExitFrameView();
             _isPlaying = !_isPlaying;
             if (_isPlaying)
             {
@@ -640,6 +654,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         //== 지금 고른 애니메이션으로 미리보기를 다시 시작합니다. keepTime 이면 보던 지점을 이어 갑니다.
         private void RestartPreview(bool keepTime = false)
         {
+            //== 시트를 바꾸거나 고치면 프레임 보기의 배율 범위도 다시 계산합니다.
+            _isFrameBoundsDirty = true;
             float time = keepTime ? PreviewTime : 0f;
             _previewState?.ClearAll();
             _recentEvents.Clear();
@@ -696,6 +712,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         private void UpdatePreview()
         {
+            UpdateRangePlayback();
             if (!_isPlaying || _previewState == null)
             {
                 return;

@@ -6,7 +6,8 @@ using Cocoa.Lib.SpriteAnimation;
 
 namespace Cocoa.Lib.Editor.SpriteAnimation
 {
-    //== 가운데 프레임 격자. 클릭, Ctrl/Cmd 클릭, Shift 클릭으로 고르고, 고른 프레임을 오른쪽 칸 목록으로 끌어다 놓습니다.
+    //== 가운데 프레임 격자. 클릭, Ctrl/Cmd 클릭, Shift 클릭(또는 방향키, Shift+방향키)으로 고르고, 고른 프레임을 오른쪽 칸 목록으로 끌어다 놓습니다.
+    //== 고르면 아래 미리보기가 그 프레임을 보여 줍니다(넘겨 보기는 SpriteAnimationWindow.FrameView.cs).
     public sealed partial class SpriteAnimationWindow
     {
         #region Constants
@@ -33,9 +34,18 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             Rect header = new Rect(area.x + 4f, area.y + 2f, area.width - 8f, EditorGUIUtility.singleLineHeight);
             DrawFrameHeader(header);
 
-            Rect gridArea = new Rect(area.x, header.yMax + 4f, area.width, area.height - header.height - 6f);
+            //== 사용법 한 줄. "새 애니메이션" 버튼은 바로 위 머리 줄에 있습니다.
+            Rect hint = new Rect(header.x, header.yMax + 1f, header.width, 14f);
+            GUI.Label(hint, FrameHint, EditorStyles.miniLabel);
+
+            Rect gridArea = new Rect(area.x, hint.yMax + 3f, area.width, area.yMax - hint.yMax - 5f);
             List<SpriteFrame> frames = _sheet.Frames;
             int columns = Mathf.Max(1, Mathf.FloorToInt((gridArea.width - 16f) / _cellSize));
+
+            //== 방향키 처리와 자동 스크롤이 쓰도록 이번 그리기의 격자 위치와 열 수를 남깁니다.
+            _lastGridArea = gridArea;
+            _gridColumns = columns;
+            _gridViewHeight = gridArea.height;
             int rows = Mathf.CeilToInt(frames.Count / (float)columns);
             float labelHeight = 14f;
             Rect content = new Rect(0f, 0f, gridArea.width - 16f, rows * (_cellSize + labelHeight));
@@ -65,8 +75,10 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             {
                 _selectedFrames.Clear();
                 _anchorFrame = -1;
+                ExitFrameView();
                 current.Use();
                 Repaint();
+                GUIUtility.ExitGUI();
             }
 
             if (current.type == EventType.MouseUp)
@@ -145,11 +157,30 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 else
                 {
                     SelectFrame(index, current.shift, EditorGUI.actionKey);
+
+                    //== 고른 프레임을 아래 미리보기에 보여 줍니다. Ctrl/Cmd 클릭으로 뺐으면 남은 것 중 가장 가까운 프레임을 보여 주고 기준으로 삼으며, 비었으면 애니메이션 보기로 돌아갑니다.
+                    if (_selectedFrames.Count == 0)
+                    {
+                        ExitFrameView();
+                    }
+                    else if (_selectedFrames.Contains(index))
+                    {
+                        ShowFrame(index);
+                    }
+                    else
+                    {
+                        int nearest = FindNearestSelectedFrame(index);
+                        _anchorFrame = nearest;
+                        ShowFrame(nearest);
+                    }
                 }
 
+                //== 끌기 시작 판단에 쓰도록 누른 칸을 남긴 뒤, 선택·화면 구성이 바뀌었으므로 이번 그리기를 끝냅니다.
                 _pressedFrame = index;
                 _pressPosition = current.mousePosition;
                 current.Use();
+                Repaint();
+                GUIUtility.ExitGUI();
             }
             else if (current.type == EventType.MouseDrag && _pressedFrame >= 0 && (current.mousePosition - _pressPosition).sqrMagnitude > 25f)
             {
@@ -196,6 +227,23 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             Repaint();
+        }
+
+        //== 고른 프레임 중 index 에 가장 가까운 것(같으면 앞쪽). 고른 것이 없으면 -1.
+        private int FindNearestSelectedFrame(int index)
+        {
+            int best = -1;
+            foreach (int selected in _selectedFrames)
+            {
+                int distance = Mathf.Abs(selected - index);
+                int bestDistance = best >= 0 ? Mathf.Abs(best - index) : int.MaxValue;
+                if (distance < bestDistance || (distance == bestDistance && selected < best))
+                {
+                    best = selected;
+                }
+            }
+
+            return best;
         }
 
         //== 고른 프레임 이름을 격자 순서대로 끌기 데이터에 담습니다. 칸 목록 위에 놓으면 추가됩니다.

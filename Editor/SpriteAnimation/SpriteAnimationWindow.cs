@@ -141,6 +141,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         private void OnGUI()
         {
+            //== 키보드 초점은 다른 컨트롤이 마우스 이벤트를 쓰기 전에 정합니다.
+            UpdateKeyboardFocus();
+
             //== 열어 둔 시트가 지워졌으면 붙잡고 있던 직렬화 객체를 놓습니다.
             if (_sheet == null && _serialized != null)
             {
@@ -175,6 +178,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 DrawDropHint(body);
                 return;
             }
+
+            //== 방향키는 다른 컨트롤보다 먼저 처리해 격자·칸 목록 넘겨 보기에만 쓰이게 합니다.
+            HandleNavigationKeys();
 
             //== 가운데 위: 접을 수 있는 시트 설정. 펼치면 프레임 격자를 아래로 밀어냅니다.
             Rect settingsHeader = new Rect(frameRect.x, frameRect.y, frameRect.width, SettingsHeaderHeight);
@@ -470,6 +476,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return;
             }
 
+            ExitFrameView();
             _selectedFrames.Clear();
             _selectedFrames.Add(frameIndex);
             _anchorFrame = frameIndex;

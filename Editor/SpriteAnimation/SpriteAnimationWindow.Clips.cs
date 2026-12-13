@@ -22,12 +22,16 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private int _pressedClip = -1;
         private Vector2 _pressedClipPosition;
 
+        //== 오른쪽 패널(BeginArea) 의 창 좌표 원점.
+        private Vector2 _clipPanelOrigin;
+
         #endregion
 
         #region Private Helpers - Clip Panel
 
         private void DrawClipPanel(Rect area)
         {
+            _clipPanelOrigin = new Vector2(area.x + 6f, area.y + 2f);
             GUILayout.BeginArea(new Rect(area.x + 6f, area.y + 2f, area.width - 10f, area.height - 4f));
 
             using (new EditorGUILayout.HorizontalScope())
@@ -130,6 +134,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             if (current.type == EventType.MouseDown && current.button == 0 && row.Contains(current.mousePosition))
             {
                 ClearFocus();
+
+                //== 애니메이션을 고르면 프레임 보기에서 애니메이션 보기로 돌아갑니다.
+                ExitFrameView();
                 _selectedClip = index;
                 _selectedClipFrame = -1;
                 _clipFrameList = null;
@@ -260,6 +267,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             //== 프레임 격자에서 끌어온 프레임을 놓으면 끝에 추가합니다.
             Rect dropArea = GUILayoutUtility.GetLastRect();
             HandleFrameDrop(dropArea);
+
+            //== 방향키 초점 판단에 쓰도록 칸 목록 위치를 창 좌표로 남깁니다(Layout 이벤트의 위치는 쓰지 않음).
+            if (UnityEngine.Event.current.type == EventType.Repaint)
+            {
+                _lastStepListArea = new Rect(dropArea.position + _clipPanelOrigin, dropArea.size);
+            }
         }
 
         private void BuildClipFrameList(SerializedProperty frames)
@@ -274,6 +287,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 onSelectCallback = list =>
                 {
                     ClearFocus();
+                    ExitFrameView();
                     _selectedClipFrame = list.index;
                     SeekPreviewToClipFrame(list.index);
                 },
