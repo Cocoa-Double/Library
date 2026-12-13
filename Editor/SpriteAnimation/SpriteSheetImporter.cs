@@ -139,6 +139,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 Debug.LogException(exception, sheet);
             }
 
+            //== 이 시트에 결과를 넣는 타임라인을 다시 굽습니다. 실패해도 가져오기는 성공으로 둡니다.
+            if (report.Success)
+            {
+                SpriteTimelineBaker.RebakeTimelinesFor(sheet, report);
+            }
+
             return report;
         }
 
@@ -207,7 +213,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             Dictionary<string, Sprite> sprites = WriteSprites(sheet, sheetPath, texture, document, report);
             UpdateFrames(sheet, document, sprites, report);
-            UpdateClips(sheet, document, report);
+            //== 이 시트에 결과를 넣는 타임라인 에셋은 가져오기마다 한 번만 찾습니다.
+            UpdateClips(sheet, document, SpriteTimelineBaker.FindAssetsFor(sheet), report);
 
             sheet.Pages.Clear();
             sheet.Pages.Add(texture);
@@ -370,12 +377,14 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             return found;
         }
 
+        //== 다른 에셋(타임라인)이 넣은 프레임은 다시 만든 프레임 뒤에 그대로 둡니다.
         private static void UpdateFrames(SpriteSheetAsset sheet, Document document, Dictionary<string, Sprite> sprites, SpriteSheetBaker.Report report)
         {
+            List<SpriteFrame> external = SpriteSheetBaker.TakeExternalFrames(sheet);
             Dictionary<string, SpriteFrame> previous = new Dictionary<string, SpriteFrame>(StringComparer.Ordinal);
             foreach (SpriteFrame frame in sheet.Frames)
             {
-                if (frame != null && !string.IsNullOrEmpty(frame.name) && !previous.ContainsKey(frame.name))
+                if (frame != null && !string.IsNullOrEmpty(frame.name) && !previous.ContainsKey(frame.name) && !external.Contains(frame))
                 {
                     previous.Add(frame.name, frame);
                 }
@@ -433,6 +442,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             report.Removed.AddRange(previous.Keys);
+            SpriteSheetBaker.AppendExternalFrames(frames, external, report);
             sheet.Frames.Clear();
             sheet.Frames.AddRange(frames);
 
@@ -440,13 +450,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             sheet.MarkDirty();
         }
 
-        private static void UpdateClips(SpriteSheetAsset sheet, Document document, SpriteSheetBaker.Report report)
+        private static void UpdateClips(SpriteSheetAsset sheet, Document document, List<SpriteTimelineAsset> timelineOwners, SpriteSheetBaker.Report report)
         {
             if (document.Tags.Count > 0)
             {
                 foreach (Tag tag in document.Tags)
                 {
-                    ApplyTag(sheet, document, tag, report);
+                    ApplyTag(sheet, document, tag, timelineOwners, report);
                 }
 
                 return;
@@ -467,6 +477,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             List<string> order = new List<string>();
             foreach (SpriteFrame frame in sheet.Frames)
             {
+                //== 다른 에셋(타임라인)이 넣은 프레임은 묶지 않습니다.
+                if (!frameByName.ContainsKey(frame.name))
+                {
+                    continue;
+                }
+
                 string key = TrailingNumber.Replace(frame.name, string.Empty);
                 string group = key.Length > 0 ? key.Replace('/', '_') : "new";
                 if (!groups.TryGetValue(group, out List<string> names))
@@ -504,7 +520,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         }
 
         //== 태그 하나를 애니메이션으로 옮깁니다. 가장 흔한 프레임 길이를 1 칸으로 보고 FPS 를 정합니다.
-        private static void ApplyTag(SpriteSheetAsset sheet, Document document, Tag tag, SpriteSheetBaker.Report report)
+        private static void ApplyTag(SpriteSheetAsset sheet, Document document, Tag tag, List<SpriteTimelineAsset> timelineOwners, SpriteSheetBaker.Report report)
         {
             int from = Mathf.Clamp(Mathf.Min(tag.From, tag.To), 0, document.Frames.Count - 1);
             int to = Mathf.Clamp(Mathf.Max(tag.From, tag.To), 0, document.Frames.Count - 1);
@@ -525,6 +541,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             int baseMs = MostCommonDuration(frames);
             SpriteClip clip = sheet.FindClip(tag.Name);
+
+            //== 타임라인이 만든 같은 이름의 애니메이션에 태그를 적용할 때는 그 타임라인의 소유를 풀고, 칸 이벤트를 물려받지 않고 새로 만듭니다.
+            bool fromTimeline = clip != null && SpriteTimelineBaker.ReleaseClipName(timelineOwners, tag.Name, report);
             if (clip == null)
             {
                 clip = new SpriteClip { name = tag.Name, loop = true };
@@ -538,7 +557,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             clip.loop = !tag.HasRepeat;
 
             //== 같은 위치의 칸에 있던 이벤트는 남깁니다.
-            List<SpriteClipFrame> previous = clip.frames ?? new List<SpriteClipFrame>();
+            List<SpriteClipFrame> previous = !fromTimeline && clip.frames != null ? clip.frames : new List<SpriteClipFrame>();
             List<SpriteClipFrame> rebuilt = new List<SpriteClipFrame>(frames.Count);
             for (int i = 0; i < frames.Count; i++)
             {
@@ -566,27 +585,64 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         private static int MostCommonDuration(List<Frame> frames)
         {
+            List<int> durations = new List<int>(frames.Count);
+            foreach (Frame frame in frames)
+            {
+                durations.Add(frame.DurationMs);
+            }
+
+            return ChooseBaseMs(durations);
+        }
+
+        /// <summary>
+        /// 칸 길이(ms) 목록에서 1 칸으로 볼 길이를 고릅니다. 0 이하는 빼며, 하나도 없으면 -1.
+        /// 가장 흔한 길이(같으면 짧은 쪽)를 쓰되, 가장 짧은 칸이 그 1/100 보다 짧으면(재생 시 칸 길이가 1/100 프레임 아래로 줄지 않아 늘어남) 모든 길이의 최대공약수를 씁니다.
+        /// 타임라인 굽기도 같은 규칙을 씁니다.
+        /// </summary>
+        internal static int ChooseBaseMs(List<int> durations)
+        {
             Dictionary<int, int> counts = new Dictionary<int, int>();
             int best = -1;
             int bestCount = 0;
-            foreach (Frame frame in frames)
+            int min = int.MaxValue;
+            int gcd = 0;
+            foreach (int duration in durations)
             {
-                if (frame.DurationMs <= 0)
+                if (duration <= 0)
                 {
                     continue;
                 }
 
-                counts.TryGetValue(frame.DurationMs, out int count);
+                min = Math.Min(min, duration);
+                gcd = Gcd(gcd, duration);
+                counts.TryGetValue(duration, out int count);
                 count++;
-                counts[frame.DurationMs] = count;
-                if (count > bestCount || (count == bestCount && frame.DurationMs < best))
+                counts[duration] = count;
+                if (count > bestCount || (count == bestCount && duration < best))
                 {
-                    best = frame.DurationMs;
+                    best = duration;
                     bestCount = count;
                 }
             }
 
+            if (best > 0 && (long)min * 100 < best)
+            {
+                best = gcd >= 1 ? gcd : Math.Min(best, min * 100);
+            }
+
             return best;
+        }
+
+        private static int Gcd(int a, int b)
+        {
+            while (b != 0)
+            {
+                int t = a % b;
+                a = b;
+                b = t;
+            }
+
+            return a;
         }
 
         private static void ConfigureTexture(string texturePath, Vector2Int size, SpriteSheetBakeSettings settings)

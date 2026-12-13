@@ -121,7 +121,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             foreach (string guid in guids)
             {
                 string path = AssetDatabase.GUIDToAssetPath(guid);
-                if (!seen.Add(path) || ownPages.Contains(path) || !path.StartsWith(folder + "/", StringComparison.Ordinal))
+                //== 타임라인 에셋이 구운 텍스처도 원본이 아니므로 뺍니다.
+                if (!seen.Add(path) || ownPages.Contains(path) || !path.StartsWith(folder + "/", StringComparison.Ordinal) || SpriteTimelineBaker.IsTimelinePage(path))
                 {
                     continue;
                 }
@@ -198,6 +199,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             finally
             {
                 EditorUtility.ClearProgressBar();
+            }
+
+            //== 이 시트에 결과를 넣는 타임라인을 다시 굽습니다. 실패해도 시트 굽기는 성공으로 둡니다.
+            if (report.Success)
+            {
+                SpriteTimelineBaker.RebakeTimelinesFor(sheet, report);
             }
 
             return report;
@@ -280,7 +287,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             sheet.Pages.Clear();
             sheet.Pages.AddRange(pages);
-            sheet.BakedSignature = ComputeSignature(sheet);
+            //== 이미 찾은 원본 목록으로 요약해 폴더를 다시 훑지 않습니다.
+            sheet.BakedSignature = ComputeSignature(sheet, paths);
             sheet.MarkDirty();
             EditorUtility.SetDirty(sheet);
             AssetDatabase.SaveAssets();
@@ -369,7 +377,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             return source;
         }
 
-        private static Color32[] ReadPixels(string path, out int width, out int height, Report report)
+        //== 타임라인 굽기도 같은 방법으로 원본 픽셀을 읽습니다.
+        internal static Color32[] ReadPixels(string path, out int width, out int height, Report report)
         {
             width = 0;
             height = 0;
@@ -762,7 +771,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
         }
 
-        private static void ConfigureImporter(string pagePath, Vector2Int size, SpriteSheetBakeSettings settings, bool isNew)
+        //== 타임라인 굽기도 같은 설정을 씁니다. newCompression 은 처음 만들 때만 정하는 압축이고, userData 를 주면 임포터에 그 표시를 남깁니다(타임라인 텍스처 소유 확인).
+        internal static void ConfigureImporter(string pagePath, Vector2Int size, SpriteSheetBakeSettings settings, bool isNew, TextureImporterCompression newCompression = TextureImporterCompression.Compressed, string userData = null)
         {
             if (!(AssetImporter.GetAtPath(pagePath) is TextureImporter importer))
             {
@@ -778,7 +788,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 importer.textureType = TextureImporterType.Default;
                 importer.alphaIsTransparency = true;
                 importer.sRGBTexture = true;
-                importer.textureCompression = TextureImporterCompression.Compressed;
+                importer.textureCompression = newCompression;
                 changed = true;
             }
 
@@ -829,6 +839,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     importer.SetPlatformTextureSettings(platformSettings);
                     changed = true;
                 }
+            }
+
+            if (userData != null && importer.userData != userData)
+            {
+                importer.userData = userData;
+                changed = true;
             }
 
             if (changed)
@@ -894,13 +910,14 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
         }
 
-        //== 프레임 목록을 이름 순으로 다시 만들고, 이름이 같은 예전 프레임의 기준점을 옮깁니다.
+        //== 프레임 목록을 이름 순으로 다시 만들고, 이름이 같은 예전 프레임의 기준점을 옮깁니다. 다른 에셋(타임라인)이 넣은 프레임은 뒤에 그대로 둡니다.
         private static void UpdateFrames(SpriteSheetAsset sheet, List<Unique> uniques, Report report)
         {
+            List<SpriteFrame> external = TakeExternalFrames(sheet);
             Dictionary<string, SpriteFrame> previous = new Dictionary<string, SpriteFrame>(StringComparer.Ordinal);
             foreach (SpriteFrame frame in sheet.Frames)
             {
-                if (frame != null && !string.IsNullOrEmpty(frame.name) && !previous.ContainsKey(frame.name))
+                if (frame != null && !string.IsNullOrEmpty(frame.name) && !previous.ContainsKey(frame.name) && !external.Contains(frame))
                 {
                     previous.Add(frame.name, frame);
                 }
@@ -942,8 +959,57 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             report.Removed.AddRange(previous.Keys);
+            AppendExternalFrames(frames, external, report);
             sheet.Frames.Clear();
             sheet.Frames.AddRange(frames);
+        }
+
+        /// <summary>스프라이트가 시트가 아닌 다른 에셋(타임라인 에셋)에 들어 있는 프레임. 시트를 다시 굽거나 가져와도 남깁니다.</summary>
+        internal static List<SpriteFrame> TakeExternalFrames(SpriteSheetAsset sheet)
+        {
+            List<SpriteFrame> external = new List<SpriteFrame>();
+            string sheetPath = AssetDatabase.GetAssetPath(sheet);
+            foreach (SpriteFrame frame in sheet.Frames)
+            {
+                if (frame == null || frame.sprite == null || string.IsNullOrEmpty(frame.name))
+                {
+                    continue;
+                }
+
+                string spritePath = AssetDatabase.GetAssetPath(frame.sprite);
+                if (!string.IsNullOrEmpty(spritePath) && spritePath != sheetPath)
+                {
+                    external.Add(frame);
+                }
+            }
+
+            return external;
+        }
+
+        /// <summary>다시 만든 프레임 뒤에 다른 에셋의 프레임을 붙입니다. 이름이 같으면 다시 만든 프레임을 남기고 알립니다.</summary>
+        internal static void AppendExternalFrames(List<SpriteFrame> frames, List<SpriteFrame> external, Report report)
+        {
+            if (external.Count == 0)
+            {
+                return;
+            }
+
+            HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (SpriteFrame frame in frames)
+            {
+                names.Add(frame.name);
+            }
+
+            foreach (SpriteFrame frame in external)
+            {
+                if (!names.Add(frame.name))
+                {
+                    report.Warnings.Add($"프레임 '{frame.name}' 이 다른 에셋({AssetDatabase.GetAssetPath(frame.sprite)})이 넣은 프레임과 이름이 같아 새로 만든 프레임을 씁니다. 그 에셋을 다시 구우면 이름 충돌을 알려 줍니다.");
+                    continue;
+                }
+
+                frames.Add(frame);
+            }
         }
 
         #endregion
