@@ -404,6 +404,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
             }
 
+            SpriteTimelineAsset owner = FindTimelineOwner(_sheet.Frames[frameIndex].name, false);
+            if (owner != null)
+            {
+                GUILayout.Label($"타임라인 '{owner.name}' 이 만든 프레임입니다. 고친 기준점은 다시 구우면 덮어써집니다.", EditorStyles.wordWrappedMiniLabel);
+            }
+
             _isPlacingSocket = GUILayout.Toggle(_isPlacingSocket, new GUIContent("미리보기 클릭으로 위치 찍기", "고른 기준점을 미리보기에서 클릭한 위치로 옮깁니다."), EditorStyles.miniButton);
 
             _socketScroll = EditorGUILayout.BeginScrollView(_socketScroll);

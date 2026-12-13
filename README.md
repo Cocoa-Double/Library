@@ -264,6 +264,7 @@ if (_animator.TryGetSocketPosition("muzzle", out Vector3 muzzle))   //== 프레�
 1. 프레임 이미지 폴더를 우클릭해 `Create > Cocoa > Lib > Sprite Sheet from Folder`, 또는 JSON 을 우클릭해 `Sprite Sheet from JSON` 으로 시트를 만듭니다.
 2. `Cocoa > Lib > Sprite Animation` 창(시트 더블클릭)에서 프레임을 골라 애니메이션을 만들고, 칸 길이, 이벤트, 기준점을 편집합니다.
 3. 월드 오브젝트에는 `SpriteSheetAnimator`, UI 에는 `SpriteSheetGraphic` 을 붙이고 시트를 지정합니다.
+4. (선택) 시트를 우클릭해 `Create > Cocoa > Lib > Sprite Timeline for Sheet` 로 타임라인 에셋을 만들고, `Cocoa > Lib > Sprite Timeline` 창(에셋 더블클릭)에서 애니메이션과 프레임을 레이어로 겹쳐(예: 숨쉬기 위에 눈 깜빡임) 새 애니메이션으로 굽습니다. 결과는 같은 시트의 평범한 프레임과 애니메이션이라 재생 코드는 그대로입니다. 새 타임라인은 반복이 켜져 있으니, 한 번만 재생할 애니메이션(예: `idle_breath_blink`)은 왼쪽 패널의 반복을 끄고 구우세요.
 
 - 재생 상태(`SpriteAnimationState`)는 렌더러와 분리돼 있고, 애니메이터마다 Update 를 두지 않고 티커 하나가 LateUpdate 에서 모두 진행합니다.
 - 프레임이 한 번에 여러 칸을 지나쳐도 사이 칸의 이벤트를 시간 순서대로 한 번씩 보냅니다. 앱 복귀 직후처럼 반복이 많이 밀리면 오래된 바퀴의 이벤트는 건너뜁니다.

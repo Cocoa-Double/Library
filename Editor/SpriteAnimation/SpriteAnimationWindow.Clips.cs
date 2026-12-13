@@ -60,6 +60,20 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     EditorGUILayout.HelpBox("이름이 비었거나 다른 애니메이션과 겹쳐 미리보기와 재생이 되지 않습니다. 이름을 고치세요.", MessageType.Warning);
                 }
 
+                SpriteTimelineAsset owner = SelectedClip != null ? FindTimelineOwner(SelectedClip.name, true) : null;
+                if (owner != null)
+                {
+                    using (new EditorGUILayout.HorizontalScope())
+                    {
+                        EditorGUILayout.HelpBox($"타임라인 '{owner.name}' 이 구워 만든 애니메이션입니다. 여기서 고친 내용은 타임라인을 다시 구우면 덮어써집니다.", MessageType.Info);
+                        if (GUILayout.Button(new GUIContent("열기", "타임라인 창에서 엽니다."), GUILayout.Width(40f), GUILayout.Height(38f)))
+                        {
+                            SpriteTimelineWindow.Open(owner);
+                            GUIUtility.ExitGUI();
+                        }
+                    }
+                }
+
                 DrawClipSettings(clipProperty);
                 EditorGUILayout.Space(4f);
                 DrawClipFrames(clipProperty);

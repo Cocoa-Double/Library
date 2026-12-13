@@ -30,8 +30,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private SerializedProperty _pages;
         private bool _isStale;
         private int _sourceCount;
+
+        //== 마지막으로 찾은 원본 이미지 경로. 설정 칸을 고칠 때는 폴더를 다시 훑지 않고 이것으로 요약만 다시 계산합니다.
+        private List<string> _sources = new List<string>();
         private SpriteSheetBaker.Report _lastReport;
         private bool _showFrames;
+        private List<SpriteTimelineAsset> _timelineAssets = new List<SpriteTimelineAsset>();
 
         #endregion
 
@@ -45,12 +49,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             _clips = serializedObject.FindProperty("_clips");
             _pages = serializedObject.FindProperty("_pages");
             RefreshStatus();
-            EditorApplication.projectChanged += RefreshStatus;
+            EditorApplication.projectChanged += ScheduleRefresh;
         }
 
         private void OnDisable()
         {
-            EditorApplication.projectChanged -= RefreshStatus;
+            EditorApplication.projectChanged -= ScheduleRefresh;
+            EditorApplication.delayCall -= RefreshStatus;
         }
 
         public override void OnInspectorGUI()
@@ -65,6 +70,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             EditorGUILayout.HelpBox($"애니메이션 {sheet.Clips.Count} 개, 프레임 {sheet.Frames.Count} 개. 애니메이션과 이벤트, 기준점은 편집 창에서 다룹니다(메뉴 Cocoa > Lib > Sprite Animation, 또는 시트 더블클릭).", MessageType.None);
+            DrawTimelineOwners(sheet);
             EditorGUILayout.Space();
 
             DrawBakeSection(sheet);
@@ -175,7 +181,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             if (EditorGUI.EndChangeCheck())
             {
                 serializedObject.ApplyModifiedProperties();
-                RefreshStatus();
+                RefreshSignature();
             }
 
             DrawStatus(sheet);
@@ -197,6 +203,35 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             DrawReport(_lastReport);
+        }
+
+        //== 타임라인 에셋이 이 시트에 넣은 애니메이션과 프레임을 알립니다. 그 결과는 타임라인을 다시 구우면 덮어써집니다.
+        private void DrawTimelineOwners(SpriteSheetAsset sheet)
+        {
+            foreach (SpriteTimelineAsset asset in _timelineAssets)
+            {
+                if (asset == null)
+                {
+                    continue;
+                }
+
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUILayout.HelpBox($"타임라인 '{asset.name}' 이 만든 애니메이션 {asset.OwnedClips.Count} 개, 프레임 {asset.OwnedFrames.Count} 개가 들어 있습니다. 시트를 다시 굽거나 가져오면 함께 다시 굽습니다.", MessageType.None);
+                    if (GUILayout.Button(new GUIContent("열기", "타임라인 창에서 엽니다."), GUILayout.Width(44f), GUILayout.Height(38f)))
+                    {
+                        EditorGUIUtility.PingObject(asset);
+                        SpriteTimelineWindow.Open(asset);
+                        GUIUtility.ExitGUI();
+                    }
+                }
+            }
+
+            if (_timelineAssets.Count == 0 && GUILayout.Button(new GUIContent("타임라인 만들기", "이 시트의 애니메이션을 레이어로 겹쳐 새 애니메이션을 굽는 타임라인 에셋을 만듭니다."), EditorStyles.miniButton))
+            {
+                SpriteTimelineWindow.OpenForSheet(sheet);
+                GUIUtility.ExitGUI();
+            }
         }
 
         private void DrawStatus(SpriteSheetAsset sheet)
@@ -269,16 +304,37 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
         }
 
+        //== 굽기와 저장처럼 프로젝트 변경이 몰려도 한 번만 다시 계산합니다.
+        private void ScheduleRefresh()
+        {
+            EditorApplication.delayCall -= RefreshStatus;
+            EditorApplication.delayCall += RefreshStatus;
+        }
+
+        //== 원본 목록과 타임라인 에셋을 다시 찾고 요약을 다시 계산합니다. JSON 에서 가져온 시트는 폴더를 훑지 않습니다.
         private void RefreshStatus()
         {
-            if (target == null)
+            if (this == null || target == null)
             {
                 return;
             }
 
             SpriteSheetAsset sheet = (SpriteSheetAsset)target;
-            List<string> sources = SpriteSheetBaker.FindSourceImages(sheet);
-            _sourceCount = sources.Count;
+            _timelineAssets = SpriteTimelineBaker.FindAssetsFor(sheet);
+            _sources = SpriteSheetBaker.IsImported(sheet) ? new List<string>() : SpriteSheetBaker.FindSourceImages(sheet);
+            _sourceCount = _sources.Count;
+            RefreshSignature();
+        }
+
+        //== 이미 찾은 원본 목록으로 다시 굽기 필요 여부만 다시 계산합니다.
+        private void RefreshSignature()
+        {
+            if (this == null || target == null)
+            {
+                return;
+            }
+
+            SpriteSheetAsset sheet = (SpriteSheetAsset)target;
             if (SpriteSheetBaker.IsImported(sheet))
             {
                 _isStale = SpriteSheetBaker.IsStale(sheet);
@@ -286,8 +342,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             else
             {
                 _isStale = !string.IsNullOrEmpty(sheet.BakeSettings.sourceFolder)
-                    && (string.IsNullOrEmpty(sheet.BakedSignature) || sheet.BakedSignature != SpriteSheetBaker.ComputeSignature(sheet, sources));
+                    && (string.IsNullOrEmpty(sheet.BakedSignature) || sheet.BakedSignature != SpriteSheetBaker.ComputeSignature(sheet, _sources));
             }
+
             Repaint();
         }
 

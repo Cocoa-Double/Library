@@ -42,6 +42,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private HashSet<SpriteSheetAsset> _staleSheets = new HashSet<SpriteSheetAsset>();
         private bool _isListChanged;
 
+        //== 지금 시트에 결과를 넣는 타임라인 에셋. 그 결과 애니메이션과 프레임을 고치면 다시 구울 때 덮어써지므로 알립니다.
+        private List<SpriteTimelineAsset> _timelineOwners = new List<SpriteTimelineAsset>();
+
         #endregion
 
         #region Public API
@@ -349,6 +352,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             _sheets.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.name, b.name));
+            _timelineOwners = SpriteTimelineBaker.FindAssetsFor(_sheet);
             Repaint();
         }
 
@@ -375,6 +379,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private void BindSheet()
         {
             _serialized = _sheet != null ? new SerializedObject(_sheet) : null;
+            _timelineOwners = SpriteTimelineBaker.FindAssetsFor(_sheet);
             _clipFrameList = null;
             ClampSelection();
             RestartPreview();
@@ -451,6 +456,20 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 SpriteClip clip = SelectedClip;
                 return clip != null && !string.IsNullOrEmpty(clip.name) && _sheet.FindClip(clip.name) == clip;
             }
+        }
+
+        //== 이 이름의 애니메이션(isClip) 또는 프레임을 만든 타임라인 에셋. 없으면 null.
+        private SpriteTimelineAsset FindTimelineOwner(string name, bool isClip)
+        {
+            foreach (SpriteTimelineAsset owner in _timelineOwners)
+            {
+                if (owner != null && (isClip ? owner.OwnsClip(name) : owner.OwnsFrame(name)))
+                {
+                    return owner;
+                }
+            }
+
+            return null;
         }
 
         private static void DrawSeparator(Rect rect)
