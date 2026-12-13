@@ -228,7 +228,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 using (new EditorGUI.DisabledScope(_sheet == null))
                 {
                     bool isStale = _sheet != null && _staleSheets.Contains(_sheet);
-                    string bakeLabel = SpriteSheetBaker.IsImported(_sheet) ? "다시 가져오기" : "다시 굽기";
+                    SpriteSheetSourceKind bakeKind = SpriteSheetBaker.GetSourceKind(_sheet);
+                    string bakeLabel = bakeKind == SpriteSheetSourceKind.Json ? "다시 가져오기" : (bakeKind == SpriteSheetSourceKind.Sliced ? "다시 읽기" : "다시 굽기");
                     if (GUILayout.Button(new GUIContent(isStale ? bakeLabel + " ●" : bakeLabel, isStale ? "원본이나 설정이 바뀌어 다시 구워야 합니다." : "원본으로 다시 만듭니다."), EditorStyles.toolbarButton, GUILayout.Width(84f)))
                     {
                         BakeCurrent();

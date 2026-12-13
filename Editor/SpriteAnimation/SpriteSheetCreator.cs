@@ -41,6 +41,15 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         /// <summary>첫 그림(격자는 칸)의 높이(픽셀). "키 1 유닛" PPU 제안에 씁니다. 모르면 0.</summary>
         public int FirstImageHeight;
+
+        /// <summary>이미 나눈 텍스처의 스프라이트(이름 순). 종류가 Sliced 일 때 개수와 미리보기에 씁니다.</summary>
+        public readonly List<Sprite> SlicedSprites = new List<Sprite>();
+
+        /// <summary>이미 나눈 텍스처로 만드는 기본 애니메이션의 FPS.</summary>
+        public float SlicedFps = 10f;
+
+        /// <summary>이미 나눈 텍스처로 만드는 기본 애니메이션을 반복할지.</summary>
+        public bool SlicedLoop = true;
     }
 
     /// <summary>이번 만들기 시도에서 새로 만든 경로. 실패하거나 취소하면 지웁니다.</summary>
@@ -246,17 +255,47 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return SpriteSheetSourceKind.Images;
             }
 
+            //== 나눈 텍스처 둘 이상(그 스프라이트들을 함께 끈 경우 포함)은 파일 목록으로 섞지 않고 한 장씩 만들게 합니다.
+            if (images > 1)
+            {
+                int sliced = 0;
+                foreach (string path in assetPaths)
+                {
+                    if (SpriteSheetBaker.IsSlicedTexture(path))
+                    {
+                        sliced++;
+                    }
+                }
+
+                if (sliced >= 2)
+                {
+                    error = "나눈 텍스처는 한 번에 하나씩 시트로 만들 수 있습니다.";
+                    return SpriteSheetSourceKind.None;
+                }
+            }
+
             return images == 1 ? SpriteSheetSourceKind.Images : SpriteSheetSourceKind.Files;
         }
 
         /// <summary>같은 경로들로 고를 수 있는 원본 종류. 이미지만 놓았으면 파일 목록(한 장이 한 프레임)과 격자 시트(한 장이 애니메이션 하나) 중에서 고릅니다.</summary>
         public static List<SpriteSheetSourceKind> GetCompatibleKinds(SpriteSheetCreateRequest request)
         {
-            List<SpriteSheetSourceKind> kinds = new List<SpriteSheetSourceKind> { request.Kind };
+            List<SpriteSheetSourceKind> kinds = new List<SpriteSheetSourceKind>();
             bool onlyImages = request.Paths.Count > 0 && request.Paths.TrueForAll(IsImagePath);
+            if (request.Paths.Count == 1 && SpriteSheetBaker.IsSlicedTexture(request.Paths[0]))
+            {
+                kinds.Add(SpriteSheetSourceKind.Sliced);
+            }
+
             if (onlyImages)
             {
-                kinds.Add(request.Kind == SpriteSheetSourceKind.Files ? SpriteSheetSourceKind.Images : SpriteSheetSourceKind.Files);
+                kinds.Add(request.Paths.Count == 1 ? SpriteSheetSourceKind.Images : SpriteSheetSourceKind.Files);
+                kinds.Add(request.Paths.Count == 1 ? SpriteSheetSourceKind.Files : SpriteSheetSourceKind.Images);
+            }
+
+            if (!kinds.Contains(request.Kind))
+            {
+                kinds.Insert(0, request.Kind);
             }
 
             return kinds;
@@ -270,6 +309,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 case SpriteSheetSourceKind.Folder: return "이미지 폴더";
                 case SpriteSheetSourceKind.Files: return "이미지 여러 장 (한 장이 한 프레임)";
                 case SpriteSheetSourceKind.Images: return "GIF · 격자 시트 (파일마다 애니메이션 하나)";
+                case SpriteSheetSourceKind.Sliced: return "이미 나눈 스프라이트 그대로 쓰기 (Sprite Editor)";
                 case SpriteSheetSourceKind.Json: return "Aseprite / TexturePacker JSON";
                 default: return "(없음)";
             }
@@ -287,7 +327,17 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             SpriteSheetCreateRequest request = new SpriteSheetCreateRequest { Kind = kind };
             foreach (string path in assetPaths)
             {
-                request.Paths.Add(path.Replace('\\', '/').TrimEnd('/'));
+                string normalized = path.Replace('\\', '/').TrimEnd('/');
+                if (!request.Paths.Contains(normalized))
+                {
+                    request.Paths.Add(normalized);
+                }
+            }
+
+            //== Sprite Editor 에서 이미 나눈 텍스처 한 장(또는 그 스프라이트들을 끈 것)은 나눈 그대로 쓰는 것이 기본입니다. 격자로 바꿀 수도 있습니다.
+            if (request.Paths.Count == 1 && SpriteSheetBaker.IsSlicedTexture(request.Paths[0]))
+            {
+                request.Kind = SpriteSheetSourceKind.Sliced;
             }
 
             //== JSON 과 함께 놓은 텍스처는 JSON 이 찾으므로 JSON 만 남깁니다.
@@ -347,6 +397,16 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 {
                     request.Images.Add(CreateImageSource(path, used));
                 }
+            }
+
+            request.SlicedSprites.Clear();
+            if (request.Kind == SpriteSheetSourceKind.Sliced)
+            {
+                request.SlicedSprites.AddRange(SpriteSheetBaker.LoadSlicedSprites(first));
+                Rect rect = request.SlicedSprites.Count > 0 ? request.SlicedSprites[0].rect : new Rect();
+                request.PixelArt = rect.width > 0f && Mathf.Max(rect.width, rect.height) <= PixelArtMaxSide;
+                request.FirstImageHeight = Mathf.RoundToInt(rect.height);
+                return;
             }
 
             //== 작은 그림은 도트로 봅니다. 폴더는 안의 첫 이미지, 격자는 칸 크기를 봅니다.
@@ -505,6 +565,11 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     }
 
                     break;
+
+                case SpriteSheetSourceKind.Sliced:
+                    //== 굽지 않으므로 피벗·PPU 는 Sprite Editor 의 값을 씁니다. 도트면 첫 다시 읽기에서 원본 텍스처 임포트 설정을 한 번 바꿉니다.
+                    settings.slicedTexture = request.Paths[0];
+                    break;
             }
 
             AssetDatabase.CreateAsset(sheet, path);
@@ -513,6 +578,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             if (!report.Success)
             {
                 error = report.Error;
+
+                //== 나눈 텍스처의 임포트 설정을 이미 바꿨다면 시트를 지우기 전에 원래 값으로 되돌립니다.
+                SpriteSheetBaker.RestoreSlicedImport(settings);
                 foreach (string file in Directory.GetFiles(FileUtil.GetPhysicalPath(folder)))
                 {
                     if (!before.Contains(file) && file.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
@@ -529,6 +597,29 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             if (sheet.Clips.Count == 0 && (request.Kind == SpriteSheetSourceKind.Folder || request.Kind == SpriteSheetSourceKind.Files))
             {
                 CreateDefaultClips(sheet);
+            }
+            else if (sheet.Clips.Count == 0 && request.Kind == SpriteSheetSourceKind.Sliced)
+            {
+                CreateDefaultClips(sheet, request.SlicedFps > 0f ? request.SlicedFps : 10f, request.SlicedLoop);
+            }
+
+            return sheet;
+        }
+
+        /// <summary>이미 나눈 텍스처로 시트를 만듭니다(우클릭 메뉴용). 텍스처 옆에 만들고 기본 애니메이션은 FPS 10, 반복입니다. 실패하면 창을 띄우고 null.</summary>
+        public static SpriteSheetAsset CreateFromSlicedTexture(string texturePath)
+        {
+            SpriteSheetCreateRequest request = CreateRequest(new List<string> { texturePath }, out string error);
+            if (request != null)
+            {
+                //== 메뉴로 만들 때는 "원본 텍스처 임포트 설정을 바꿉니다" 안내를 보지 못하므로 도트를 끄고 만듭니다.
+                request.PixelArt = false;
+            }
+
+            SpriteSheetAsset sheet = request != null && request.Kind == SpriteSheetSourceKind.Sliced ? Create(request, out _, out error) : null;
+            if (sheet == null)
+            {
+                EditorUtility.DisplayDialog("시트 만들기 실패", error ?? "Sprite Mode 가 Multiple 이고 나눈 스프라이트가 있는 텍스처를 골라 주세요.", "확인");
             }
 
             return sheet;
@@ -557,6 +648,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             if (sheet == null || SpriteSheetBaker.IsImported(sheet))
             {
                 error = "JSON 에서 가져온 시트에는 GIF·이미지를 더할 수 없습니다. 새 시트를 만드세요.";
+                return 0;
+            }
+
+            if (SpriteSheetBaker.GetSourceKind(sheet) == SpriteSheetSourceKind.Sliced)
+            {
+                error = "이미 나눈 스프라이트를 그대로 쓰는 시트는 굽지 않으므로 GIF·이미지를 더할 수 없습니다. 새 시트를 만드세요.";
                 return 0;
             }
 
@@ -615,6 +712,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// </summary>
         public static int CreateDefaultClips(SpriteSheetAsset sheet)
         {
+            return CreateDefaultClips(sheet, 0f, true);
+        }
+
+        /// <summary>CreateDefaultClips 와 같고, 만든 애니메이션의 FPS(0 이하면 시트 기본값)와 반복을 정합니다.</summary>
+        public static int CreateDefaultClips(SpriteSheetAsset sheet, float fps, bool loop)
+        {
             Dictionary<string, List<string>> groups = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             List<string> order = new List<string>();
             List<string> all = new List<string>();
@@ -647,14 +750,14 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             {
                 if (groups[key].Count >= 2 && sheet.FindClip(key) == null)
                 {
-                    sheet.Clips.Add(MakeClip(key, groups[key]));
+                    sheet.Clips.Add(MakeClip(key, groups[key], fps, loop));
                     created++;
                 }
             }
 
             if (created == 0 && all.Count > 0 && sheet.FindClip(sheet.name) == null)
             {
-                sheet.Clips.Add(MakeClip(sheet.name, all));
+                sheet.Clips.Add(MakeClip(sheet.name, all, fps, loop));
                 created++;
             }
 
@@ -870,6 +973,11 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
             }
 
+            if (request.Kind == SpriteSheetSourceKind.Sliced && !SpriteSheetBaker.IsSlicedTexture(request.Paths[0]))
+            {
+                return $"'{Path.GetFileName(request.Paths[0])}' 은 Sprite Mode 가 Multiple 이 아니거나 나눈 스프라이트가 없습니다. 격자 시트로 바꾸거나 Sprite Editor 에서 나누세요.";
+            }
+
             if (request.Kind == SpriteSheetSourceKind.Images)
             {
                 SpriteSheetBakeSettings settings = new SpriteSheetBakeSettings();
@@ -952,10 +1060,10 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             return grid;
         }
 
-        private static SpriteClip MakeClip(string name, List<string> frameNames)
+        private static SpriteClip MakeClip(string name, List<string> frameNames, float fps, bool loop)
         {
             frameNames.Sort(NaturalStringComparer.Instance);
-            SpriteClip clip = new SpriteClip { name = name, fps = 0f, loop = true };
+            SpriteClip clip = new SpriteClip { name = name, fps = Mathf.Max(0f, fps), loop = loop };
             foreach (string frameName in frameNames)
             {
                 clip.frames.Add(new SpriteClipFrame { frame = frameName, duration = 1f });

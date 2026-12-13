@@ -66,6 +66,10 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private string _lastReportText;
         private MessageType _lastReportType;
         private string _validationError;
+
+        //== 이미 나눈 텍스처의 스프라이트 수. Refresh 에서만 다시 셉니다.
+        private int _slicedCount;
+        private GUIContent _slicedLabel;
         private string _addError;
 
         //== GIF·이미지마다 설명 줄(GIF 길이, 격자 칸 수). Refresh 와 그 칸을 고쳤을 때만 다시 만듭니다.
@@ -131,6 +135,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         public void Refresh()
         {
             _sources = _sheet != null ? SpriteSheetBaker.FindSourceImages(_sheet) : new List<string>();
+            _slicedCount = _sheet != null && SpriteSheetBaker.GetSourceKind(_sheet) == SpriteSheetSourceKind.Sliced ? SpriteSheetBaker.LoadSlicedSprites(_sheet.BakeSettings.slicedTexture).Count : 0;
+            _slicedLabel = new GUIContent($"원본 텍스처 (이미 나눈 스프라이트 {_slicedCount}개)", "Sprite Editor 에서 나눈(Sprite Mode = Multiple) 텍스처. 굽지 않고 그 스프라이트를 그대로 프레임으로 씁니다.");
             UpdateImageInfos();
             RefreshSignature();
         }
@@ -159,6 +165,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     break;
                 case SpriteSheetSourceKind.Images:
                     break;
+                case SpriteSheetSourceKind.Sliced:
+                    return DrawSliced(serializedObject, settings);
                 default:
                     //== 폴더 시트도 JSON 을 넣으면 JSON 가져오기로 바뀝니다(예전 인스펙터와 같음).
                     DrawJsonField(serializedObject, settings);
@@ -281,7 +289,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             List<string> lines = new List<string>
             {
-                $"프레임 {report.FrameCount} 개 (텍스처에 들어간 이미지 {report.UniqueCount} 개), 텍스처 {report.PageCount} 장."
+                report.PageCount == 0 && report.FrameCount > 0
+                    ? $"프레임 {report.FrameCount} 개 (원본 텍스처의 스프라이트를 그대로 씀)."
+                    : $"프레임 {report.FrameCount} 개 (텍스처에 들어간 이미지 {report.UniqueCount} 개), 텍스처 {report.PageCount} 장."
             };
 
             if (report.Added.Count > 0)
@@ -397,6 +407,102 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             EditorGUILayout.LabelField("프레임 이미지를 더하거나 빼려면 Sprite Animation 창에 다시 끌어다 놓아 새 시트를 만드세요. GIF·격자 시트는 아래에서 더할 수 있습니다.", EditorStyles.wordWrappedMiniLabel);
+        }
+
+        #endregion
+
+        #region Private Helpers - Sliced
+
+        //== 이미 나눈 텍스처 시트: 텍스처, Sprite Editor 열기, 도트(원본 임포트 설정을 바꾼다는 안내), 상태, "다시 읽기". 배치·피벗·PPU 설정은 쓰지 않습니다.
+        private bool DrawSliced(SerializedObject serializedObject, SerializedProperty settings)
+        {
+            SerializedProperty textureProperty = settings.FindPropertyRelative("slicedTexture");
+            Texture2D texture = AssetDatabase.LoadAssetAtPath<Texture2D>(textureProperty.stringValue);
+            EditorGUI.BeginChangeCheck();
+            Texture2D picked = (Texture2D)EditorGUILayout.ObjectField(_slicedLabel, texture, typeof(Texture2D), false);
+            if (EditorGUI.EndChangeCheck() && picked != null)
+            {
+                string path = AssetDatabase.GetAssetPath(picked);
+                if (SpriteSheetBaker.IsSlicedTexture(path))
+                {
+                    textureProperty.stringValue = path;
+                    serializedObject.ApplyModifiedProperties();
+                    Refresh();
+                }
+                else
+                {
+                    _addError = "Sprite Mode 가 Multiple 이고 나눈 스프라이트가 있는 텍스처를 넣어 주세요.";
+                }
+            }
+
+            if (texture == null)
+            {
+                EditorGUILayout.HelpBox($"원본 텍스처 '{textureProperty.stringValue}' 을 찾을 수 없습니다. 옮기거나 이름을 바꿨다면 다시 넣어 주세요.", MessageType.Error);
+            }
+
+            using (new EditorGUI.DisabledScope(texture == null))
+            {
+                if (GUILayout.Button(new GUIContent("Sprite Editor 열기", "원본 텍스처를 고르고 Sprite Editor 를 엽니다. 나누기를 바꾸고 Apply 한 뒤 \"다시 읽기\" 를 누르세요."), EditorStyles.miniButton))
+                {
+                    Selection.activeObject = texture;
+                    EditorGUIUtility.PingObject(texture);
+                    if (!EditorApplication.ExecuteMenuItem("Window/2D/Sprite Editor"))
+                    {
+                        _addError = "Sprite Editor 메뉴를 찾지 못했습니다. 텍스처 인스펙터의 Sprite Editor 버튼을 누르세요(2D Sprite 패키지 필요).";
+                    }
+
+                    GUIUtility.ExitGUI();
+                }
+            }
+
+            if (_addError != null)
+            {
+                EditorGUILayout.HelpBox(_addError, MessageType.Error);
+            }
+
+            //== 도트는 다음 다시 읽기에서 원본 텍스처의 필터·압축·밉맵을 한 번 바꿉니다(나누기는 그대로).
+            SerializedProperty pixelArt = settings.FindPropertyRelative("pixelArt");
+            EditorGUI.BeginChangeCheck();
+            bool isPixelArt = EditorGUILayout.Toggle(new GUIContent("도트 (픽셀 아트)", "켜면 다시 읽을 때 원본 텍스처의 임포트 설정을 Point 필터, 압축 없음, 밉맵 끔으로 바꾸고, 끄면 도트를 켜기 전의 원래 설정으로 되돌립니다(남긴 값이 없으면 바꾸지 않음)."), pixelArt.boolValue);
+            if (EditorGUI.EndChangeCheck())
+            {
+                pixelArt.boolValue = isPixelArt;
+                settings.FindPropertyRelative("filterMode").intValue = (int)(isPixelArt ? FilterMode.Point : FilterMode.Bilinear);
+                serializedObject.ApplyModifiedProperties();
+                RefreshSignature();
+            }
+
+            if (pixelArt.boolValue != settings.FindPropertyRelative("appliedPixelArt").boolValue)
+            {
+                EditorGUILayout.HelpBox("다시 읽을 때 원본 텍스처 임포트 설정을 바꿉니다" + (pixelArt.boolValue ? "(Point 필터, 압축 없음, 밉맵 끔. 원래 값은 남겨 둡니다)." : "(도트를 켜기 전의 필터·압축·밉맵으로 되돌림).") + " 나눈 스프라이트와 피벗은 그대로입니다.", MessageType.Info);
+            }
+
+            EditorGUILayout.LabelField("피벗과 PPU 는 Sprite Editor 와 텍스처 임포트 설정의 값을 씁니다. 애니메이션은 이 창의 프레임 격자에서 범위를 골라 나누세요.", EditorStyles.wordWrappedMiniLabel);
+
+            if (_isStale)
+            {
+                EditorGUILayout.HelpBox(string.IsNullOrEmpty(_sheet.BakedSignature) ? "아직 읽지 않았습니다." : "원본 텍스처나 나누기가 바뀌었습니다. 다시 읽으세요.", MessageType.Warning);
+            }
+            else
+            {
+                EditorGUILayout.HelpBox($"최신 상태입니다. 프레임 {_sheet.Frames.Count} 개.", MessageType.None);
+            }
+
+            bool baked = false;
+            if (GUILayout.Button(_isStale ? "다시 읽기 (필요)" : "다시 읽기", GUILayout.Height(26f)))
+            {
+                serializedObject.ApplyModifiedProperties();
+                Bake();
+                serializedObject.Update();
+                baked = true;
+            }
+
+            if (_lastReportText != null)
+            {
+                EditorGUILayout.HelpBox(_lastReportText, _lastReportType);
+            }
+
+            return baked;
         }
 
         #endregion

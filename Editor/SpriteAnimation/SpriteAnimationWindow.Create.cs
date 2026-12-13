@@ -242,6 +242,17 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return;
             }
 
+            //== 한 텍스처의 스프라이트 여러 개를 끌면 같은 경로가 되풀이되므로 한 번씩만 봅니다(나눈 텍스처 하나로 처리).
+            List<string> unique = new List<string>();
+            foreach (string path in paths)
+            {
+                if (!unique.Contains(path))
+                {
+                    unique.Add(path);
+                }
+            }
+
+            paths = unique.ToArray();
             string reason = CheckDroppable(paths);
             if (reason != null)
             {
@@ -342,7 +353,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return;
             }
 
-            bool allAddable = !SpriteSheetBaker.IsImported(_sheet) && paths.TrueForAll(SpriteSheetCreator.IsAddablePath);
+            bool allAddable = !SpriteSheetBaker.IsImported(_sheet) && SpriteSheetBaker.GetSourceKind(_sheet) != SpriteSheetSourceKind.Sliced && paths.TrueForAll(SpriteSheetCreator.IsAddablePath);
+
+            //== 이미 나눈 텍스처 한 장은 나눈 그대로 새 시트로 만드는 것이 기본이라 더하기를 묻지 않습니다.
+            if (paths.Count == 1 && SpriteSheetCreator.TryToAssetPath(paths[0], out string onlyPath) && SpriteSheetBaker.IsSlicedTexture(onlyPath))
+            {
+                allAddable = false;
+            }
             if (askAddToSheet && allAddable)
             {
                 _pendingChoice = paths;
@@ -635,9 +652,18 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
             }
 
-            request.PixelArt = EditorGUILayout.Toggle(PixelArtContent, request.PixelArt);
-            int pivotIndex = Mathf.Max(0, Array.IndexOf(PivotModes, request.PivotMode));
-            request.PivotMode = PivotModes[EditorGUILayout.Popup(new GUIContent("피벗", "프레임의 기준점. 바닥에 서는 캐릭터는 아래 가운데가 맞습니다."), pivotIndex, PivotContents)];
+            if (request.Kind == SpriteSheetSourceKind.Sliced)
+            {
+                DrawCreateSliced(request);
+            }
+            else
+            {
+                request.PixelArt = EditorGUILayout.Toggle(PixelArtContent, request.PixelArt);
+                int pivotIndex = Mathf.Max(0, Array.IndexOf(PivotModes, request.PivotMode));
+                request.PivotMode = PivotModes[EditorGUILayout.Popup(new GUIContent("피벗", "프레임의 기준점. 바닥에 서는 캐릭터는 아래 가운데가 맞습니다."), pivotIndex, PivotContents)];
+            }
+
+            using (new EditorGUI.DisabledScope(request.Kind == SpriteSheetSourceKind.Sliced))
             using (new EditorGUILayout.HorizontalScope())
             {
                 request.PixelsPerUnit = Mathf.Max(0.01f, EditorGUILayout.FloatField(new GUIContent("유닛당 픽셀 (PPU)", "1 유닛에 들어가는 픽셀 수. 프로젝트 전체에서 같은 값을 쓰면 캐릭터끼리 크기와 픽셀 격자가 맞습니다."), request.PixelsPerUnit));
@@ -684,6 +710,44 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             EditorGUILayout.EndScrollView();
             GUILayout.EndArea();
+        }
+
+        //== 이미 나눈 텍스처: 스프라이트 수와 미리보기 줄, 도트(원본 텍스처 임포트 설정을 바꾼다는 안내), 기본 애니메이션의 FPS·반복. 피벗·PPU 는 Sprite Editor 의 값입니다.
+        private static void DrawCreateSliced(SpriteSheetCreateRequest request)
+        {
+            List<Sprite> sprites = request.SlicedSprites;
+            EditorGUILayout.LabelField(" ", $"이미 나눈 스프라이트 {sprites.Count} 개 · 굽지 않고 그대로 씁니다(스프라이트 참조가 같아 이미 쓰던 곳도 그대로).", EditorStyles.wordWrappedMiniLabel);
+
+            //== 앞쪽 몇 개만 작은 그림으로 보여 줍니다.
+            const int MaxThumbs = 12;
+            Rect strip = GUILayoutUtility.GetRect(1f, 36f, GUILayout.ExpandWidth(true));
+            strip.xMin += EditorGUIUtility.labelWidth;
+            for (int i = 0; i < sprites.Count && i < MaxThumbs; i++)
+            {
+                Rect thumb = new Rect(strip.x + i * 36f, strip.y + 2f, 32f, 32f);
+                if (thumb.xMax > strip.xMax)
+                {
+                    break;
+                }
+
+                SpriteEditorGui.DrawChecker(thumb);
+                SpriteEditorGui.DrawSpriteFit(thumb, sprites[i]);
+            }
+
+            request.PixelArt = EditorGUILayout.Toggle(new GUIContent("도트 (픽셀 아트)", "켜면 원본 텍스처의 임포트 설정을 Point 필터, 압축 없음, 밉맵 끔으로 바꿉니다(나누기는 그대로)."), request.PixelArt);
+            if (request.PixelArt)
+            {
+                EditorGUILayout.HelpBox("원본 텍스처 임포트 설정을 바꿉니다: Point 필터, 압축 없음, 밉맵 끔. Sprite Editor 에서 나눈 스프라이트와 피벗은 그대로입니다.", MessageType.Info);
+            }
+
+            using (new EditorGUI.DisabledScope(true))
+            {
+                EditorGUILayout.LabelField(new GUIContent("피벗 · PPU", "이미 나눈 스프라이트는 굽지 않으므로 Sprite Editor 와 텍스처 임포트 설정의 값을 씁니다."), new GUIContent("Sprite Editor 의 값을 씁니다"));
+            }
+
+            request.SlicedFps = Mathf.Max(0.1f, EditorGUILayout.FloatField(new GUIContent("FPS", "이름 끝 숫자를 뗀 묶음(Neko_0..17 → Neko)으로 만드는 기본 애니메이션의 FPS."), request.SlicedFps));
+            request.SlicedLoop = EditorGUILayout.Toggle(new GUIContent("반복", "기본 애니메이션을 반복할지."), request.SlicedLoop);
+            EditorGUILayout.LabelField(" ", "만든 뒤 프레임 격자에서 Shift 클릭으로 범위를 골라 \"새 애니메이션\" 으로 나눌 수 있습니다.", EditorStyles.wordWrappedMiniLabel);
         }
 
         //== GIF·격자 파일 하나의 설정(애니메이션 이름, 반복, FPS, 격자)과 설명 줄.

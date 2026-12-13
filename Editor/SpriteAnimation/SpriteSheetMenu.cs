@@ -17,6 +17,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private const string FromFolderMenu = "Assets/Create/Cocoa/Lib/Sprite Sheet from Folder";
         private const string FromJsonMenu = "Assets/Create/Cocoa/Lib/Sprite Sheet from JSON (Aseprite, TexturePacker)";
         private const string FromGifMenu = "Assets/Create/Cocoa/Lib/Sprite Sheet from GIF";
+        private const string FromSlicedMenu = "Assets/Create/Cocoa/Lib/Sprite Sheet from Sliced Texture";
 
         #endregion
 
@@ -136,6 +137,42 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             return paths;
+        }
+
+        #endregion
+
+        #region Menu Items - Sliced
+
+        //== Sprite Editor 에서 이미 나눈 텍스처로, 굽지 않고 그 스프라이트를 그대로 쓰는 시트를 만듭니다.
+        [MenuItem(FromSlicedMenu, false, 215)]
+        private static void CreateFromSliced()
+        {
+            string path = GetSelectedSlicedTexture();
+            SpriteSheetAsset sheet = path != null ? SpriteSheetCreator.CreateFromSlicedTexture(path) : null;
+            if (sheet != null)
+            {
+                Selection.activeObject = sheet;
+                EditorGUIUtility.PingObject(sheet);
+                SpriteAnimationWindow.Open(sheet);
+            }
+        }
+
+        [MenuItem(FromSlicedMenu, true)]
+        private static bool ValidateCreateFromSliced()
+        {
+            return GetSelectedSlicedTexture() != null;
+        }
+
+        //== 고른 텍스처(또는 그 스프라이트)가 Sprite Mode = Multiple 로 나뉘어 있으면 그 경로.
+        private static string GetSelectedSlicedTexture()
+        {
+            if (Selection.activeObject == null)
+            {
+                return null;
+            }
+
+            string path = AssetDatabase.GetAssetPath(Selection.activeObject);
+            return SpriteSheetBaker.IsSlicedTexture(path) ? path : null;
         }
 
         #endregion

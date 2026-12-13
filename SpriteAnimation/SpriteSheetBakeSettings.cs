@@ -157,6 +157,9 @@ namespace Cocoa.Lib.SpriteAnimation
         [Tooltip("GIF·격자 시트 이미지 목록. 파일마다 애니메이션 하나를 만들며, 폴더나 파일 목록의 프레임과 함께 한 시트에 들어갑니다.")]
         public List<SpriteSheetImageSource> images = new List<SpriteSheetImageSource>();
 
+        [Tooltip("Sprite Editor 에서 이미 나눈(Sprite Mode = Multiple) 텍스처 경로. 있으면 굽지 않고 그 텍스처의 스프라이트를 그대로 프레임으로 씁니다.")]
+        public string slicedTexture;
+
         [Tooltip("도트(픽셀 아트) 시트. 켜면 Point 필터로 두고, 새로 만드는 텍스처(와 이 칸을 켤 때 지금 텍스처)를 압축하지 않습니다.")]
         public bool pixelArt;
 
@@ -167,5 +170,17 @@ namespace Cocoa.Lib.SpriteAnimation
 
         [Tooltip("구운 텍스처 압축에 마지막으로 반영한 도트 값. 도트 값이 이와 다르면 다음 굽기에서 압축을 다시 맞춥니다. 굽기 도구가 채웁니다.")]
         public bool appliedPixelArt;
+
+        [Tooltip("이미 나눈 원본 텍스처에 도트를 처음 적용하기 전의 임포트 설정을 남겼는지. 도트를 끄면 그 값으로 되돌립니다. 굽기 도구가 채웁니다.")]
+        public bool savedSlicedImport;
+
+        [Tooltip("도트를 적용하기 전 원본 텍스처의 필터(FilterMode 값). 굽기 도구가 채웁니다.")]
+        public int savedFilterMode;
+
+        [Tooltip("도트를 적용하기 전 원본 텍스처의 압축(TextureImporterCompression 값). 굽기 도구가 채웁니다.")]
+        public int savedCompression;
+
+        [Tooltip("도트를 적용하기 전 원본 텍스처의 밉맵 사용 여부. 굽기 도구가 채웁니다.")]
+        public bool savedMipmaps;
     }
 }

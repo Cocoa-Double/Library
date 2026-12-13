@@ -25,6 +25,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// <summary>GIF·격자 시트 이미지 목록만(images). 파일마다 애니메이션 하나.</summary>
         Images,
 
+        /// <summary>Sprite Editor 에서 이미 나눈 텍스처(slicedTexture). 굽지 않고 그 스프라이트를 그대로 씁니다.</summary>
+        Sliced,
+
         /// <summary>Aseprite, TexturePacker JSON(importSource).</summary>
         Json
     }
@@ -208,6 +211,11 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return SpriteSheetSourceKind.Json;
             }
 
+            if (!string.IsNullOrEmpty(settings.slicedTexture))
+            {
+                return SpriteSheetSourceKind.Sliced;
+            }
+
             if (settings.sourceFiles != null && settings.sourceFiles.Count > 0)
             {
                 return SpriteSheetSourceKind.Files;
@@ -225,6 +233,38 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         public static bool IsGifPath(string path)
         {
             return !string.IsNullOrEmpty(path) && path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Sprite Editor 에서 이미 나눈 텍스처인지(Sprite Mode = Multiple 이고 스프라이트가 하나 이상). 시트·타임라인이 구운 텍스처는 아닙니다.</summary>
+        public static bool IsSlicedTexture(string texturePath)
+        {
+            return !string.IsNullOrEmpty(texturePath)
+                && AssetImporter.GetAtPath(texturePath) is TextureImporter importer
+                && importer.textureType == TextureImporterType.Sprite
+                && importer.spriteImportMode == SpriteImportMode.Multiple
+                && !IsGeneratedPage(texturePath)
+                && LoadSlicedSprites(texturePath).Count > 0;
+        }
+
+        /// <summary>텍스처의 스프라이트 하위 에셋을 이름 순(Neko_2 다음 Neko_10)으로 돌려줍니다.</summary>
+        public static List<Sprite> LoadSlicedSprites(string texturePath)
+        {
+            List<Sprite> sprites = new List<Sprite>();
+            if (string.IsNullOrEmpty(texturePath))
+            {
+                return sprites;
+            }
+
+            foreach (UnityEngine.Object asset in AssetDatabase.LoadAllAssetRepresentationsAtPath(texturePath))
+            {
+                if (asset is Sprite sprite)
+                {
+                    sprites.Add(sprite);
+                }
+            }
+
+            sprites.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.name, b.name));
+            return sprites;
         }
 
         /// <summary>시트나 타임라인이 구운 텍스처인지(임포터 userData 표시로 확인). 이런 텍스처는 원본으로 쓰지 않습니다.</summary>
@@ -253,6 +293,18 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 case SpriteSheetSourceKind.Images:
                     result = new List<string>();
                     break;
+                case SpriteSheetSourceKind.Sliced:
+                {
+                    //== 텍스처의 의존 해시는 .meta 의 나누기 설정까지 담으므로 나누기를 바꾸면 다시 읽기 필요로 보입니다.
+                    List<string> sliced = new List<string>(1);
+                    if (File.Exists(FileUtil.GetPhysicalPath(sheet.BakeSettings.slicedTexture)))
+                    {
+                        sliced.Add(sheet.BakeSettings.slicedTexture);
+                    }
+
+                    return sliced;
+                }
+
                 default:
                     return new List<string>();
             }
@@ -297,7 +349,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             bool hasImages = settings.images != null && settings.images.Count > 0;
             if (!hasFiles && !hasImages && !settings.pixelArt)
             {
-                return json;
+                return AppendSlicedSignature(json, settings);
             }
 
             ExtendedSettings extended = new ExtendedSettings
@@ -315,7 +367,14 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
             }
 
-            return json + "|ext:" + JsonUtility.ToJson(extended);
+            json += "|ext:" + JsonUtility.ToJson(extended);
+            return AppendSlicedSignature(json, settings);
+        }
+
+        //== 나눈 텍스처 경로는 비어 있지 않을 때만 따로 덧붙여, 예전 시트와 이전 버전의 ext 글이 그대로 남게 합니다.
+        private static string AppendSlicedSignature(string json, SpriteSheetBakeSettings settings)
+        {
+            return string.IsNullOrEmpty(settings.slicedTexture) ? json : json + "|sliced:" + settings.slicedTexture;
         }
 
         /// <summary>GIF·격자 이미지로 만들 애니메이션 이름. 비어 있으면 파일 이름입니다.</summary>
@@ -393,6 +452,36 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return;
             }
 
+            //== 이미 나눈 텍스처는 그 텍스처의 필터·압축·밉맵만 바꿉니다. 나누기(스프라이트)는 건드리지 않고, 표시도 남기지 않습니다.
+            //== 처음 도트를 켤 때 원래 값을 남기고, 끄면 그 값으로 되돌립니다. 남긴 값이 없으면 끌 때 아무것도 바꾸지 않습니다.
+            if (GetSourceKind(sheet) == SpriteSheetSourceKind.Sliced)
+            {
+                SpriteSheetBakeSettings settings = sheet.BakeSettings;
+                if (AssetImporter.GetAtPath(settings.slicedTexture) is TextureImporter sliced)
+                {
+                    if (pixelArt)
+                    {
+                        if (!settings.savedSlicedImport)
+                        {
+                            settings.savedSlicedImport = true;
+                            settings.savedFilterMode = (int)sliced.filterMode;
+                            settings.savedCompression = (int)sliced.textureCompression;
+                            settings.savedMipmaps = sliced.mipmapEnabled;
+                        }
+
+                        SetSlicedImport(sliced, FilterMode.Point, TextureImporterCompression.Uncompressed, false);
+                    }
+                    else
+                    {
+                        RestoreSlicedImport(settings);
+                    }
+                }
+
+                settings.appliedPixelArt = pixelArt;
+                EditorUtility.SetDirty(sheet);
+                return;
+            }
+
             string sheetPath = AssetDatabase.GetAssetPath(sheet);
             string stamp = PageStampPrefix + AssetDatabase.AssetPathToGUID(sheetPath);
             string directory = Path.GetDirectoryName(sheetPath)?.Replace('\\', '/');
@@ -413,6 +502,50 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             sheet.BakeSettings.appliedPixelArt = pixelArt;
             EditorUtility.SetDirty(sheet);
+        }
+
+        /// <summary>도트를 적용하기 전에 남긴 원본 텍스처 임포트 설정(필터, 압축, 밉맵)으로 되돌리고 기록을 지웁니다. 남긴 값이 없으면 아무것도 하지 않습니다.</summary>
+        internal static void RestoreSlicedImport(SpriteSheetBakeSettings settings)
+        {
+            if (!settings.savedSlicedImport)
+            {
+                return;
+            }
+
+            if (AssetImporter.GetAtPath(settings.slicedTexture) is TextureImporter importer)
+            {
+                SetSlicedImport(importer, (FilterMode)settings.savedFilterMode, (TextureImporterCompression)settings.savedCompression, settings.savedMipmaps);
+            }
+
+            settings.savedSlicedImport = false;
+        }
+
+        //== 값이 다를 때만 바꾸고 다시 임포트합니다. 스프라이트 나누기 설정은 건드리지 않습니다.
+        private static void SetSlicedImport(TextureImporter importer, FilterMode filter, TextureImporterCompression compression, bool mipmaps)
+        {
+            bool changed = false;
+            if (importer.filterMode != filter)
+            {
+                importer.filterMode = filter;
+                changed = true;
+            }
+
+            if (importer.textureCompression != compression)
+            {
+                importer.textureCompression = compression;
+                changed = true;
+            }
+
+            if (importer.mipmapEnabled != mipmaps)
+            {
+                importer.mipmapEnabled = mipmaps;
+                changed = true;
+            }
+
+            if (changed)
+            {
+                importer.SaveAndReimport();
+            }
         }
 
         //== 폴더의 이미지. 예전 FindSourceImages 와 같습니다.
@@ -544,7 +677,15 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             Report report = new Report();
             try
             {
-                BakeCore(sheet, report);
+                //== 이미 나눈 텍스처는 굽지 않고 그 스프라이트로 프레임 목록만 다시 만듭니다.
+                if (GetSourceKind(sheet) == SpriteSheetSourceKind.Sliced)
+                {
+                    SyncSliced(sheet, report);
+                }
+                else
+                {
+                    BakeCore(sheet, report);
+                }
             }
             catch (Exception exception)
             {
@@ -1794,26 +1935,126 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             sheet.Frames.AddRange(frames);
         }
 
-        /// <summary>스프라이트가 시트가 아닌 다른 에셋(타임라인 에셋)에 들어 있는 프레임. 시트를 다시 굽거나 가져와도 남깁니다.</summary>
+        /// <summary>
+        /// 스프라이트가 다른 에셋(타임라인 에셋)에 들어 있는 프레임. 시트를 다시 굽거나 가져와도 남깁니다.
+        /// 시트 자신의 스프라이트와, 이미 나눈 텍스처를 쓰는 시트면 그 원본 텍스처의 스프라이트는 시트의 프레임으로 봅니다.
+        /// </summary>
         internal static List<SpriteFrame> TakeExternalFrames(SpriteSheetAsset sheet)
         {
             List<SpriteFrame> external = new List<SpriteFrame>();
-            string sheetPath = AssetDatabase.GetAssetPath(sheet);
             foreach (SpriteFrame frame in sheet.Frames)
             {
-                if (frame == null || frame.sprite == null || string.IsNullOrEmpty(frame.name))
-                {
-                    continue;
-                }
-
-                string spritePath = AssetDatabase.GetAssetPath(frame.sprite);
-                if (!string.IsNullOrEmpty(spritePath) && spritePath != sheetPath)
+                if (frame != null && frame.sprite != null && !string.IsNullOrEmpty(frame.name) && !IsPrimarySprite(sheet, frame.sprite))
                 {
                     external.Add(frame);
                 }
             }
 
             return external;
+        }
+
+        /// <summary>
+        /// 이 시트의 원본에서 나온 스프라이트인지. 시트 에셋의 하위 에셋이면 그렇고, 이미 나눈 텍스처를 쓰는 시트는 그 원본 텍스처의 스프라이트도 그렇습니다.
+        /// 그 밖의 에셋(타임라인 에셋 등)에 든 스프라이트는 바깥 프레임입니다(폴더·JSON·이미지 시트는 예전과 같음).
+        /// </summary>
+        internal static bool IsPrimarySprite(SpriteSheetAsset sheet, Sprite sprite)
+        {
+            string spritePath = AssetDatabase.GetAssetPath(sprite);
+            if (string.IsNullOrEmpty(spritePath) || spritePath == AssetDatabase.GetAssetPath(sheet))
+            {
+                return true;
+            }
+
+            return GetSourceKind(sheet) == SpriteSheetSourceKind.Sliced && spritePath == sheet.BakeSettings.slicedTexture;
+        }
+
+        /// <summary>
+        /// 이미 나눈 텍스처의 스프라이트로 프레임 목록을 다시 만듭니다. 새 텍스처를 쓰지 않고 스프라이트 참조를 그대로 씁니다.
+        /// 프레임 이름은 스프라이트 이름(이름 순), 피벗은 Sprite Editor 의 값입니다. 같은 이름 프레임의 기준점과 애니메이션은 남기고, 타임라인 프레임은 뒤에 남깁니다.
+        /// 도트 값이 마지막으로 원본 텍스처 임포트 설정에 반영한 값과 다르면 그 설정을 한 번 맞춥니다(나누기는 건드리지 않음).
+        /// </summary>
+        private static void SyncSliced(SpriteSheetAsset sheet, Report report)
+        {
+            SpriteSheetBakeSettings settings = sheet.BakeSettings;
+            string texturePath = settings.slicedTexture;
+            if (string.IsNullOrEmpty(AssetDatabase.GetAssetPath(sheet)))
+            {
+                report.Error = "시트가 에셋으로 저장돼 있지 않습니다.";
+                return;
+            }
+
+            if (!(AssetImporter.GetAtPath(texturePath) is TextureImporter importer) || importer.spriteImportMode != SpriteImportMode.Multiple)
+            {
+                report.Error = $"'{texturePath}' 이 없거나 Sprite Mode 가 Multiple 이 아닙니다. Sprite Editor 에서 나눈 텍스처를 지정하세요.";
+                return;
+            }
+
+            if (IsGeneratedPage(texturePath))
+            {
+                report.Error = $"'{texturePath}' 는 시트나 타임라인이 구운 텍스처라 원본으로 쓸 수 없습니다.";
+                return;
+            }
+
+            //== 도트 설정은 스프라이트를 읽기 전에 맞춥니다(다시 임포트되어도 스프라이트와 나누기는 그대로).
+            if (settings.appliedPixelArt != settings.pixelArt)
+            {
+                ApplyPixelArtCompression(sheet, settings.pixelArt);
+            }
+
+            List<Sprite> sprites = LoadSlicedSprites(texturePath);
+            if (sprites.Count == 0)
+            {
+                report.Error = $"'{texturePath}' 에 나눈 스프라이트가 없습니다. Sprite Editor 에서 나누고 Apply 를 누르세요.";
+                return;
+            }
+
+            List<SpriteFrame> external = TakeExternalFrames(sheet);
+            Dictionary<string, SpriteFrame> previous = new Dictionary<string, SpriteFrame>(StringComparer.Ordinal);
+            foreach (SpriteFrame frame in sheet.Frames)
+            {
+                if (frame != null && !string.IsNullOrEmpty(frame.name) && !previous.ContainsKey(frame.name) && !external.Contains(frame))
+                {
+                    previous.Add(frame.name, frame);
+                }
+            }
+
+            List<SpriteFrame> frames = new List<SpriteFrame>(sprites.Count);
+            HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (Sprite sprite in sprites)
+            {
+                if (!names.Add(sprite.name))
+                {
+                    report.Warnings.Add($"스프라이트 이름 '{sprite.name}' 이 겹쳐 뒤의 것을 건너뜁니다. Sprite Editor 에서 이름을 바꾸세요.");
+                    continue;
+                }
+
+                SpriteFrame frame = new SpriteFrame { name = sprite.name, sprite = sprite };
+                if (previous.TryGetValue(sprite.name, out SpriteFrame old))
+                {
+                    frame.sockets = old.sockets ?? new List<SpriteSocket>();
+                    previous.Remove(sprite.name);
+                }
+                else
+                {
+                    report.Added.Add(sprite.name);
+                }
+
+                frames.Add(frame);
+            }
+
+            report.Removed.AddRange(previous.Keys);
+            AppendExternalFrames(frames, external, report);
+            sheet.Frames.Clear();
+            sheet.Frames.AddRange(frames);
+            sheet.BakedSignature = ComputeSignature(sheet, new List<string> { texturePath });
+            sheet.MarkDirty();
+            EditorUtility.SetDirty(sheet);
+            AssetDatabase.SaveAssets();
+
+            report.Success = true;
+            report.FrameCount = names.Count;
+            report.UniqueCount = names.Count;
+            report.PageCount = 0;
         }
 
         /// <summary>다시 만든 프레임 뒤에 다른 에셋의 프레임을 붙입니다. 이름이 같으면 다시 만든 프레임을 남기고 알립니다.</summary>
