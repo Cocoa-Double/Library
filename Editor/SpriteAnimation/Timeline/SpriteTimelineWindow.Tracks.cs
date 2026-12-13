@@ -54,6 +54,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         //== 끌기 상태. 끌기 중에는 Undo 를 남기지 않고 값을 바로 바꾸며, 끝날 때 처음 값으로 되돌린 뒤 한 번 기록하고 마지막 값을 다시 넣습니다.
         private DragMode _dragMode;
+        private int _tracksControlId;
         private SpriteTimelineBlock _dragBlockRef;
         private int _dragOrigLayer;
         private int _dragOrigIndex;
@@ -74,9 +75,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         private void DrawTimeline(Rect area)
         {
-            //== 끌기를 이 창이 끝까지 받도록 매번 같은 순서로 컨트롤 ID 를 받습니다.
-            int controlId = GUIUtility.GetControlID(TracksControlHint, FocusType.Passive);
-            _marqueeControlId = GUIUtility.GetControlID(MarqueeControlHint, FocusType.Passive);
+            //== 컨트롤 ID 는 OnGUI 맨 앞에서 받아 둡니다(TakeControlIds).
+            int controlId = _tracksControlId;
             _pixelsPerMs = Mathf.Clamp(_pixelsPerMs, MinPixelsPerMs, MaxPixelsPerMs);
 
             SpriteTimeline timeline = SelectedTimeline;
@@ -108,7 +108,14 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             DrawTracks(tracks, timeline, length, controlId);
             HandleZoomAndScroll(new Rect(ruler.x, ruler.y, ruler.width, ruler.height + tracks.height));
             HandleDrag(timeline, controlId, tracks, ruler);
-            HandleMarquee(timeline);
+        }
+
+        //== 블록 끌기와 사각형 고르기의 컨트롤 ID 를 OnGUI 맨 앞, 다른 어떤 컨트롤보다 먼저 받습니다.
+        //== 오른쪽 패널처럼 앞에 그리는 컨트롤의 수와 종류가 끌기 중에 바뀌면(블록을 고르면 패널 구성이 바뀜) 뒤에서 받은 ID 가 새 값으로 바뀌어 hotControl 과 어긋나므로, 앞에 아무것도 없는 자리에서 받습니다.
+        private void TakeControlIds()
+        {
+            _tracksControlId = GUIUtility.GetControlID(TracksControlHint, FocusType.Passive);
+            _marqueeControlId = GUIUtility.GetControlID(MarqueeControlHint, FocusType.Passive);
         }
 
         private void DrawTimelineHeader(Rect rect, SpriteTimeline timeline)
@@ -129,7 +136,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             x = rect.x + LayerHeaderWidth;
-            GUI.Label(new Rect(x, rect.y + 1f, rect.xMax - x - 170f, rect.height), "재료 끌어 놓기 · 우클릭: 블록 추가 · 끌기: 옮기기 · 양 끝: 길이 · Alt: 붙지 않기 · 빈 곳 끌기: 여러 개 고르기(Shift·Ctrl 더하기) · 휠: 확대 · Shift+휠: 스크롤 · Delete: 삭제 · Space: 재생", EditorStyles.miniLabel);
+            GUI.Label(new Rect(x, rect.y + 1f, rect.xMax - x - 170f, rect.height), "재료 끌어 놓기 · 우클릭: 블록 추가 · 끌기: 옮기기 · 양 끝: 길이 · Alt: 붙지 않기 · 빈 곳 끌기: 여러 개 고르기 · Shift+끌기: 블록 위에서도 더해 고르기 · 휠: 확대 · Shift+휠: 스크롤 · Delete: 삭제 · Space: 재생", EditorStyles.miniLabel);
             GUI.Label(new Rect(rect.xMax - 166f, rect.y + 1f, 36f, rect.height), "확대", EditorStyles.miniLabel);
 
             //== 배율은 로그 눈금으로 움직입니다. 바꿨을 때만 반영해 그리기마다 값이 조금씩 흔들리지 않게 합니다.
@@ -579,19 +586,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             ClearFocus();
 
             //== 빈 곳: 사각형 고르기를 시작합니다. 끌지 않고 놓으면 예전처럼 그 레이어만 고른 상태가 됩니다.
-            if (blockIndex < 0)
+            //== Shift·Ctrl/Cmd 를 누르고 블록 위에서 시작해도 사각형 고르기(더하기)입니다. 줄 전체를 덮는 블록 위에서도 고를 수 있게 하려는 것으로, 끌지 않고 놓으면 그 블록을 더하거나 뺍니다.
+            bool isModifier = current.shift || EditorGUI.actionKey;
+            if (blockIndex < 0 || isModifier)
             {
-                BeginMarquee(timeline, new Rect(clipOrigin, local.size), mouse + clipOrigin, layerIndex, current);
+                BeginMarquee(timeline, new Rect(clipOrigin, local.size), mouse + clipOrigin, layerIndex, blockIndex, current);
                 current.Use();
                 Repaint();
-                return;
-            }
-
-            //== Shift·Ctrl/Cmd 클릭: 블록을 선택에 더하거나 뺍니다(끌지 않음).
-            if (current.shift || EditorGUI.actionKey)
-            {
-                ToggleBlockSelection(layerIndex, blockIndex);
-                current.Use();
                 return;
             }
 

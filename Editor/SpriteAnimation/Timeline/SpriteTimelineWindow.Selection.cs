@@ -66,6 +66,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private float _marqueeEndMs;
         private float _marqueeEndY;
         private Vector2 _marqueeDownPosition;
+        private Vector2Int _marqueeClickBlock;
         private Vector2 _marqueeLastMouse;
         private Rect _marqueeTracks;
         private Rect _marqueeLastRect;
@@ -346,11 +347,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         #region Private Helpers - Marquee
 
-        //== 빈 트랙을 눌렀을 때 부릅니다(창 좌표). 클릭만 하고 끝나면 예전처럼 그 레이어를 고르고 블록 선택을 비웁니다(더하기 키를 눌렀으면 그대로).
-        private void BeginMarquee(SpriteTimeline timeline, Rect tracks, Vector2 windowMouse, int layerIndex, UnityEngine.Event current)
+        //== 빈 트랙(또는 Shift·Ctrl/Cmd 를 누르고 블록 위)을 눌렀을 때 부릅니다(창 좌표). blockIndex 는 누른 블록(없으면 -1)입니다.
+        //== 클릭만 하고 끝나면: 빈 곳은 예전처럼 그 레이어를 고르고 블록 선택을 비우며(더하기 키를 눌렀으면 그대로), 블록 위는 그 블록을 더하거나 뺍니다.
+        private void BeginMarquee(SpriteTimeline timeline, Rect tracks, Vector2 windowMouse, int layerIndex, int blockIndex, UnityEngine.Event current)
         {
             _isMarquee = true;
             _isMarqueeMoved = false;
+            _marqueeClickBlock = new Vector2Int(layerIndex, blockIndex);
             _isMarqueeToggle = Application.platform == RuntimePlatform.WindowsEditor && current.control;
             _isMarqueeAdditive = current.shift || EditorGUI.actionKey;
             _marqueeDownPosition = windowMouse;
@@ -380,12 +383,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             for (int layer = 0; layer < timeline.layers.Count; layer++)
             {
                 List<SpriteTimelineBlock> blocks = timeline.layers[layer]?.blocks;
-                for (int blockIndex = 0; blocks != null && blockIndex < blocks.Count; blockIndex++)
+                for (int index = 0; blocks != null && index < blocks.Count; index++)
                 {
-                    SpriteTimelineBlock block = blocks[blockIndex];
+                    SpriteTimelineBlock block = blocks[index];
                     if (block != null && block.durationMs > 0)
                     {
-                        _marqueeHits.Add(new HitBlock { Layer = layer, Block = blockIndex, StartMs = block.startMs, EndMs = block.EndMs });
+                        _marqueeHits.Add(new HitBlock { Layer = layer, Block = index, StartMs = block.startMs, EndMs = block.EndMs });
                     }
                 }
             }
@@ -393,7 +396,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             GUIUtility.hotControl = _marqueeControlId;
         }
 
-        //== 사각형 고르기의 끌기와 놓기. DrawTimeline 에서 매 이벤트 부릅니다.
+        //== 사각형 고르기의 끌기와 놓기. OnGUI 맨 앞에서 매 이벤트 부르며, 끌기·놓기 이벤트를 먼저 써 버려 다른 컨트롤(블록, 레이어 머리 등)이 받지 않게 합니다.
+        //== 마우스가 블록 위를 지나거나 트랙 밖으로 나가도 끝나지 않고, 놓거나 다른 컨트롤이 마우스를 가져갔을 때만 끝납니다.
         private void HandleMarquee(SpriteTimeline timeline)
         {
             if (!_isMarquee)
@@ -402,7 +406,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             UnityEngine.Event current = UnityEngine.Event.current;
-            if (GUIUtility.hotControl != _marqueeControlId)
+            if (timeline?.layers == null || GUIUtility.hotControl != _marqueeControlId)
             {
                 EndMarquee();
                 return;
@@ -411,9 +415,14 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             EventType type = current.GetTypeForControl(_marqueeControlId);
             if (type == EventType.MouseUp)
             {
+                //== 끌지 않고 블록 위에서 놓으면(Shift·Ctrl/Cmd 클릭) 그 블록을 더하거나 뺍니다.
+                if (!_isMarqueeMoved && _marqueeClickBlock.y >= 0 && GetBlock(GetLayer(timeline, _marqueeClickBlock.x), _marqueeClickBlock.y) != null)
+                {
+                    ToggleBlockSelection(_marqueeClickBlock.x, _marqueeClickBlock.y);
+                }
+
                 EndMarquee();
                 current.Use();
-                Repaint();
                 return;
             }
 
@@ -530,21 +539,23 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             //== 가장자리에 가까울수록 빠르게, 초당 최대 화면 너비(높이)의 절반 정도를 움직입니다.
             float horizontal = 0f;
             float vertical = 0f;
+            //== 누른 자리가 이미 가장자리 안이어도, 그쪽으로 끌어갔을 때만 스크롤합니다(왼쪽 끝에서 오른쪽으로 끄는데 왼쪽으로 스크롤하지 않게).
             Vector2 mouse = _marqueeLastMouse;
-            if (mouse.x < _marqueeTracks.x + AutoScrollEdge)
+            Vector2 down = _marqueeDownPosition;
+            if (mouse.x < _marqueeTracks.x + AutoScrollEdge && mouse.x < down.x)
             {
                 horizontal = -1f;
             }
-            else if (mouse.x > _marqueeTracks.xMax - AutoScrollEdge)
+            else if (mouse.x > _marqueeTracks.xMax - AutoScrollEdge && mouse.x > down.x)
             {
                 horizontal = 1f;
             }
 
-            if (mouse.y < _marqueeTracks.y + AutoScrollEdge)
+            if (mouse.y < _marqueeTracks.y + AutoScrollEdge && mouse.y < down.y)
             {
                 vertical = -1f;
             }
-            else if (mouse.y > _marqueeTracks.yMax - AutoScrollEdge)
+            else if (mouse.y > _marqueeTracks.yMax - AutoScrollEdge && mouse.y > down.y)
             {
                 vertical = 1f;
             }

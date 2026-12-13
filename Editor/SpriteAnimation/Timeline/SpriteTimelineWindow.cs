@@ -250,6 +250,10 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         private void OnGUI()
         {
+            //== 끌기에 쓰는 컨트롤 ID 는 다른 컨트롤보다 먼저 받아 끌기 중에 바뀌지 않게 하고, 사각형 고르기의 끌기·놓기를 다른 컨트롤보다 먼저 처리합니다.
+            TakeControlIds();
+            HandleMarquee(SelectedTimeline);
+
             //== 컨트롤 수가 바뀌는 다시 계산은 Layout 이벤트에서만 해 Layout 과 다른 이벤트의 컨트롤이 어긋나지 않게 합니다.
             if (UnityEngine.Event.current.type == EventType.Layout)
             {
