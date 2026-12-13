@@ -153,7 +153,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         {
             string jsonPath = sheet.BakeSettings.importSource;
             StringBuilder builder = new StringBuilder();
-            builder.Append(JsonUtility.ToJson(sheet.BakeSettings));
+            builder.Append(SpriteSheetBaker.GetSettingsSignature(sheet.BakeSettings));
             builder.Append('|').Append(jsonPath).Append(':').Append(AssetDatabase.GetAssetDependencyHash(jsonPath).ToString());
             foreach (Texture2D page in sheet.Pages)
             {

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 
@@ -6,14 +7,16 @@ using Cocoa.Lib.SpriteAnimation;
 namespace Cocoa.Lib.Editor.SpriteAnimation
 {
     /// <summary>
-    /// Project 창에서 프레임 이미지 폴더를 우클릭해 스프라이트 시트를 바로 만들고 굽습니다. 만든 뒤 편집 창을 엽니다.
+    /// Project 창에서 프레임 이미지 폴더, JSON, GIF 를 우클릭해 스프라이트 시트를 바로 만들고 굽습니다. 만든 뒤 편집 창을 엽니다.
     /// </summary>
+    /// <remarks>Sprite Animation 창에 파일을 끌어다 놓는 것이 기본 방법이고, 이 메뉴는 그 대안입니다.</remarks>
     public static class SpriteSheetMenu
     {
         #region Constants
 
         private const string FromFolderMenu = "Assets/Create/Cocoa/Lib/Sprite Sheet from Folder";
         private const string FromJsonMenu = "Assets/Create/Cocoa/Lib/Sprite Sheet from JSON (Aseprite, TexturePacker)";
+        private const string FromGifMenu = "Assets/Create/Cocoa/Lib/Sprite Sheet from GIF";
 
         #endregion
 
@@ -94,6 +97,45 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             string path = AssetDatabase.GetAssetPath(Selection.activeObject);
             return path.EndsWith(".json", System.StringComparison.OrdinalIgnoreCase) ? path : null;
+        }
+
+        #endregion
+
+        #region Menu Items - Gif
+
+        //== 고른 GIF 들(여러 개면 한 시트에 파일마다 애니메이션 하나)로 시트를 만듭니다.
+        [MenuItem(FromGifMenu, false, 213)]
+        private static void CreateFromGif()
+        {
+            List<string> paths = GetSelectedGifs();
+            SpriteSheetAsset sheet = paths.Count > 0 ? SpriteSheetCreator.CreateFromGifs(paths) : null;
+            if (sheet != null)
+            {
+                Selection.activeObject = sheet;
+                EditorGUIUtility.PingObject(sheet);
+                SpriteAnimationWindow.Open(sheet);
+            }
+        }
+
+        [MenuItem(FromGifMenu, true)]
+        private static bool ValidateCreateFromGif()
+        {
+            return GetSelectedGifs().Count > 0;
+        }
+
+        private static List<string> GetSelectedGifs()
+        {
+            List<string> paths = new List<string>();
+            foreach (string guid in Selection.assetGUIDs)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                if (SpriteSheetBaker.IsGifPath(path))
+                {
+                    paths.Add(path);
+                }
+            }
+
+            return paths;
         }
 
         #endregion

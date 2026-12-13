@@ -10,6 +10,25 @@ using Cocoa.Lib.SpriteAnimation;
 
 namespace Cocoa.Lib.Editor.SpriteAnimation
 {
+    /// <summary>시트가 프레임을 어디서 가져오는지. 굽기 설정의 칸으로 정해집니다. 폴더·파일 목록 시트에도 GIF·격자 이미지를 더할 수 있습니다.</summary>
+    public enum SpriteSheetSourceKind
+    {
+        /// <summary>원본이 정해지지 않았습니다.</summary>
+        None,
+
+        /// <summary>폴더의 이미지들(sourceFolder). GIF·격자 이미지가 더해질 수 있습니다.</summary>
+        Folder,
+
+        /// <summary>고른 이미지 파일들(sourceFiles). GIF·격자 이미지가 더해질 수 있습니다.</summary>
+        Files,
+
+        /// <summary>GIF·격자 시트 이미지 목록만(images). 파일마다 애니메이션 하나.</summary>
+        Images,
+
+        /// <summary>Aseprite, TexturePacker JSON(importSource).</summary>
+        Json
+    }
+
     /// <summary>
     /// 폴더의 프레임 이미지들을 스프라이트 시트로 굽습니다. 투명 가장자리 잘라 내기, 중복 제거, MaxRects 배치, 가장자리 늘리기, 여러 장 나누기를 합니다.
     /// </summary>
@@ -24,6 +43,17 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
     /// </para>
     /// <para>
     /// PNG, JPG 는 파일에서 원본 픽셀을 직접 읽어 임포트 설정(압축, 최대 크기)의 영향을 받지 않습니다. 그 밖의 형식은 임포트된 텍스처를 읽으므로 최대 크기 설정에 줄어들 수 있습니다.
+    /// </para>
+    /// <para>
+    /// 원본은 폴더(sourceFolder) 또는 고른 파일 목록(sourceFiles)에, GIF·격자 시트 이미지 목록(images)을 더한 것입니다. 모두 모아 한 번에 잘라 내기·중복 제거·배치합니다.
+    /// GIF·격자 이미지는 메모리에서 프레임("애니메이션이름_00")을 만들고 파일마다 애니메이션 하나를 만들거나 고칩니다(같은 위치 칸의 이벤트는 남김).
+    /// 애니메이션 이름을 바꾸면 다음 굽기에서 그 애니메이션과 프레임, 스프라이트의 이름을 제자리에서 바꿔 이벤트·기준점·목록 위치를 지킵니다.
+    /// 애니메이션 이름이 원본끼리 겹치거나, 프레임 이름이 폴더 프레임과 겹치거나, 다른 곳에서 만든 애니메이션과 겹치면 굽지 않고 사유를 돌려줍니다.
+    /// </para>
+    /// <para>
+    /// 구운 텍스처 임포터의 userData 에 "cocoalib.sheet:시트GUID" 를 남깁니다. 폴더·파일 목록·이미지 원본은 이 표시(와 타임라인 표시)가 있는 텍스처를 원본으로 쓰지 않으므로,
+    /// 시트를 원본 폴더 안에 저장해도 다른 시트의 결과가 원본으로 섞이지 않습니다.
+    /// 새 설정 칸이 모두 기본값이면 요약 값이 예전과 같아, 예전에 구운 폴더 시트가 다시 굽기 필요로 바뀌지 않습니다.
     /// </para>
     /// </remarks>
     public static class SpriteSheetBaker
@@ -58,6 +88,66 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             public readonly List<string> Warnings = new List<string>();
         }
 
+        //== 메모리에서 만든 원본 그림 하나(GIF 프레임, 격자 칸). 픽셀은 Unity 순서(아래 줄부터)입니다.
+        private sealed class MemoryImage
+        {
+            public string Name;
+            public Color32[] Pixels;
+            public int Width;
+            public int Height;
+        }
+
+        //== 굽기 설정 요약에 쓰는 예전 설정 칸. 필드 이름, 형식, 순서가 예전 SpriteSheetBakeSettings 와 같아야 JsonUtility 결과가 글자까지 같습니다.
+        [Serializable]
+        private sealed class LegacySettings
+        {
+            public string sourceFolder;
+            public string importSource;
+            public bool includeSubfolders;
+            public int maxSize;
+            public int padding;
+            public int extrude;
+            public bool trim;
+            public int alphaThreshold;
+            public bool removeDuplicates;
+            public bool powerOfTwo;
+            public float pixelsPerUnit;
+            public FilterMode filterMode;
+            public SpritePivotMode pivotMode;
+            public Vector2 customPivot;
+        }
+
+        //== 나중에 더한 설정 칸. 하나라도 기본값이 아니면 요약에 덧붙입니다.
+        [Serializable]
+        private sealed class ExtendedSettings
+        {
+            public List<string> sourceFiles;
+            public List<ExtendedImage> images;
+            public bool pixelArt;
+        }
+
+        //== 요약용 이미지 원본. 굽기 도구가 채우는 generatedClipName 은 넣지 않습니다.
+        [Serializable]
+        private sealed class ExtendedImage
+        {
+            public string path;
+            public string clipName;
+            public SpriteSheetClipLoop loop;
+            public float fps;
+            public SpriteSheetGridSettings grid;
+        }
+
+        //== 이미지 원본 하나를 읽은 결과. 굽기 끝에 애니메이션을 만들거나 고치는 데 씁니다.
+        private sealed class ImageResult
+        {
+            public SpriteSheetImageSource Source;
+            public string ClipName;
+            public readonly List<string> FrameNames = new List<string>();
+            public readonly List<int> Durations = new List<int>();
+            public bool Loop;
+            public float FixedFps;
+        }
+
         private sealed class Source
         {
             public string Path;
@@ -88,6 +178,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         #region Constants
 
+        /// <summary>시트가 구운 텍스처 임포터의 userData 에 붙는 표시 앞부분. 뒤에 시트 에셋 GUID 가 붙습니다.</summary>
+        internal const string PageStampPrefix = "cocoalib.sheet:";
+
         private static readonly string[] PlatformNames = { "Standalone", "Android", "iPhone", "WebGL", "Server" };
 
         private static readonly HashSet<string> DirectReadExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg" };
@@ -96,8 +189,234 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         #region Public API
 
-        /// <summary>설정의 폴더에서 프레임 이미지 경로를 찾아 프레임 이름 순서로 돌려줍니다. 이 시트가 구운 텍스처는 뺍니다.</summary>
+        /// <summary>시트가 프레임을 어디서 가져오는지.</summary>
+        public static SpriteSheetSourceKind GetSourceKind(SpriteSheetAsset sheet)
+        {
+            return sheet != null ? GetSourceKind(sheet.BakeSettings) : SpriteSheetSourceKind.None;
+        }
+
+        /// <summary>설정이 프레임을 어디서 가져오는지. JSON, 파일 목록, 폴더, 이미지 목록 순서로 봅니다(파일 목록과 폴더에는 이미지 목록이 더해질 수 있음).</summary>
+        public static SpriteSheetSourceKind GetSourceKind(SpriteSheetBakeSettings settings)
+        {
+            if (settings == null)
+            {
+                return SpriteSheetSourceKind.None;
+            }
+
+            if (!string.IsNullOrEmpty(settings.importSource))
+            {
+                return SpriteSheetSourceKind.Json;
+            }
+
+            if (settings.sourceFiles != null && settings.sourceFiles.Count > 0)
+            {
+                return SpriteSheetSourceKind.Files;
+            }
+
+            if (!string.IsNullOrEmpty(settings.sourceFolder))
+            {
+                return SpriteSheetSourceKind.Folder;
+            }
+
+            return settings.images != null && settings.images.Count > 0 ? SpriteSheetSourceKind.Images : SpriteSheetSourceKind.None;
+        }
+
+        /// <summary>확장자가 .gif 인지.</summary>
+        public static bool IsGifPath(string path)
+        {
+            return !string.IsNullOrEmpty(path) && path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>시트나 타임라인이 구운 텍스처인지(임포터 userData 표시로 확인). 이런 텍스처는 원본으로 쓰지 않습니다.</summary>
+        public static bool IsGeneratedPage(string texturePath)
+        {
+            return AssetImporter.GetAtPath(texturePath) is TextureImporter importer
+                && importer.userData != null
+                && (importer.userData.StartsWith(PageStampPrefix, StringComparison.Ordinal) || importer.userData.StartsWith(SpriteTimelineBaker.PageStampPrefix, StringComparison.Ordinal));
+        }
+
+        /// <summary>
+        /// 원본 경로를 굽는 순서로 돌려줍니다. 폴더면 폴더의 이미지(구운 텍스처 제외), 파일 목록이면 있는 파일, 그 뒤에 있는 GIF·격자 이미지입니다. JSON 이면 빈 목록입니다.
+        /// </summary>
         public static List<string> FindSourceImages(SpriteSheetAsset sheet)
+        {
+            SpriteSheetSourceKind kind = GetSourceKind(sheet);
+            List<string> result;
+            switch (kind)
+            {
+                case SpriteSheetSourceKind.Folder:
+                    result = FindFolderImages(sheet);
+                    break;
+                case SpriteSheetSourceKind.Files:
+                    result = FindListedImages(sheet.BakeSettings, null);
+                    break;
+                case SpriteSheetSourceKind.Images:
+                    result = new List<string>();
+                    break;
+                default:
+                    return new List<string>();
+            }
+
+            foreach (SpriteSheetImageSource image in sheet.BakeSettings.images)
+            {
+                if (image != null && !string.IsNullOrEmpty(image.path) && File.Exists(FileUtil.GetPhysicalPath(image.path)))
+                {
+                    result.Add(image.path);
+                }
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// 굽기 설정의 요약 글. 예전부터 있던 칸은 예전과 같은 글이 되고, 나중에 더한 칸은 기본값이 아닐 때만 덧붙입니다.
+        /// 그래서 새 칸이 생겨도 예전에 구운 시트와 그 시트를 쓰는 타임라인이 다시 굽기 필요로 바뀌지 않습니다.
+        /// </summary>
+        public static string GetSettingsSignature(SpriteSheetBakeSettings settings)
+        {
+            LegacySettings legacy = new LegacySettings
+            {
+                sourceFolder = settings.sourceFolder,
+                importSource = settings.importSource,
+                includeSubfolders = settings.includeSubfolders,
+                maxSize = settings.maxSize,
+                padding = settings.padding,
+                extrude = settings.extrude,
+                trim = settings.trim,
+                alphaThreshold = settings.alphaThreshold,
+                removeDuplicates = settings.removeDuplicates,
+                powerOfTwo = settings.powerOfTwo,
+                pixelsPerUnit = settings.pixelsPerUnit,
+                filterMode = settings.filterMode,
+                pivotMode = settings.pivotMode,
+                customPivot = settings.customPivot,
+            };
+
+            string json = JsonUtility.ToJson(legacy);
+            bool hasFiles = settings.sourceFiles != null && settings.sourceFiles.Count > 0;
+            bool hasImages = settings.images != null && settings.images.Count > 0;
+            if (!hasFiles && !hasImages && !settings.pixelArt)
+            {
+                return json;
+            }
+
+            ExtendedSettings extended = new ExtendedSettings
+            {
+                sourceFiles = settings.sourceFiles,
+                images = new List<ExtendedImage>(),
+                pixelArt = settings.pixelArt,
+            };
+
+            if (hasImages)
+            {
+                foreach (SpriteSheetImageSource image in settings.images)
+                {
+                    extended.images.Add(image == null ? new ExtendedImage() : new ExtendedImage { path = image.path, clipName = image.clipName, loop = image.loop, fps = image.fps, grid = image.grid });
+                }
+            }
+
+            return json + "|ext:" + JsonUtility.ToJson(extended);
+        }
+
+        /// <summary>GIF·격자 이미지로 만들 애니메이션 이름. 비어 있으면 파일 이름입니다.</summary>
+        public static string GetClipName(SpriteSheetImageSource image)
+        {
+            string name = image?.clipName != null ? image.clipName.Trim() : string.Empty;
+            return name.Length > 0 ? name : Path.GetFileNameWithoutExtension(image?.path ?? string.Empty);
+        }
+
+        /// <summary>
+        /// GIF·격자 이미지 원본을 굽기 전에 확인합니다. 파일이 없거나, 구운 텍스처이거나, 애니메이션 이름이 원본끼리 겹치거나,
+        /// 시트에 다른 곳에서 만든 같은 이름의 애니메이션이 있으면(sheet 가 있을 때) 사유를 돌려줍니다. 문제없으면 null.
+        /// </summary>
+        public static string ValidateImageSources(SpriteSheetBakeSettings settings, SpriteSheetAsset sheet)
+        {
+            if (settings.images == null)
+            {
+                return null;
+            }
+
+            HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
+            List<SpriteTimelineAsset> timelineOwners = null;
+            foreach (SpriteSheetImageSource image in settings.images)
+            {
+                if (image == null || string.IsNullOrEmpty(image.path))
+                {
+                    return "경로가 빈 GIF·이미지 원본이 있습니다. 지우거나 다시 넣으세요.";
+                }
+
+                if (!File.Exists(FileUtil.GetPhysicalPath(image.path)))
+                {
+                    return $"GIF·이미지 원본 '{image.path}' 이 없습니다. 옮기거나 지웠다면 목록에서 빼고 다시 넣으세요.";
+                }
+
+                if (IsGeneratedPage(image.path))
+                {
+                    return $"'{image.path}' 는 시트나 타임라인이 구운 텍스처라 원본으로 쓸 수 없습니다.";
+                }
+
+                string clipName = GetClipName(image);
+                if (!names.Add(clipName))
+                {
+                    return $"애니메이션 이름 '{clipName}' 이 두 원본에서 겹칩니다. 시트 설정에서 한쪽 이름을 바꾸세요.";
+                }
+
+                //== 이 원본이 전에 만든 이름(또는 이름을 바꾸기 전 이름)이 아니면서 같은 이름의 애니메이션이 있으면, 다른 곳에서 만든 것을 덮어쓰지 않도록 멈춥니다.
+                bool isOurs = clipName == image.generatedClipName || (settings.generatedClips != null && settings.generatedClips.Contains(clipName));
+                if (sheet != null && !isOurs && sheet.FindClip(clipName) != null)
+                {
+                    timelineOwners = timelineOwners ?? SpriteTimelineBaker.FindAssetsFor(sheet);
+                    bool isTimelineClip = false;
+                    foreach (SpriteTimelineAsset owner in timelineOwners)
+                    {
+                        isTimelineClip |= owner != null && owner.OwnsClip(clipName);
+                    }
+
+                    if (!isTimelineClip)
+                    {
+                        return $"시트에 이미 애니메이션 '{clipName}' 이 있습니다(다른 곳에서 만든 것). '{Path.GetFileName(image.path)}' 의 애니메이션 이름을 바꾸세요.";
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// 도트 토글을 바꾼 직후(또는 토글이 마지막 반영 뒤 바뀐 채 구운 직후)에 부릅니다. 이 시트가 구운 텍스처의 기본 압축을 도트면 끄고, 아니면 일반 압축으로 돌립니다.
+        /// 표시가 있는 텍스처와, 표시가 없지만 시트 목록에 있고 이름 규칙이 맞는 예전 텍스처를 고칩니다. 굽기마다 부르지 않으므로 그 뒤 사용자가 바꾼 압축은 유지됩니다.
+        /// </summary>
+        public static void ApplyPixelArtCompression(SpriteSheetAsset sheet, bool pixelArt)
+        {
+            if (sheet == null || IsImported(sheet))
+            {
+                return;
+            }
+
+            string sheetPath = AssetDatabase.GetAssetPath(sheet);
+            string stamp = PageStampPrefix + AssetDatabase.AssetPathToGUID(sheetPath);
+            string directory = Path.GetDirectoryName(sheetPath)?.Replace('\\', '/');
+            string baseName = Path.GetFileNameWithoutExtension(sheetPath);
+            TextureImporterCompression wanted = pixelArt ? TextureImporterCompression.Uncompressed : TextureImporterCompression.Compressed;
+            foreach (Texture2D page in sheet.Pages)
+            {
+                string pagePath = page != null ? AssetDatabase.GetAssetPath(page) : null;
+                if (!string.IsNullOrEmpty(pagePath)
+                    && IsOwnPage(pagePath, directory, baseName, stamp, true)
+                    && AssetImporter.GetAtPath(pagePath) is TextureImporter importer
+                    && importer.textureCompression != wanted)
+                {
+                    importer.textureCompression = wanted;
+                    importer.SaveAndReimport();
+                }
+            }
+
+            sheet.BakeSettings.appliedPixelArt = pixelArt;
+            EditorUtility.SetDirty(sheet);
+        }
+
+        //== 폴더의 이미지. 예전 FindSourceImages 와 같습니다.
+        private static List<string> FindFolderImages(SpriteSheetAsset sheet)
         {
             List<string> result = new List<string>();
             SpriteSheetBakeSettings settings = sheet.BakeSettings;
@@ -121,8 +440,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             foreach (string guid in guids)
             {
                 string path = AssetDatabase.GUIDToAssetPath(guid);
-                //== 타임라인 에셋이 구운 텍스처도 원본이 아니므로 뺍니다.
-                if (!seen.Add(path) || ownPages.Contains(path) || !path.StartsWith(folder + "/", StringComparison.Ordinal) || SpriteTimelineBaker.IsTimelinePage(path))
+                //== 다른 시트나 타임라인 에셋이 구운 텍스처도 원본이 아니므로 뺍니다(임포터 표시로 확인).
+                if (!seen.Add(path) || ownPages.Contains(path) || !path.StartsWith(folder + "/", StringComparison.Ordinal) || IsGeneratedPage(path))
                 {
                     continue;
                 }
@@ -140,10 +459,47 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             return result;
         }
 
+        //== 파일 목록에서 실제로 있는 이미지를 프레임 이름(파일 이름) 순서로. 없는 파일은 report 가 있으면 경고로 남깁니다. 같은 경로는 한 번만 씁니다.
+        private static List<string> FindListedImages(SpriteSheetBakeSettings settings, Report report)
+        {
+            List<string> result = new List<string>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string listed in settings.sourceFiles)
+            {
+                if (string.IsNullOrEmpty(listed))
+                {
+                    continue;
+                }
+
+                string path = listed.Replace('\\', '/');
+                if (!seen.Add(path))
+                {
+                    continue;
+                }
+
+                if (!File.Exists(FileUtil.GetPhysicalPath(path)))
+                {
+                    report?.Warnings.Add($"'{path}' 이 없어 건너뜁니다.");
+                    continue;
+                }
+
+                if (IsGeneratedPage(path))
+                {
+                    report?.Warnings.Add($"'{path}' 는 시트나 타임라인이 구운 텍스처라 건너뜁니다.");
+                    continue;
+                }
+
+                result.Add(path);
+            }
+
+            result.Sort((a, b) => NaturalStringComparer.Instance.Compare(Path.GetFileNameWithoutExtension(a), Path.GetFileNameWithoutExtension(b)));
+            return result;
+        }
+
         /// <summary>원본 파일, 원본 임포트 설정, 굽기 설정을 요약한 값. 마지막 굽기와 다르면 다시 구워야 합니다.</summary>
         public static string ComputeSignature(SpriteSheetAsset sheet)
         {
-            if (IsImported(sheet))
+            if (GetSourceKind(sheet) == SpriteSheetSourceKind.Json)
             {
                 return SpriteSheetImporter.ComputeSignature(sheet);
             }
@@ -161,7 +517,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         public static string ComputeSignature(SpriteSheetAsset sheet, List<string> sourcePaths)
         {
             StringBuilder builder = new StringBuilder();
-            builder.Append(JsonUtility.ToJson(sheet.BakeSettings));
+            builder.Append(GetSettingsSignature(sheet.BakeSettings));
             foreach (string path in sourcePaths)
             {
                 builder.Append('|').Append(path).Append(':').Append(AssetDatabase.GetAssetDependencyHash(path).ToString());
@@ -224,29 +580,100 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             SpriteSheetBakeSettings settings = sheet.BakeSettings;
-            string folder = NormalizeFolder(settings.sourceFolder);
-            if (folder == null || !AssetDatabase.IsValidFolder(folder))
-            {
-                report.Error = "원본 폴더가 없습니다. Source Folder 를 지정하세요.";
-                return;
-            }
+            SpriteSheetSourceKind kind = GetSourceKind(settings);
+            List<string> paths = new List<string>();
+            List<Source> sources = new List<Source>();
+            bool hasImages = settings.images != null && settings.images.Count > 0;
 
-            List<string> paths = FindSourceImages(sheet);
-            if (paths.Count == 0)
+            //== 1. 원본 읽기와 잘라 내기. 폴더 또는 파일 목록을 먼저 읽고, GIF·격자 이미지를 뒤에 더합니다.
+            switch (kind)
             {
-                report.Error = $"'{folder}' 에 이미지가 없습니다.";
-                return;
-            }
-
-            //== 1. 원본 읽기와 잘라 내기
-            List<Source> sources = new List<Source>(paths.Count);
-            for (int i = 0; i < paths.Count; i++)
-            {
-                EditorUtility.DisplayProgressBar("스프라이트 시트 굽기", $"이미지 읽는 중 {i + 1}/{paths.Count}", (float)i / paths.Count * 0.5f);
-                Source source = ReadSource(paths[i], folder, settings, report);
-                if (source != null)
+                case SpriteSheetSourceKind.Folder:
                 {
-                    sources.Add(source);
+                    string folder = NormalizeFolder(settings.sourceFolder);
+                    if (folder == null || !AssetDatabase.IsValidFolder(folder))
+                    {
+                        report.Error = "원본 폴더가 없습니다. 원본 폴더를 지정하세요.";
+                        return;
+                    }
+
+                    List<string> folderPaths = FindFolderImages(sheet);
+                    if (folderPaths.Count == 0 && !hasImages)
+                    {
+                        report.Error = $"'{folder}' 에 이미지가 없습니다.";
+                        return;
+                    }
+
+                    paths.AddRange(folderPaths);
+                    sources.AddRange(ReadFileSources(folderPaths, path => GetFrameName(folder, path, settings.includeSubfolders), settings, report));
+                    break;
+                }
+
+                case SpriteSheetSourceKind.Files:
+                {
+                    List<string> listed = FindListedImages(settings, report);
+                    if (listed.Count == 0 && !hasImages)
+                    {
+                        report.Error = "목록의 이미지 파일이 하나도 없습니다. 옮기거나 지웠다면 시트를 새로 만드세요.";
+                        return;
+                    }
+
+                    paths.AddRange(listed);
+                    sources.AddRange(ReadFileSources(listed, path => Path.GetFileNameWithoutExtension(path), settings, report));
+                    break;
+                }
+
+                case SpriteSheetSourceKind.Images:
+                    break;
+
+                case SpriteSheetSourceKind.Json:
+                    report.Error = "JSON 에서 가져오는 시트는 SpriteSheetImporter 로 가져옵니다.";
+                    return;
+
+                default:
+                    report.Error = "원본이 없습니다. 원본 폴더를 지정하거나 GIF·이미지를 추가하세요.";
+                    return;
+            }
+
+            List<ImageResult> generated = new List<ImageResult>();
+            if (hasImages)
+            {
+                string error = ValidateImageSources(settings, sheet);
+                if (error != null)
+                {
+                    report.Error = error;
+                    return;
+                }
+
+                Vector2 pivot = GetMemoryPivot(settings);
+                for (int index = 0; index < settings.images.Count; index++)
+                {
+                    SpriteSheetImageSource image = settings.images[index];
+                    EditorUtility.DisplayProgressBar("스프라이트 시트 굽기", $"GIF·이미지 읽는 중 {index + 1}/{settings.images.Count}", 0.3f + 0.2f * index / settings.images.Count);
+                    ImageResult result;
+                    List<MemoryImage> frames = image.IsGif ? ReadGif(image, report, out result) : ReadGrid(image, report, out result);
+                    if (frames == null)
+                    {
+                        return;
+                    }
+
+                    paths.Add(image.path);
+                    generated.Add(result);
+                    foreach (MemoryImage frame in frames)
+                    {
+                        sources.Add(MakeSource(image.path, frame.Name, frame.Pixels, frame.Width, frame.Height, pivot, settings));
+                    }
+                }
+
+                //== GIF·격자 프레임 이름이 폴더·파일 프레임이나 다른 원본과 겹치면 서로 덮어쓰므로 멈춥니다.
+                HashSet<string> frameNames = new HashSet<string>(StringComparer.Ordinal);
+                foreach (Source source in sources)
+                {
+                    if (!frameNames.Add(source.Name))
+                    {
+                        report.Error = $"프레임 이름 '{source.Name}' 이 겹칩니다. 폴더의 이미지 이름이나 GIF·이미지의 애니메이션 이름을 바꾸세요.";
+                        return;
+                    }
                 }
             }
 
@@ -277,6 +704,29 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             EditorUtility.DisplayProgressBar("스프라이트 시트 굽기", "배치 중", 0.6f);
             List<Vector2Int> pageSizes = Pack(uniques, extrude, padding, maxSize, settings.powerOfTwo);
 
+            //== 이 굽기 전에 GIF·격자로 만든 애니메이션 이름(기록 목록과 지금 원본들의 예전 이름). 원본이 빠진 애니메이션을 지우는 데 씁니다.
+            HashSet<string> previousGenerated = new HashSet<string>(settings.generatedClips ?? new List<string>(), StringComparer.Ordinal);
+            if (settings.images != null)
+            {
+                foreach (SpriteSheetImageSource image in settings.images)
+                {
+                    if (image != null && !string.IsNullOrEmpty(image.generatedClipName))
+                    {
+                        previousGenerated.Add(image.generatedClipName);
+                    }
+                }
+            }
+
+            //== 이름을 바꾼 GIF·격자 애니메이션은 스프라이트를 만들기 전에 이름을 바꿔 두어, 같은 스프라이트·기준점·이벤트·목록 위치를 이어 씁니다.
+            foreach (ImageResult result in generated)
+            {
+                string previous = result.Source.generatedClipName;
+                if (!string.IsNullOrEmpty(previous) && previous != result.ClipName)
+                {
+                    RenameGeneratedClip(sheet, sheetPath, previous, result.ClipName, report);
+                }
+            }
+
             //== 4. 텍스처 쓰기
             List<Texture2D> pages = WritePages(sheet, sheetPath, uniques, pageSizes, extrude, settings, report);
 
@@ -284,9 +734,26 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             EditorUtility.DisplayProgressBar("스프라이트 시트 굽기", "스프라이트 만드는 중", 0.9f);
             UpdateSprites(sheet, sheetPath, uniques, pages, extrude, settings);
             UpdateFrames(sheet, uniques, report);
+            HashSet<string> currentGenerated = new HashSet<string>(StringComparer.Ordinal);
+            foreach (ImageResult result in generated)
+            {
+                UpdateGeneratedClip(sheet, result, report);
+                result.Source.generatedClipName = result.ClipName;
+                currentGenerated.Add(result.ClipName);
+            }
+
+            RemoveOrphanClips(sheet, previousGenerated, currentGenerated, report);
+            settings.generatedClips = new List<string>(currentGenerated);
 
             sheet.Pages.Clear();
             sheet.Pages.AddRange(pages);
+
+            //== 도트 토글이 마지막으로 압축에 반영한 값과 다르면(예전 시트, 인스펙터 밖에서 바꾼 값) 지금 텍스처의 압축을 한 번 맞춥니다.
+            if (settings.appliedPixelArt != settings.pixelArt)
+            {
+                ApplyPixelArtCompression(sheet, settings.pixelArt);
+            }
+
             //== 이미 찾은 원본 목록으로 요약해 폴더를 다시 훑지 않습니다.
             sheet.BakedSignature = ComputeSignature(sheet, paths);
             sheet.MarkDirty();
@@ -299,7 +766,24 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             report.PageCount = pages.Count;
         }
 
-        private static Source ReadSource(string path, string folder, SpriteSheetBakeSettings settings, Report report)
+        //== 파일마다 읽어 잘라 냅니다. 이름은 nameOf 로 정합니다.
+        private static List<Source> ReadFileSources(List<string> paths, Func<string, string> nameOf, SpriteSheetBakeSettings settings, Report report)
+        {
+            List<Source> sources = new List<Source>(paths.Count);
+            for (int i = 0; i < paths.Count; i++)
+            {
+                EditorUtility.DisplayProgressBar("스프라이트 시트 굽기", $"이미지 읽는 중 {i + 1}/{paths.Count}", (float)i / paths.Count * 0.5f);
+                Source source = ReadSource(paths[i], nameOf(paths[i]), settings, report);
+                if (source != null)
+                {
+                    sources.Add(source);
+                }
+            }
+
+            return sources;
+        }
+
+        private static Source ReadSource(string path, string name, SpriteSheetBakeSettings settings, Report report)
         {
             Color32[] pixels = ReadPixels(path, out int width, out int height, report);
             if (pixels == null)
@@ -307,11 +791,17 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return null;
             }
 
+            return MakeSource(path, name, pixels, width, height, GetPivot(path, settings), settings);
+        }
+
+        //== 픽셀(Unity 순서)로 원본 하나를 만들고 투명 가장자리를 잘라 냅니다. pivot 은 원본 이미지 기준 비율입니다.
+        private static Source MakeSource(string path, string name, Color32[] pixels, int width, int height, Vector2 pivot, SpriteSheetBakeSettings settings)
+        {
             Source source = new Source
             {
                 Path = path,
-                Name = GetFrameName(folder, path, settings.includeSubfolders),
-                PivotPixel = Vector2.Scale(GetPivot(path, settings), new Vector2(width, height)),
+                Name = name,
+                PivotPixel = Vector2.Scale(pivot, new Vector2(width, height)),
             };
 
             //== 알파가 기준보다 큰 픽셀을 감싸는 가장 작은 사각형으로 자릅니다. 완전히 투명하면 1x1 로 남깁니다.
@@ -477,6 +967,333 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 default: return new Vector2(0.5f, 0.5f);
             }
         }
+
+        //== GIF 프레임과 격자 칸의 피벗. 원본 Sprite 설정이 없으므로 "원본 따르기" 는 가운데입니다.
+        private static Vector2 GetMemoryPivot(SpriteSheetBakeSettings settings)
+        {
+            switch (settings.pivotMode)
+            {
+                case SpritePivotMode.BottomCenter:
+                    return new Vector2(0.5f, 0f);
+                case SpritePivotMode.Custom:
+                    return settings.customPivot;
+                default:
+                    return new Vector2(0.5f, 0.5f);
+            }
+        }
+
+        #endregion
+
+        #region Private Helpers - Memory Sources
+
+        //== GIF 를 풀어 프레임마다 "이름_00" 그림을 만듭니다. 실패하면 report.Error 를 채우고 null.
+        private static List<MemoryImage> ReadGif(SpriteSheetImageSource image, Report report, out ImageResult result)
+        {
+            result = new ImageResult { Source = image, ClipName = GetClipName(image) };
+            GifImage gif;
+            try
+            {
+                gif = GifDecoder.Decode(File.ReadAllBytes(FileUtil.GetPhysicalPath(image.path)));
+            }
+            catch (FormatException exception)
+            {
+                report.Error = $"GIF '{image.path}' 를 읽을 수 없습니다: {exception.Message}";
+                return null;
+            }
+
+            result.Loop = ResolveLoop(image.loop, gif.Loop);
+            List<MemoryImage> images = new List<MemoryImage>(gif.Frames.Count);
+            for (int i = 0; i < gif.Frames.Count; i++)
+            {
+                MemoryImage frame = new MemoryImage
+                {
+                    Name = MakeIndexedName(result.ClipName, i, gif.Frames.Count),
+                    Pixels = gif.GetPixels32(i),
+                    Width = gif.Width,
+                    Height = gif.Height,
+                };
+                images.Add(frame);
+                result.FrameNames.Add(frame.Name);
+                result.Durations.Add(gif.Frames[i].DelayMs);
+            }
+
+            return images;
+        }
+
+        //== 격자 이미지를 칸마다 잘라 "이름_00" 그림을 만듭니다(왼쪽 위부터, 빈 칸 건너뛰기 반영). 실패하면 report.Error 를 채우고 null.
+        private static List<MemoryImage> ReadGrid(SpriteSheetImageSource image, Report report, out ImageResult result)
+        {
+            result = new ImageResult { Source = image, ClipName = GetClipName(image), Loop = ResolveLoop(image.loop, true), FixedFps = image.fps > 0f ? image.fps : 12f };
+            Color32[] pixels = ReadPixels(image.path, out int width, out int height, report);
+            if (pixels == null)
+            {
+                report.Error = $"이미지 '{image.path}' 를 읽을 수 없습니다.";
+                return null;
+            }
+
+            //== 임포트된 텍스처에서 읽었는데 최대 크기에 줄어들었으면 칸 좌표가 어긋나므로 멈춥니다(타임라인 굽기와 같은 규칙).
+            if (TryGetSourceSize(image.path, out int sourceWidth, out int sourceHeight) && (sourceWidth != width || sourceHeight != height))
+            {
+                report.Error = $"격자 이미지 '{image.path}' 의 원본 크기({sourceWidth}x{sourceHeight})와 읽은 크기({width}x{height})가 다릅니다. 그 이미지의 임포트 Max Size 를 원본보다 크게 하세요.";
+                return null;
+            }
+
+            List<SpriteGridSlicer.Cell> cells = SpriteGridSlicer.Slice(pixels, width, height, image.grid ?? new SpriteSheetGridSettings(), out string error);
+            if (cells.Count == 0)
+            {
+                report.Error = $"'{Path.GetFileName(image.path)}': {error ?? "격자에서 칸을 찾지 못했습니다."}";
+                return null;
+            }
+
+            List<MemoryImage> images = new List<MemoryImage>(cells.Count);
+            for (int i = 0; i < cells.Count; i++)
+            {
+                SpriteGridSlicer.Cell cell = cells[i];
+                MemoryImage frame = new MemoryImage { Name = MakeIndexedName(result.ClipName, i, cells.Count), Pixels = cell.Pixels, Width = cell.Width, Height = cell.Height };
+                images.Add(frame);
+                result.FrameNames.Add(frame.Name);
+                result.Durations.Add(1);
+            }
+
+            return images;
+        }
+
+        /// <summary>원본 이미지 크기(임포터가 아는 원래 크기). 임포터가 없으면 false.</summary>
+        internal static bool TryGetSourceSize(string assetPath, out int width, out int height)
+        {
+            width = 0;
+            height = 0;
+            if (!(AssetImporter.GetAtPath(assetPath) is TextureImporter importer))
+            {
+                return false;
+            }
+
+            importer.GetSourceTextureWidthAndHeight(out width, out height);
+            return width > 0 && height > 0;
+        }
+
+        //== "이름_00". 100 장이 넘으면 자릿수를 늘려 이름 순서가 재생 순서와 같게 합니다.
+        internal static string MakeIndexedName(string baseName, int index, int count)
+        {
+            int digits = Mathf.Max(2, (Mathf.Max(1, count) - 1).ToString().Length);
+            return (string.IsNullOrEmpty(baseName) ? "frame" : baseName) + "_" + index.ToString().PadLeft(digits, '0');
+        }
+
+        private static bool ResolveLoop(SpriteSheetClipLoop mode, bool sourceLoop)
+        {
+            switch (mode)
+            {
+                case SpriteSheetClipLoop.Loop:
+                    return true;
+                case SpriteSheetClipLoop.Once:
+                    return false;
+                default:
+                    return sourceLoop;
+            }
+        }
+
+        //== "이전이름_숫자" 를 "새이름_숫자" 로. 해당하지 않으면 null.
+        private static string RenameIndexed(string name, string oldPrefix, string newPrefix)
+        {
+            if (name == null || !name.StartsWith(oldPrefix, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            string rest = name.Substring(oldPrefix.Length);
+            if (rest.Length == 0)
+            {
+                return null;
+            }
+
+            foreach (char c in rest)
+            {
+                if (c < '0' || c > '9')
+                {
+                    return null;
+                }
+            }
+
+            return newPrefix + rest;
+        }
+
+        /// <summary>
+        /// GIF·격자 애니메이션 이름을 제자리에서 바꿉니다. 바꾸는 범위는 예전 애니메이션의 칸이 가리키는 프레임("예전이름_00")뿐입니다.
+        /// 그 프레임, 다른 애니메이션의 칸 중 그 프레임을 가리키는 것, 그 프레임의 스프라이트 하위 에셋 이름만 바꾸고, 이름 규칙만 맞는 다른 프레임은 건드리지 않습니다.
+        /// 새 이름의 애니메이션이 이미 있으면(타임라인이 만든 것 등) 바꾸지 않고, 우리가 만든 예전 애니메이션을 지운 뒤 경고합니다(프레임은 굽기가 새 이름으로 만듦).
+        /// </summary>
+        private static void RenameGeneratedClip(SpriteSheetAsset sheet, string sheetPath, string oldName, string newName, Report report)
+        {
+            SpriteClip clip = sheet.FindClip(oldName);
+            if (clip == null)
+            {
+                return;
+            }
+
+            if (sheet.FindClip(newName) != null)
+            {
+                if (!IsTimelineClip(sheet, oldName))
+                {
+                    sheet.Clips.Remove(clip);
+                    sheet.MarkDirty();
+                }
+
+                report.Warnings.Add($"애니메이션 이름 '{oldName}' → '{newName}': 새 이름이 이미 있어 예전 애니메이션 '{oldName}' 을 지우고 '{newName}' 을 새로 만들었습니다. 예전 칸의 이벤트는 옮기지 못했습니다.");
+                return;
+            }
+
+            //== 예전 애니메이션의 칸이 가리키는 프레임만 새 이름으로 짝지어 둡니다.
+            string oldPrefix = oldName + "_";
+            string newPrefix = newName + "_";
+            Dictionary<string, string> renamedFrames = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (SpriteClipFrame clipFrame in clip.frames)
+            {
+                string renamed = clipFrame != null ? RenameIndexed(clipFrame.frame, oldPrefix, newPrefix) : null;
+                if (renamed != null && !renamedFrames.ContainsKey(clipFrame.frame))
+                {
+                    renamedFrames.Add(clipFrame.frame, renamed);
+                }
+            }
+
+            clip.name = newName;
+            foreach (SpriteFrame frame in sheet.Frames)
+            {
+                if (frame != null && frame.name != null && renamedFrames.TryGetValue(frame.name, out string renamed))
+                {
+                    frame.name = renamed;
+                }
+            }
+
+            foreach (SpriteClip other in sheet.Clips)
+            {
+                if (other?.frames == null)
+                {
+                    continue;
+                }
+
+                foreach (SpriteClipFrame clipFrame in other.frames)
+                {
+                    if (clipFrame != null && clipFrame.frame != null && renamedFrames.TryGetValue(clipFrame.frame, out string renamed))
+                    {
+                        clipFrame.frame = renamed;
+                    }
+                }
+            }
+
+            //== 스프라이트 하위 에셋 이름은 프레임 이름의 / 를 . 로 바꾼 것입니다. 같은 이름으로 바꿔 두면 굽기가 그 스프라이트를 다시 씁니다.
+            Dictionary<string, string> renamedSprites = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (KeyValuePair<string, string> pair in renamedFrames)
+            {
+                renamedSprites[pair.Key.Replace('/', '.')] = pair.Value.Replace('/', '.');
+            }
+
+            foreach (UnityEngine.Object asset in AssetDatabase.LoadAllAssetRepresentationsAtPath(sheetPath))
+            {
+                if (asset is Sprite sprite && renamedSprites.TryGetValue(sprite.name, out string renamed))
+                {
+                    sprite.name = renamed;
+                    EditorUtility.SetDirty(sprite);
+                }
+            }
+
+            sheet.MarkDirty();
+            report.Warnings.Add($"애니메이션 '{oldName}' 의 이름을 '{newName}' 로 바꿨습니다. 이 이름을 자동 재생하는 씬 오브젝트, 타임라인 블록, 코드의 이름도 고치세요.");
+        }
+
+        //== 이 이름의 애니메이션을 타임라인 에셋이 만들었는지.
+        private static bool IsTimelineClip(SpriteSheetAsset sheet, string clipName)
+        {
+            foreach (SpriteTimelineAsset owner in SpriteTimelineBaker.FindAssetsFor(sheet))
+            {
+                if (owner != null && owner.OwnsClip(clipName))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        //== 원본을 빼서 더는 만들지 않는 GIF·격자 애니메이션을 지웁니다. 우리가 만든 기록에 있고 타임라인이 만들지 않은 것만 지웁니다.
+        private static void RemoveOrphanClips(SpriteSheetAsset sheet, HashSet<string> previous, HashSet<string> current, Report report)
+        {
+            foreach (string clipName in previous)
+            {
+                if (current.Contains(clipName) || IsTimelineClip(sheet, clipName))
+                {
+                    continue;
+                }
+
+                SpriteClip clip = sheet.FindClip(clipName);
+                if (clip != null)
+                {
+                    sheet.Clips.Remove(clip);
+                    report.Warnings.Add($"원본이 빠져 애니메이션 '{clipName}' 을 지웠습니다. 이 이름을 쓰는 씬 오브젝트와 코드도 고치세요.");
+                }
+            }
+
+            sheet.MarkDirty();
+        }
+
+        /// <summary>
+        /// GIF·격자 이미지의 애니메이션을 만들거나 고칩니다. GIF 는 지연(ms)으로 FPS 와 칸 길이를 정하고(FixedFps 가 0), 격자는 FixedFps 와 칸 길이 1 을 씁니다.
+        /// 같은 위치 칸의 이벤트는 남기고, 타임라인 에셋이 만든 같은 이름의 애니메이션이면 그 소유를 풀고 새로 만듭니다(JSON 태그와 같은 규칙).
+        /// </summary>
+        private static void UpdateGeneratedClip(SpriteSheetAsset sheet, ImageResult result, Report report)
+        {
+            string clipName = result.ClipName;
+            List<string> frameNames = result.FrameNames;
+            List<int> durations = result.Durations;
+            if (string.IsNullOrEmpty(clipName) || frameNames.Count == 0)
+            {
+                return;
+            }
+
+            sheet.MarkDirty();
+            float fixedFps = result.FixedFps;
+            int baseMs = fixedFps > 0f ? -1 : SpriteSheetImporter.ChooseBaseMs(durations);
+            SpriteClip clip = sheet.FindClip(clipName);
+            bool fromTimeline = clip != null && SpriteTimelineBaker.ReleaseClipName(SpriteTimelineBaker.FindAssetsFor(sheet), clipName, report);
+            if (clip == null)
+            {
+                clip = new SpriteClip { name = clipName, loop = result.Loop };
+                sheet.Clips.Add(clip);
+            }
+
+            clip.fps = fixedFps > 0f ? fixedFps : (baseMs > 0 ? 1000f / baseMs : 0f);
+            clip.loop = result.Loop;
+
+            List<SpriteClipFrame> previous = !fromTimeline && clip.frames != null ? clip.frames : new List<SpriteClipFrame>();
+            List<SpriteClipFrame> rebuilt = new List<SpriteClipFrame>(frameNames.Count);
+            for (int i = 0; i < frameNames.Count; i++)
+            {
+                int ms = i < durations.Count ? durations[i] : -1;
+                SpriteClipFrame clipFrame = new SpriteClipFrame
+                {
+                    frame = frameNames[i],
+                    duration = fixedFps <= 0f && baseMs > 0 && ms > 0 ? (float)ms / baseMs : 1f,
+                };
+
+                if (i < previous.Count && previous[i]?.events != null)
+                {
+                    clipFrame.events = previous[i].events;
+                }
+
+                rebuilt.Add(clipFrame);
+            }
+
+            clip.frames = rebuilt;
+            if (previous.Count > frameNames.Count)
+            {
+                report.Warnings.Add($"애니메이션 '{clipName}' 의 칸이 {previous.Count} 개에서 {frameNames.Count} 개로 줄어 뒤쪽 칸의 이벤트가 사라졌습니다.");
+            }
+
+            sheet.MarkDirty();
+        }
+
+        #endregion
+
+        #region Private Helpers - Pack
 
         //== 크기, 피벗 위치, 픽셀이 모두 같은 이미지는 하나로 합칩니다. 해시가 같아도 실제 픽셀을 비교해 확인합니다.
         private static List<Unique> Deduplicate(List<Source> sources, bool removeDuplicates)
@@ -674,6 +1491,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         private static List<Texture2D> WritePages(SpriteSheetAsset sheet, string sheetPath, List<Unique> uniques, List<Vector2Int> pageSizes, int extrude, SpriteSheetBakeSettings settings, Report report)
         {
+            string stamp = PageStampPrefix + AssetDatabase.AssetPathToGUID(sheetPath);
             string directory = Path.GetDirectoryName(sheetPath)?.Replace('\\', '/');
             string baseName = Path.GetFileNameWithoutExtension(sheetPath);
             List<string> pagePaths = new List<string>();
@@ -692,19 +1510,21 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
 
                 //== 예전에 구운 텍스처가 있으면 같은 파일에 덮어써 참조와 임포트 설정을 유지합니다.
-                //== 이 시트가 구운 텍스처(시트이름_번호)만 덮어씁니다. JSON 에서 가져온 원본 텍스처 등 다른 파일은 건드리지 않습니다.
+                //== 이 시트의 표시가 있는 텍스처(또는 표시가 없지만 시트 목록에 있는 예전 텍스처)만 덮어씁니다. JSON 원본 텍스처 등 다른 파일은 건드리지 않습니다.
                 Texture2D existing = page < sheet.Pages.Count ? sheet.Pages[page] : null;
-                if (existing != null && !IsOwnPage(AssetDatabase.GetAssetPath(existing), directory, baseName))
+                if (existing != null && !IsOwnPage(AssetDatabase.GetAssetPath(existing), directory, baseName, stamp, true))
                 {
                     existing = null;
                 }
 
                 string pagePath = existing != null ? AssetDatabase.GetAssetPath(existing) : $"{directory}/{baseName}_{page}.png";
 
-                //== 이 시트의 텍스처가 아닌 같은 이름의 파일이 이미 있으면 덮어쓰지 않고 다른 이름을 씁니다.
+                //== 이름 규칙이 맞아도 이 시트의 표시가 없는 파일은 덮어쓰지 않고 다른 이름에 쓴 뒤 알립니다.
                 if (existing == null && File.Exists(FileUtil.GetPhysicalPath(pagePath)))
                 {
+                    string taken = pagePath;
                     pagePath = AssetDatabase.GenerateUniqueAssetPath(pagePath);
+                    report.Warnings.Add($"'{taken}' 은 이 시트가 구운 표시가 없는 파일이라 덮어쓰지 않고 '{pagePath}' 에 썼습니다.");
                 }
 
                 bool isNew = !File.Exists(FileUtil.GetPhysicalPath(pagePath));
@@ -722,16 +1542,18 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
 
                 AssetDatabase.ImportAsset(pagePath, ImportAssetOptions.ForceSynchronousImport);
-                ConfigureImporter(pagePath, size, settings, isNew);
+                //== 압축은 새 텍스처에만 정합니다(도트면 압축 없음). 도트 토글을 바꿀 때는 ApplyPixelArtCompression 이 맞추고, 그 밖에는 사용자의 설정을 둡니다.
+                ConfigureImporter(pagePath, size, settings, isNew, settings.pixelArt ? TextureImporterCompression.Uncompressed : TextureImporterCompression.Compressed, stamp);
+
                 pagePaths.Add(pagePath);
             }
 
-            //== 장 수가 줄었으면 이 시트가 만든 남는 텍스처를 지웁니다. 이름 규칙이 맞는 파일만 지웁니다.
+            //== 장 수가 줄었으면 이 시트가 만든 남는 텍스처를 지웁니다. 이 시트의 표시가 있는(또는 예전 텍스처로 인정되는) 파일만 지웁니다.
             for (int page = pageSizes.Count; page < sheet.Pages.Count; page++)
             {
                 Texture2D old = sheet.Pages[page];
                 string oldPath = old != null ? AssetDatabase.GetAssetPath(old) : null;
-                if (!string.IsNullOrEmpty(oldPath) && IsOwnPage(oldPath, directory, baseName) && !pagePaths.Contains(oldPath))
+                if (!string.IsNullOrEmpty(oldPath) && IsOwnPage(oldPath, directory, baseName, stamp, true) && !pagePaths.Contains(oldPath))
                 {
                     AssetDatabase.DeleteAsset(oldPath);
                 }
@@ -746,10 +1568,18 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             return pages;
         }
 
-        //== 이 시트가 구운 텍스처인지. 시트와 같은 폴더의 "시트이름_숫자" 만 해당합니다. JSON 에서 가져온 원본 텍스처 등은 덮어쓰거나 지우지 않습니다.
-        private static bool IsOwnPage(string path, string directory, string baseName)
+        //== 이 시트가 구운 텍스처인지. 표시(stamp)가 같으면 그렇고, 다른 표시가 있으면 아닙니다.
+        //== 표시가 없을 때는 예전에 구운 텍스처일 수 있어 inSheetList(시트 목록에서 온 경로)이고 시트와 같은 폴더의 "시트이름_숫자" 일 때만 인정합니다(다음 굽기에서 표시를 남김).
+        private static bool IsOwnPage(string path, string directory, string baseName, string stamp, bool inSheetList)
         {
-            return Path.GetDirectoryName(path)?.Replace('\\', '/') == directory
+            string userData = AssetImporter.GetAtPath(path) is TextureImporter importer ? importer.userData : null;
+            if (!string.IsNullOrEmpty(userData))
+            {
+                return userData == stamp;
+            }
+
+            return inSheetList
+                && Path.GetDirectoryName(path)?.Replace('\\', '/') == directory
                 && Regex.IsMatch(Path.GetFileNameWithoutExtension(path), "^" + Regex.Escape(baseName) + @"_\d+$");
         }
 

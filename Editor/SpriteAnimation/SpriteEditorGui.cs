@@ -16,6 +16,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         #region Static Fields
 
         private static GUIStyle _centeredMiniLabel;
+        private static GUIStyle _titleLabel;
+        private static GUIStyle _guideLabel;
+        private static GUIStyle _hintLabel;
         private static Texture2D _checker;
 
         #endregion
@@ -32,6 +35,48 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
 
                 return _centeredMiniLabel;
+            }
+        }
+
+        /// <summary>빈 화면의 큰 제목.</summary>
+        public static GUIStyle TitleLabel
+        {
+            get
+            {
+                if (_titleLabel == null)
+                {
+                    _titleLabel = new GUIStyle(EditorStyles.boldLabel) { fontSize = 18, alignment = TextAnchor.MiddleCenter, wordWrap = true };
+                }
+
+                return _titleLabel;
+            }
+        }
+
+        /// <summary>빈 화면의 큰 안내 글.</summary>
+        public static GUIStyle GuideLabel
+        {
+            get
+            {
+                if (_guideLabel == null)
+                {
+                    _guideLabel = new GUIStyle(EditorStyles.label) { fontSize = 14, alignment = TextAnchor.MiddleCenter, wordWrap = true };
+                }
+
+                return _guideLabel;
+            }
+        }
+
+        /// <summary>트랙 위 안내처럼 흐린 가운데 정렬 글. 줄바꿈합니다.</summary>
+        public static GUIStyle HintLabel
+        {
+            get
+            {
+                if (_hintLabel == null)
+                {
+                    _hintLabel = new GUIStyle(EditorStyles.centeredGreyMiniLabel) { fontSize = 12, wordWrap = true, alignment = TextAnchor.MiddleCenter };
+                }
+
+                return _hintLabel;
             }
         }
 

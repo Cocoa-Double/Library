@@ -213,7 +213,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             builder.Append("|sheet:").Append(AssetDatabase.GetAssetPath(sheet));
             builder.Append('|').Append(sheet.BakedSignature);
             builder.Append('|').Append(FormatFloat(sheet.DefaultFps));
-            builder.Append('|').Append(JsonUtility.ToJson(sheet.BakeSettings));
+            builder.Append('|').Append(SpriteSheetBaker.GetSettingsSignature(sheet.BakeSettings));
 
             //== 타임라인 내용과, 블록이 쓰는 애니메이션과 프레임을 모읍니다(꺼진 레이어 포함).
             List<string> clipNames = new List<string>();
@@ -622,7 +622,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         private static List<SpriteTimelineAsset> GetAllAssets()
         {
-            if (_allAssets != null && !_allAssets.Contains(null))
+            if (_allAssets != null && !_allAssets.Exists(a => a == null))
             {
                 return _allAssets;
             }

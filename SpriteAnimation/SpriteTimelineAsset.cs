@@ -217,6 +217,12 @@ namespace Cocoa.Lib.SpriteAnimation
             return removed;
         }
 
+        /// <summary>소유 이름 캐시를 비웁니다. Undo 나 에디터 도구가 목록을 직접 바꾼 뒤 부릅니다.</summary>
+        public void InvalidateCaches()
+        {
+            InvalidateOwnedCache();
+        }
+
         #endregion
 
         #region Private Helpers

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Cocoa.Lib.SpriteAnimation
@@ -21,6 +22,83 @@ namespace Cocoa.Lib.SpriteAnimation
         /// <summary>Custom Pivot 에 적은 비율.</summary>
         [InspectorName("직접 지정")]
         Custom
+    }
+
+    /// <summary>GIF, 격자 이미지로 만든 애니메이션의 반복 설정.</summary>
+    public enum SpriteSheetClipLoop
+    {
+        /// <summary>GIF 는 파일의 반복 표시(Netscape 반복 확장)를, 격자 이미지는 반복을 따릅니다.</summary>
+        [InspectorName("원본 따르기")]
+        FromSource,
+
+        /// <summary>반복합니다.</summary>
+        [InspectorName("반복")]
+        Loop,
+
+        /// <summary>한 번만 재생합니다.</summary>
+        [InspectorName("한 번")]
+        Once
+    }
+
+    /// <summary>격자 시트 이미지를 칸으로 자르는 설정입니다. 칸 번호는 왼쪽 위에서부터 셉니다.</summary>
+    [Serializable]
+    public sealed class SpriteSheetGridSettings
+    {
+        [Tooltip("칸 너비(픽셀). 0 이면 열 수로 나눠 정합니다.")]
+        public int cellWidth;
+
+        [Tooltip("칸 높이(픽셀). 0 이면 행 수로 나눠 정합니다.")]
+        public int cellHeight;
+
+        [Tooltip("열 수. 칸 너비가 0 일 때 이 수로 나눕니다. 칸 너비를 정했으면 최대 열 수입니다(0 은 제한 없음).")]
+        public int columns = 1;
+
+        [Tooltip("행 수. 칸 높이가 0 일 때 이 수로 나눕니다. 칸 높이를 정했으면 최대 행 수입니다(0 은 제한 없음).")]
+        public int rows = 1;
+
+        [Tooltip("이미지 왼쪽에서 첫 칸까지의 여백(픽셀).")]
+        public int offsetX;
+
+        [Tooltip("이미지 위쪽에서 첫 칸까지의 여백(픽셀).")]
+        public int offsetY;
+
+        [Tooltip("칸 사이 가로 간격(픽셀).")]
+        public int spacingX;
+
+        [Tooltip("칸 사이 세로 간격(픽셀).")]
+        public int spacingY;
+
+        [Tooltip("완전히 투명한 칸은 프레임으로 만들지 않습니다.")]
+        public bool skipEmptyCells = true;
+    }
+
+    /// <summary>GIF 또는 격자 시트 이미지 원본 하나. 파일 하나가 애니메이션 하나가 됩니다.</summary>
+    [Serializable]
+    public sealed class SpriteSheetImageSource
+    {
+        [Tooltip("GIF 나 격자 시트 이미지 경로(Assets/ 로 시작). .gif 면 프레임마다, 그 밖의 이미지는 격자 칸마다 프레임을 만듭니다.")]
+        public string path;
+
+        [Tooltip("만들 애니메이션 이름. 비우면 파일 이름. 프레임 이름은 \"이름_00\" 처럼 붙습니다.")]
+        public string clipName;
+
+        [Tooltip("애니메이션 반복.")]
+        public SpriteSheetClipLoop loop;
+
+        [Tooltip("격자 이미지로 만든 애니메이션의 FPS. GIF 는 프레임 지연에서 정합니다.")]
+        public float fps = 12f;
+
+        [Tooltip("격자 이미지를 칸으로 자르는 설정. GIF 에는 쓰지 않습니다.")]
+        public SpriteSheetGridSettings grid = new SpriteSheetGridSettings();
+
+        [Tooltip("마지막으로 구운 애니메이션 이름. 이름을 바꾸면 다음 굽기에서 그 애니메이션의 이름을 제자리에서 바꿉니다. 굽기 도구가 채웁니다.")]
+        public string generatedClipName;
+
+        /// <summary>GIF 인지(확장자로 판단). 아니면 격자 시트 이미지입니다.</summary>
+        public bool IsGif
+        {
+            get { return !string.IsNullOrEmpty(path) && path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase); }
+        }
     }
 
     /// <summary>
@@ -70,5 +148,24 @@ namespace Cocoa.Lib.SpriteAnimation
 
         [Tooltip("직접 지정 피벗. 원본 이미지 기준 비율이며 (0,0) 이 왼쪽 아래입니다.")]
         public Vector2 customPivot = new Vector2(0.5f, 0f);
+
+        //== 아래는 나중에 더한 설정입니다. 기본값이면 예전 시트와 똑같이 굽고, 다시 굽기 필요 판단(요약 값)에도 기본값일 때는 들어가지 않습니다.
+
+        [Tooltip("폴더 대신 쓸 이미지 파일 목록(Assets/ 로 시작하는 경로). 비어 있지 않으면 Source Folder 대신 이 파일들로 굽고, 프레임 이름은 파일 이름(확장자 제외)입니다.")]
+        public List<string> sourceFiles = new List<string>();
+
+        [Tooltip("GIF·격자 시트 이미지 목록. 파일마다 애니메이션 하나를 만들며, 폴더나 파일 목록의 프레임과 함께 한 시트에 들어갑니다.")]
+        public List<SpriteSheetImageSource> images = new List<SpriteSheetImageSource>();
+
+        [Tooltip("도트(픽셀 아트) 시트. 켜면 Point 필터로 두고, 새로 만드는 텍스처(와 이 칸을 켤 때 지금 텍스처)를 압축하지 않습니다.")]
+        public bool pixelArt;
+
+        //== 아래는 굽기 도구가 채우는 기록입니다. 다시 굽기 필요 판단(요약 값)에는 들어가지 않습니다.
+
+        [Tooltip("GIF·격자 원본으로 만든 애니메이션 이름 기록. 원본을 빼면 다음 굽기에서 이 목록의 애니메이션만 지웁니다. 굽기 도구가 채웁니다.")]
+        public List<string> generatedClips = new List<string>();
+
+        [Tooltip("구운 텍스처 압축에 마지막으로 반영한 도트 값. 도트 값이 이와 다르면 다음 굽기에서 압축을 다시 맞춥니다. 굽기 도구가 채웁니다.")]
+        public bool appliedPixelArt;
     }
 }
