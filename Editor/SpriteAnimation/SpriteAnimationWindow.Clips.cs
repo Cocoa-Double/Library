@@ -18,6 +18,10 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private ReorderableList _clipFrameList;
         private int _clipFrameListClip = -1;
 
+        //== 애니메이션 목록 줄을 눌러 끌기 시작했는지(Scene·Hierarchy 로 끌어 배치).
+        private int _pressedClip = -1;
+        private Vector2 _pressedClipPosition;
+
         #endregion
 
         #region Private Helpers - Clip Panel
@@ -75,12 +79,14 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
 
                 DrawClipSettings(clipProperty);
+                DrawPlacementButtons();
                 EditorGUILayout.Space(4f);
                 DrawClipFrames(clipProperty);
             }
             else
             {
                 EditorGUILayout.HelpBox("가운데에서 프레임을 골라 \"새 애니메이션\" 을 누르세요.", MessageType.Info);
+                DrawPlacementButtons();
             }
 
             GUILayout.EndArea();
@@ -109,20 +115,90 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     GUI.color = new Color(1f, 0.55f, 0.55f);
                 }
 
-                if (GUI.Button(row, new GUIContent(label, isInvalid ? "이름이 비었거나 다른 애니메이션과 겹칩니다. 이 이름으로는 재생되지 않습니다." : string.Empty), i == _selectedClip ? EditorStyles.boldLabel : EditorStyles.label))
-                {
-                    ClearFocus();
-                    _selectedClip = i;
-                    _selectedClipFrame = -1;
-                    _clipFrameList = null;
-                    _previewLoop = clip == null || clip.loop;
-                    RestartPreview();
-                }
-
+                GUI.Label(row, new GUIContent(label, isInvalid ? "이름이 비었거나 다른 애니메이션과 겹칩니다. 이 이름으로는 재생되지 않습니다." : "Scene·Hierarchy 로 끌면 이 애니메이션을 재생하는 캐릭터를 만듭니다."), i == _selectedClip ? EditorStyles.boldLabel : EditorStyles.label);
                 GUI.color = previous;
+                HandleClipRowInput(row, i, clip);
             }
 
             EditorGUILayout.EndScrollView();
+        }
+
+        //== 누르면 고르고, 누른 채 끌면 시트와 이 애니메이션을 Scene·Hierarchy 로 끌어 배치하게 합니다.
+        private void HandleClipRowInput(Rect row, int index, SpriteClip clip)
+        {
+            UnityEngine.Event current = UnityEngine.Event.current;
+            if (current.type == EventType.MouseDown && current.button == 0 && row.Contains(current.mousePosition))
+            {
+                ClearFocus();
+                _selectedClip = index;
+                _selectedClipFrame = -1;
+                _clipFrameList = null;
+                _previewLoop = clip == null || clip.loop;
+                RestartPreview();
+                _pressedClip = index;
+                _pressedClipPosition = current.mousePosition;
+                current.Use();
+
+                //== 고른 애니메이션이 바뀌어 오른쪽 패널의 칸 구성이 바뀌므로 이번 그리기를 끝냅니다(끌기 시작 상태는 남김).
+                GUIUtility.ExitGUI();
+            }
+            else if (current.type == EventType.MouseDrag && _pressedClip == index && (current.mousePosition - _pressedClipPosition).sqrMagnitude > 25f)
+            {
+                _pressedClip = -1;
+                if (clip != null && !string.IsNullOrEmpty(clip.name))
+                {
+                    SpriteSceneCreator.StartDrag(_sheet, clip.name);
+                }
+
+                current.Use();
+            }
+            else if (current.type == EventType.MouseUp)
+            {
+                _pressedClip = -1;
+            }
+        }
+
+        //== 씬·UI 배치와 타임라인 버튼. 고른 애니메이션을 처음 재생할 애니메이션으로 씁니다.
+        private void DrawPlacementButtons()
+        {
+            string clipName = IsSelectedClipValid ? SelectedClip.name : null;
+            Transform selected = Selection.activeTransform;
+            bool isUnderCanvas = SpriteSceneCreator.IsUnderCanvas(selected);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button(new GUIContent("씬에 배치", "이 시트와 애니메이션을 재생하는 SpriteSheetAnimator 오브젝트를 Scene 뷰 가운데에 만듭니다. 다른 오브젝트 아래에 두려면 애니메이션을 Hierarchy 로 끌어다 놓으세요."), EditorStyles.miniButtonLeft))
+                {
+                    if (SpriteSceneCreator.CreateInScene(_sheet, clipName, null) != null)
+                    {
+                        ShowNotification(new GUIContent("씬에 만들었습니다 — Play 모드에서 재생됩니다"));
+                    }
+
+                    GUIUtility.ExitGUI();
+                }
+
+                using (new EditorGUI.DisabledScope(!isUnderCanvas || !SpriteSceneCreator.IsGraphicAvailable))
+                {
+                    string tooltip = !SpriteSceneCreator.IsGraphicAvailable
+                        ? "uGUI(com.unity.ugui) 가 있어야 합니다."
+                        : (isUnderCanvas ? "고른 UI 오브젝트 아래에 SpriteSheetGraphic 을 만듭니다." : "Hierarchy 에서 Canvas 아래 오브젝트를 고르면 켜집니다.");
+                    if (GUILayout.Button(new GUIContent("UI 에 배치", tooltip), EditorStyles.miniButtonMid))
+                    {
+                        if (SpriteSceneCreator.CreateInCanvas(_sheet, clipName, selected) != null)
+                        {
+                            ShowNotification(new GUIContent("UI 에 만들었습니다 — Play 모드에서 재생됩니다"));
+                        }
+
+                        GUIUtility.ExitGUI();
+                    }
+                }
+
+                bool hasTimeline = _timelineOwners.Count > 0;
+                if (GUILayout.Button(new GUIContent(hasTimeline ? "타임라인 열기" : "이 시트로 타임라인 만들기", hasTimeline ? "이 시트의 타임라인 에셋을 엽니다." : "고른 애니메이션을 바닥 레이어에 깐 타임라인을 만들어 엽니다(이름: 애니메이션_mix)."), EditorStyles.miniButtonRight))
+                {
+                    SpriteTimelineWindow.OpenForSheet(_sheet, clipName);
+                    GUIUtility.ExitGUI();
+                }
+            }
         }
 
         private void DrawClipSettings(SerializedProperty clipProperty)

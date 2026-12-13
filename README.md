@@ -245,7 +245,7 @@ ReddotManager.Clear("Inventory");   // 인벤토리를 닫음 → 아래 레드�
 
 ### SpriteAnimation
 
-스프라이트 시트 애니메이션을 Spine 처럼 트랙, 큐, 이벤트, 종료 결과로 재생합니다. 프레임 이미지 폴더나 Aseprite·TexturePacker JSON 으로 시트를 만들고, 전용 창에서 애니메이션과 이벤트를 편집합니다.
+스프라이트 시트 애니메이션을 Spine 처럼 트랙, 큐, 이벤트, 종료 결과로 재생합니다. 이미지 폴더, PNG 여러 장, GIF, Aseprite·TexturePacker JSON, 격자 시트 PNG 를 전용 창에 끌어다 놓아 시트를 만들고, 같은 창에서 애니메이션과 이벤트를 편집하고 씬에 배치합니다.
 
 ```csharp
 [SerializeField] private SpriteSheetAnimator _animator;
@@ -261,10 +261,22 @@ if (_animator.TryGetSocketPosition("muzzle", out Vector3 muzzle))   //== 프레�
 }
 ```
 
-1. 프레임 이미지 폴더를 우클릭해 `Create > Cocoa > Lib > Sprite Sheet from Folder`, 또는 JSON 을 우클릭해 `Sprite Sheet from JSON` 으로 시트를 만듭니다.
-2. `Cocoa > Lib > Sprite Animation` 창(시트 더블클릭)에서 프레임을 골라 애니메이션을 만들고, 칸 길이, 이벤트, 기준점을 편집합니다.
-3. 월드 오브젝트에는 `SpriteSheetAnimator`, UI 에는 `SpriteSheetGraphic` 을 붙이고 시트를 지정합니다.
-4. (선택) 시트를 우클릭해 `Create > Cocoa > Lib > Sprite Timeline for Sheet` 로 타임라인 에셋을 만들고, `Cocoa > Lib > Sprite Timeline` 창(에셋 더블클릭)에서 애니메이션과 프레임을 레이어로 겹쳐(예: 숨쉬기 위에 눈 깜빡임) 새 애니메이션으로 굽습니다. 결과는 같은 시트의 평범한 프레임과 애니메이션이라 재생 코드는 그대로입니다. 새 타임라인은 반복이 켜져 있으니, 한 번만 재생할 애니메이션(예: `idle_breath_blink`)은 왼쪽 패널의 반복을 끄고 구우세요.
+**Sprite Animation 창을 열고 파일을 끌어다 놓기**
+
+1. `Cocoa > Lib > Sprite Animation` 창을 엽니다.
+2. 이미지 폴더, PNG 여러 장, GIF(여러 개 가능), Aseprite/TexturePacker JSON(텍스처와 함께), 격자 시트 PNG 를 창에 끌어다 놓습니다. Project 창 파일도, 탐색기·Finder 의 파일도 됩니다(프로젝트 밖 파일은 고른 Assets 폴더로 복사, 기본 `Assets/Art/SpriteSheets/이름/`).
+3. 만들기 패널에서 이름, 저장 폴더, 도트(픽셀 아트), 피벗, PPU 와 파일마다의 애니메이션 이름·반복·격자 칸을 확인하고 `만들기` 를 누릅니다. 시트를 굽고 첫 애니메이션을 바로 재생합니다. 문제가 있으면 패널 안에 이유가 보입니다.
+4. 같은 창에서 프레임을 골라 애니메이션을 만들고 칸 길이, 이벤트, 기준점(모든 칸에 복사 가능)을 편집합니다. 굽기 설정과 원본은 가운데 위 `시트 설정` 에서 고치고 `다시 굽기` 를 누릅니다(바뀌면 ● 표시).
+5. GIF·이미지를 더 넣으려면 시트가 열린 창에 끌어다 놓고 `이 시트에 추가` 를 고르거나, `시트 설정` 의 `GIF·이미지 추가` 를 누릅니다. 파일마다 애니메이션 하나가 같은 시트에 들어가 타임라인에서 겹칠 수 있습니다.
+6. `씬에 배치` 로 Scene 뷰 가운데에 `SpriteSheetAnimator` 오브젝트를 만듭니다(Play 모드에서 재생). 다른 오브젝트 아래에 두려면 시트·애니메이션 줄을 Hierarchy 로 끌어다 놓고, UI 는 Canvas 아래 오브젝트를 고른 채 `UI 에 배치` 로 `SpriteSheetGraphic` 을 만듭니다.
+7. (선택) `이 시트로 타임라인 만들기` 로 고른 애니메이션을 바닥에 깐 타임라인(`애니메이션_mix`)을 만들고, `Cocoa > Lib > Sprite Timeline` 창 왼쪽 아래 재료 목록에서 애니메이션·프레임을 레이어로 끌어다 놓아(예: 숨쉬기 위에 눈 깜빡임) 굽습니다. 구운 뒤 그 창의 `씬에 배치` 로 바로 배치할 수 있습니다. 한 번만 재생할 애니메이션은 왼쪽 패널의 반복을 끄고 구우세요.
+
+- 놓은 파일로 종류를 알아냅니다: 폴더 하나는 폴더, 이미지 여러 장은 파일 목록(한 장이 한 프레임), GIF 가 있으면 GIF·격자 목록(파일마다 애니메이션 하나, 지연으로 FPS·칸 길이, 반복 표시로 반복), 이미지 한 장은 격자 칸마다(왼쪽 위부터, 빈 칸 건너뛰기), JSON 은 가져오기. 이미지만 놓았으면 종류를 패널에서 바꿀 수 있습니다. 그림의 긴 변이 256 픽셀 이하면 도트가 켜진 채 시작합니다.
+- GIF 는 외부 도구 없이 읽습니다(GIF87a/89a, 인터레이스, 투명색, 처리 방법 0~3, 화면보다 작은 프레임 합성, 20 ms 보다 짧은 지연은 브라우저처럼 100 ms). 원본이 바뀌면 다시 굽기 필요로 표시되고, 다시 구워도 같은 위치 칸의 이벤트가 남습니다. 애니메이션 이름을 바꾸면 다음 굽기에서 그 애니메이션의 이름을 제자리에서 바꿉니다(이 이름을 쓰는 씬 오브젝트·코드는 직접 고침).
+- 폴더·파일 목록 시트에도 GIF·격자 시트를 더할 수 있습니다. 애니메이션·프레임 이름이 겹치면 굽지 않고 시트 설정에 이유를 보여 줍니다.
+- 구운 텍스처에는 임포터 표시가 남아, 원본 폴더 안에 시트를 저장해도 다른 시트의 결과가 원본으로 섞이지 않습니다.
+- 폴더·파일 목록으로 만든 시트에는 이름 끝 숫자를 뗀 묶음(run_01, run_02 → run)으로 기본 애니메이션을 만들어 둡니다.
+- 메뉴로도 만들 수 있습니다: 폴더·JSON·GIF(여러 개 선택 가능)를 우클릭해 `Create > Cocoa > Lib > Sprite Sheet from Folder` / `Sprite Sheet from JSON` / `Sprite Sheet from GIF`, 시트를 우클릭해 `Sprite Timeline for Sheet`. 컴포넌트를 직접 붙일 때는 월드에 `SpriteSheetAnimator`, UI 에 `SpriteSheetGraphic` 을 붙이고 시트를 지정합니다.
 
 - 재생 상태(`SpriteAnimationState`)는 렌더러와 분리돼 있고, 애니메이터마다 Update 를 두지 않고 티커 하나가 LateUpdate 에서 모두 진행합니다.
 - 프레임이 한 번에 여러 칸을 지나쳐도 사이 칸의 이벤트를 시간 순서대로 한 번씩 보냅니다. 앱 복귀 직후처럼 반복이 많이 밀리면 오래된 바퀴의 이벤트는 건너뜁니다.

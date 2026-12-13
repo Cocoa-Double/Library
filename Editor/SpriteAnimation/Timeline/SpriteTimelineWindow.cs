@@ -15,6 +15,10 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
     /// <para>
     /// 왼쪽은 타임라인 목록과 굽기, 가운데는 재생 위치의 겹친 모습, 오른쪽은 고른 블록의 설정, 아래는 레이어와 블록을 놓는 타임라인입니다.
     /// 트랙을 우클릭해 블록을 추가하고, 블록을 끌어 옮기거나 양 끝을 끌어 길이를 바꿉니다. 10 ms 격자, 다른 블록의 끝, 재료 프레임이 바뀌는 시각에 붙으며 Alt 를 누르면 붙지 않습니다.
+    /// 왼쪽 아래 재료 목록에서 애니메이션이나 프레임을 레이어 줄로 끌어다 놓으면 놓은 시각에 블록이 생기고(맨 아래 빈 곳이면 새 레이어), 두 번 클릭하면 재생 위치에 놓입니다.
+    /// </para>
+    /// <para>
+    /// 에셋이 없으면 시트를 골라 바로 타임라인 에셋을 만듭니다. 새 에셋에는 레이어 하나와 애니메이션 블록 하나가 든 타임라인이 미리 들어 있습니다.
     /// </para>
     /// <para>
     /// 미리보기는 굽기와 같은 배치 계산(SpriteTimelineResolver)을 쓰므로 보이는 위치가 구운 결과와 같습니다. 모든 편집은 Undo 가 됩니다.
@@ -68,6 +72,15 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private bool _isStale;
         private int _emptyTimelineCount;
 
+        //== 편집할 때마다 늘어나는 번호. 기준점 맞춤 제안처럼 편집 뒤에만 다시 계산하는 캐시가 씁니다.
+        private int _editVersion;
+
+        //== 에셋이 없을 때 보여 줄 프로젝트의 시트 목록과, 시트마다 타임라인 에셋이 있는지. 프로젝트가 바뀔 때만 다시 찾습니다.
+        private bool _isProjectSheetsDirty = true;
+        private readonly List<SpriteSheetAsset> _projectSheets = new List<SpriteSheetAsset>();
+        private readonly List<GUIContent> _projectSheetButtons = new List<GUIContent>();
+        private Vector2 _emptyScroll;
+
         #endregion
 
         #region Public API
@@ -98,6 +111,15 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// </summary>
         public static SpriteTimelineAsset OpenForSheet(SpriteSheetAsset sheet)
         {
+            return OpenForSheet(sheet, null);
+        }
+
+        /// <summary>
+        /// 시트의 타임라인 에셋을 엽니다. 없으면 시트 옆에 "시트이름_Timeline.asset" 을 만들고, 레이어 하나에 clipName(없으면 첫 애니메이션) 블록을 깐 타임라인을 미리 넣습니다.
+        /// 미리 넣는 타임라인 이름은 "애니메이션_mix" 이고, 그 애니메이션이 반복하지 않으면 타임라인 반복도 끕니다.
+        /// </summary>
+        public static SpriteTimelineAsset OpenForSheet(SpriteSheetAsset sheet, string clipName)
+        {
             if (sheet == null || string.IsNullOrEmpty(AssetDatabase.GetAssetPath(sheet)))
             {
                 return null;
@@ -112,6 +134,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 string path = AssetDatabase.GenerateUniqueAssetPath($"{directory}/{sheet.name}_Timeline.asset");
                 asset = CreateInstance<SpriteTimelineAsset>();
                 asset.Sheet = sheet;
+                asset.Timelines.Add(CreateStarterTimeline(sheet, clipName));
                 AssetDatabase.CreateAsset(asset, path);
                 AssetDatabase.SaveAssets();
             }
@@ -120,6 +143,36 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             EditorGUIUtility.PingObject(asset);
             Open(asset);
             return asset;
+        }
+
+        //== 새 에셋에 미리 넣을 타임라인: 레이어 "base" 하나에 애니메이션 블록 하나(애니메이션 길이만큼).
+        private static SpriteTimeline CreateStarterTimeline(SpriteSheetAsset sheet, string clipName)
+        {
+            SpriteClip clip = sheet.FindClip(clipName);
+            if (clip == null)
+            {
+                foreach (SpriteClip candidate in sheet.Clips)
+                {
+                    if (candidate != null && !string.IsNullOrEmpty(candidate.name))
+                    {
+                        clip = candidate;
+                        break;
+                    }
+                }
+            }
+
+            //== 타임라인 이름이 결과 애니메이션 이름이 되므로 시트의 애니메이션 이름과 겹치지 않게 합니다.
+            string name = SpriteEditorGui.MakeUnique(clip != null ? clip.name + "_mix" : "timeline", SpriteEditorGui.GetClipNames(sheet));
+            SpriteTimeline timeline = new SpriteTimeline { name = name, loop = clip == null || clip.loop, lengthMs = 0 };
+            SpriteTimelineLayer layer = new SpriteTimelineLayer { name = "base", muted = false };
+            timeline.layers.Add(layer);
+            if (clip != null)
+            {
+                SpriteTimelineResolver.ClipSchedule schedule = SpriteTimelineResolver.BuildSchedule(sheet, clip.name);
+                layer.blocks.Add(CreateBlock(SpriteTimelineBlockKind.Clip, clip.name, 0, schedule != null ? schedule.LengthMs : 100));
+            }
+
+            return timeline;
         }
 
         #endregion
@@ -159,6 +212,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         private void OnEnable()
         {
+            //== 재료 목록에서 마우스를 올린 줄을 밝게 보이려고 마우스 이동 이벤트를 받습니다.
+            wantsMouseMove = true;
             Undo.undoRedoPerformed += OnUndoRedo;
             EditorApplication.projectChanged += OnProjectChanged;
             EditorApplication.update += OnEditorUpdate;
@@ -178,6 +233,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         //== 다른 창(시트 편집 창 등)에서 시트를 고쳤을 수 있으므로 돌아올 때 다시 계산합니다.
         private void OnFocus()
         {
+            _isProjectSheetsDirty = true;
             _isSheetCacheDirty = true;
             _isResolveDirty = true;
             _isStaleDirty = true;
@@ -206,12 +262,15 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             Rect body = new Rect(0f, top, position.width, position.height - top);
-            Rect side = new Rect(body.x, body.y, SidePanelWidth, body.height);
+            Rect side = new Rect(body.x, body.y, SidePanelWidth, body.height - TimelineHeight);
+            Rect palette = new Rect(body.x, body.yMax - TimelineHeight, SidePanelWidth, TimelineHeight);
             Rect timeline = new Rect(side.xMax, body.yMax - TimelineHeight, body.width - side.width, TimelineHeight);
             Rect inspector = new Rect(body.xMax - InspectorWidth, body.y, InspectorWidth, body.height - TimelineHeight);
             Rect preview = new Rect(side.xMax, body.y, inspector.x - side.xMax, body.height - TimelineHeight);
 
             DrawSidePanel(side);
+            DrawSeparator(new Rect(body.x, palette.y - 1f, SidePanelWidth, 1f));
+            DrawPalette(palette);
             DrawSeparator(new Rect(side.xMax - 1f, body.y, 1f, body.height));
             DrawPreview(preview);
             DrawSeparator(new Rect(inspector.x - 1f, body.y, 1f, inspector.height));
@@ -246,6 +305,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     {
                         //== 이전 시트의 결과를 지울지 묻고 소유 기록을 정리합니다.
                         SpriteTimelineBaker.ChangeSheet(_asset, sheet);
+                        _asset.InvalidateCaches();
                         _isSheetCacheDirty = true;
                         MarkEdited();
                         GUIUtility.ExitGUI();
@@ -273,20 +333,79 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
         }
 
+        //== 에셋이 없을 때: 시트를 골라 바로 타임라인 에셋을 만들거나 엽니다.
         private void DrawEmpty(Rect area)
         {
             GUILayout.BeginArea(area);
-            GUILayout.Label("위에서 타임라인 에셋을 고르거나, 시트를 골라 타임라인 에셋을 만드세요.\n시트 에셋을 Project 창에서 우클릭해 Create > Cocoa > Lib > Sprite Timeline for Sheet 로도 만들 수 있습니다.", EditorStyles.wordWrappedLabel);
-            EditorGUILayout.Space();
+            GUILayout.Label("타임라인 만들기", SpriteEditorGui.TitleLabel);
+            EditorGUILayout.Space(6f);
+            GUILayout.Label("시트의 애니메이션과 프레임을 레이어로 겹쳐(예: 숨쉬기 위에 눈 깜빡임) 새 애니메이션으로 굽습니다. 아래에서 시트를 고르면 타임라인 에셋을 시트 옆에 만들고 바로 엽니다.", SpriteEditorGui.HintLabel);
+            EditorGUILayout.Space(10f);
+
             EditorGUI.BeginChangeCheck();
-            SpriteSheetAsset sheet = (SpriteSheetAsset)EditorGUILayout.ObjectField(new GUIContent("시트로 만들기", "이 시트의 타임라인 에셋을 열거나 새로 만듭니다."), null, typeof(SpriteSheetAsset), false);
+            SpriteSheetAsset sheet = (SpriteSheetAsset)EditorGUILayout.ObjectField(new GUIContent("시트", "이 시트의 타임라인 에셋을 열거나 새로 만듭니다."), null, typeof(SpriteSheetAsset), false);
             if (EditorGUI.EndChangeCheck() && sheet != null)
             {
                 OpenForSheet(sheet);
                 GUIUtility.ExitGUI();
             }
 
+            EditorGUILayout.Space(6f);
+            GUILayout.Label("프로젝트의 시트", EditorStyles.boldLabel);
+            if (_projectSheets.Count == 0)
+            {
+                EditorGUILayout.HelpBox("시트가 없습니다. Sprite Animation 창에 이미지나 GIF 를 끌어다 놓아 먼저 시트를 만드세요.", MessageType.Info);
+                if (GUILayout.Button("Sprite Animation 창 열기", GUILayout.Width(180f)))
+                {
+                    SpriteAnimationWindow.Open();
+                }
+            }
+
+            _emptyScroll = EditorGUILayout.BeginScrollView(_emptyScroll);
+            for (int i = 0; i < _projectSheets.Count; i++)
+            {
+                SpriteSheetAsset projectSheet = _projectSheets[i];
+                if (projectSheet == null)
+                {
+                    continue;
+                }
+
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    GUILayout.Label(projectSheet.name, GUILayout.MinWidth(120f));
+                    if (GUILayout.Button(_projectSheetButtons[i], GUILayout.Width(130f)))
+                    {
+                        OpenForSheet(projectSheet);
+                        GUIUtility.ExitGUI();
+                    }
+                }
+            }
+
+            EditorGUILayout.EndScrollView();
             GUILayout.EndArea();
+        }
+
+        //== 프로젝트의 시트 목록과 버튼 글자. 에셋이 없는 화면에서만 쓰며 프로젝트가 바뀔 때만 다시 만듭니다.
+        private void RebuildProjectSheets()
+        {
+            _isProjectSheetsDirty = false;
+            _projectSheets.Clear();
+            _projectSheetButtons.Clear();
+            foreach (string guid in AssetDatabase.FindAssets("t:" + nameof(SpriteSheetAsset)))
+            {
+                SpriteSheetAsset sheet = AssetDatabase.LoadAssetAtPath<SpriteSheetAsset>(AssetDatabase.GUIDToAssetPath(guid));
+                if (sheet != null)
+                {
+                    _projectSheets.Add(sheet);
+                }
+            }
+
+            _projectSheets.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.name, b.name));
+            foreach (SpriteSheetAsset sheet in _projectSheets)
+            {
+                bool hasTimeline = SpriteTimelineBaker.FindAssetsFor(sheet).Count > 0;
+                _projectSheetButtons.Add(new GUIContent(hasTimeline ? "타임라인 열기" : "타임라인 만들기", AssetDatabase.GetAssetPath(sheet)));
+            }
         }
 
         private void BakeAsset()
@@ -498,6 +617,23 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             if (GUILayout.Button(_isStale ? "굽기 (필요)" : "굽기", GUILayout.Height(26f)))
             {
                 BakeAsset();
+            }
+
+            //== 고른 타임라인을 구운 결과 애니메이션으로 캐릭터를 만듭니다. 한 번 구운 뒤에만 켜집니다.
+            SpriteTimeline selected = SelectedTimeline;
+            bool isBaked = selected != null && !string.IsNullOrEmpty(selected.name) && _asset.OwnsClip(selected.name) && _asset.Sheet.FindClip(selected.name) != null;
+            using (new EditorGUI.DisabledScope(!isBaked))
+            {
+                string tooltip = isBaked ? $"구운 애니메이션 '{selected.name}' 을 재생하는 SpriteSheetAnimator 오브젝트를 Scene 뷰 가운데에 만듭니다." : "고른 타임라인을 한 번 구우면 켜집니다.";
+                if (GUILayout.Button(new GUIContent("씬에 배치", tooltip)))
+                {
+                    if (SpriteSceneCreator.CreateInScene(_asset.Sheet, selected.name, null) != null)
+                    {
+                        ShowNotification(new GUIContent("씬에 만들었습니다 — Play 모드에서 재생됩니다"));
+                    }
+
+                    GUIUtility.ExitGUI();
+                }
             }
 
             if (_lastReportText != null)
@@ -758,6 +894,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         //== 편집을 반영합니다. 저장 표시를 하고, 구간 나누기를 다음 Layout 에서 다시 합니다.
         private void MarkEdited()
         {
+            _editVersion++;
             EditorUtility.SetDirty(_asset);
             _isResolveDirty = true;
             _isStaleDirty = true;
@@ -766,6 +903,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         private void OnUndoRedo()
         {
+            //== Undo 로 소유 목록이 직렬화 값에서 바로 바뀌므로 이름 캐시를 비웁니다.
+            if (_asset != null)
+            {
+                _asset.InvalidateCaches();
+            }
+
+            _editVersion++;
             _isSheetCacheDirty = true;
             _isResolveDirty = true;
             _isStaleDirty = true;
@@ -774,6 +918,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         private void OnProjectChanged()
         {
+            _editVersion++;
+            _isProjectSheetsDirty = true;
             _isSheetCacheDirty = true;
             _isResolveDirty = true;
             _isStaleDirty = true;
@@ -783,6 +929,11 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         //== Layout 이벤트에서만 부릅니다. 시트 캐시, 구간 나누기, 다시 굽기 필요 여부를 필요한 것만 다시 만듭니다.
         private void RefreshCaches()
         {
+            if (_asset == null && _isProjectSheetsDirty)
+            {
+                RebuildProjectSheets();
+            }
+
             SpriteSheetAsset sheet = _asset != null ? _asset.Sheet : null;
             if (sheet != _cachedSheet)
             {
@@ -849,6 +1000,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             _frameNames = frameNames.ToArray();
             _frameLabels = ToMenuLabels(_frameNames);
             _frameContents = ToContents(_frameLabels);
+            _editVersion++;
+            RebuildPalette();
         }
 
         private void Resolve()

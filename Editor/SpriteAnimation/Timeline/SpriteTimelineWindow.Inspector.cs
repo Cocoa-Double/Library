@@ -51,7 +51,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             else if (layer != null)
             {
                 GUILayout.Label($"레이어 · {SpriteTimelineResolver.GetLayerName(layer, _selectedLayer)}", EditorStyles.boldLabel);
-                EditorGUILayout.HelpBox("트랙을 우클릭해 이 레이어에 블록을 추가하세요. 블록을 누르면 여기서 편집합니다.\n레이어 0 이 맨 아래이고, 위 레이어일수록 위에 그려집니다.", MessageType.Info);
+                EditorGUILayout.HelpBox("왼쪽 아래 재료 목록에서 애니메이션이나 프레임을 이 레이어 줄로 끌어다 놓거나(두 번 클릭하면 재생 위치에), 트랙을 우클릭해 블록을 추가하세요. 블록을 누르면 여기서 편집합니다.\n레이어 0 이 맨 아래이고, 위 레이어일수록 위에 그려집니다.", MessageType.Info);
             }
             else
             {
@@ -106,6 +106,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             DrawOffsetFields(block);
             DrawSocketPopup(block);
+            DrawSocketHint(SelectedTimeline, _selectedLayer, block);
 
             EditorGUILayout.Space(6f);
             using (new EditorGUILayout.HorizontalScope())

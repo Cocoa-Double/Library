@@ -6,7 +6,8 @@ using Cocoa.Lib.SpriteAnimation;
 
 namespace Cocoa.Lib.Editor.SpriteAnimation
 {
-    //== 아래 영역. 왼쪽은 미리보기(피벗 고정, 기준점 표시와 찍기), 가운데는 타임라인과 칸 이벤트, 오른쪽은 보이는 프레임의 기준점 목록입니다.
+    //== 아래 영역. 왼쪽은 미리보기(피벗 고정, 기준점 표시와 찍기), 가운데는 재생 위치 막대와 칸 이벤트, 오른쪽은 보이는 프레임의 기준점 목록입니다.
+    //== 재생 위치 막대는 Sprite Timeline 창(레이어 합성)과 헷갈리지 않도록 "타임라인" 이라 부르지 않습니다.
     public sealed partial class SpriteAnimationWindow
     {
         #region Constants
@@ -251,7 +252,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             DrawClipFrameEvents(eventArea);
         }
 
-        //== 타임라인을 클릭하거나 끌면 그 지점으로 옮기고 그 칸을 고릅니다.
+        //== 재생 위치 막대를 클릭하거나 끌면 그 지점으로 옮기고 그 칸을 고릅니다.
         private void HandleTimelineInput(Rect bar, CompiledClip compiled)
         {
             UnityEngine.Event current = UnityEngine.Event.current;
@@ -280,7 +281,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             SerializedProperty frames = clip?.FindPropertyRelative("frames");
             if (frames == null || _selectedClipFrame < 0 || _selectedClipFrame >= frames.arraySize)
             {
-                GUILayout.Label("타임라인이나 칸 목록에서 칸을 고르면 그 칸의 이벤트를 편집합니다.", EditorStyles.wordWrappedMiniLabel);
+                GUILayout.Label("재생 위치 막대나 칸 목록에서 칸을 고르면 그 칸의 이벤트를 편집합니다.", EditorStyles.wordWrappedMiniLabel);
                 GUILayout.EndArea();
                 return;
             }
@@ -383,7 +384,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             if (_isPlaying)
             {
-                GUILayout.Label("재생 중에는 기준점을 편집할 수 없습니다. 정지하고 타임라인에서 칸을 고르세요.", EditorStyles.wordWrappedMiniLabel);
+                GUILayout.Label("재생 중에는 기준점을 편집할 수 없습니다. 정지하고 재생 위치 막대에서 칸을 고르세요.", EditorStyles.wordWrappedMiniLabel);
                 GUILayout.EndArea();
                 return;
             }
@@ -435,8 +436,141 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             EditorGUILayout.EndScrollView();
+
+            //== 고른 기준점을 다른 칸에도 같은 이름·위치로 넣습니다. 기본은 그 기준점이 없는 칸만 채우고, "덮어쓰기" 는 있는 칸의 위치도 바꿉니다(개수를 묻고).
+            //== SerializedObject 로 바꾸므로 한 번의 Undo 로 되돌립니다.
+            using (new EditorGUI.DisabledScope(_selectedSocket < 0 || _selectedSocket >= sockets.arraySize))
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    if (GUILayout.Button(new GUIContent("이 기준점을 모든 칸에 복사", "시트의 모든 프레임 중 이 이름의 기준점이 없는 프레임에만 넣습니다."), EditorStyles.miniButtonLeft))
+                    {
+                        CopySocketToFrames(frameIndex, _selectedSocket, null, false);
+                    }
+
+                    if (GUILayout.Button(new GUIContent("덮어쓰기...", "이미 이 이름의 기준점이 있는 프레임도 이 위치로 바꿉니다. 바꿀 개수를 먼저 묻습니다."), EditorStyles.miniButtonRight, GUILayout.Width(70f)))
+                    {
+                        CopySocketToFrames(frameIndex, _selectedSocket, null, true);
+                        GUIUtility.ExitGUI();
+                    }
+                }
+
+                using (new EditorGUI.DisabledScope(SelectedClip == null))
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    if (GUILayout.Button(new GUIContent("선택한 애니메이션의 모든 칸에 복사", "고른 애니메이션이 쓰는 프레임 중 이 이름의 기준점이 없는 프레임에만 넣습니다."), EditorStyles.miniButtonLeft))
+                    {
+                        CopySocketToFrames(frameIndex, _selectedSocket, SelectedClip, false);
+                    }
+
+                    if (GUILayout.Button(new GUIContent("덮어쓰기...", "고른 애니메이션의 프레임 중 이미 이 이름의 기준점이 있는 것도 이 위치로 바꿉니다. 바꿀 개수를 먼저 묻습니다."), EditorStyles.miniButtonRight, GUILayout.Width(70f)))
+                    {
+                        CopySocketToFrames(frameIndex, _selectedSocket, SelectedClip, true);
+                        GUIUtility.ExitGUI();
+                    }
+                }
+            }
+
             EditorGUILayout.LabelField("위치는 피벗에서 떨어진 픽셀이며, 다시 구워도 같은 이름의 프레임에 남습니다.", EditorStyles.wordWrappedMiniLabel);
             GUILayout.EndArea();
+        }
+
+        //== 기준점 하나를 다른 프레임들(clip 이 있으면 그 애니메이션이 쓰는 프레임, 없으면 모든 프레임)에 복사합니다.
+        //== overwrite 가 아니면 그 이름의 기준점이 없는 프레임에만 넣고, overwrite 면 있는 프레임 수를 물은 뒤 위치를 바꿉니다.
+        private void CopySocketToFrames(int sourceFrame, int socketIndex, SpriteClip clip, bool overwrite)
+        {
+            SerializedProperty source = GetSocketsProperty(sourceFrame)?.GetArrayElementAtIndex(socketIndex);
+            if (source == null)
+            {
+                return;
+            }
+
+            string socketName = source.FindPropertyRelative("name").stringValue;
+            Vector2 position = source.FindPropertyRelative("position").vector2Value;
+            HashSet<int> targets = new HashSet<int>();
+            if (clip?.frames != null)
+            {
+                foreach (SpriteClipFrame clipFrame in clip.frames)
+                {
+                    int index = clipFrame != null ? _sheet.FindFrameIndex(clipFrame.frame) : -1;
+                    if (index >= 0)
+                    {
+                        targets.Add(index);
+                    }
+                }
+            }
+            else
+            {
+                for (int i = 0; i < _sheet.Frames.Count; i++)
+                {
+                    targets.Add(i);
+                }
+            }
+
+            targets.Remove(sourceFrame);
+
+            //== 이미 그 이름의 기준점이 있는 프레임과 없는 프레임을 나눕니다.
+            List<SerializedProperty> existing = new List<SerializedProperty>();
+            List<SerializedProperty> missing = new List<SerializedProperty>();
+            foreach (int frameIndex in targets)
+            {
+                SerializedProperty sockets = GetSocketsProperty(frameIndex);
+                if (sockets == null)
+                {
+                    continue;
+                }
+
+                SerializedProperty found = null;
+                for (int i = 0; i < sockets.arraySize; i++)
+                {
+                    SerializedProperty candidate = sockets.GetArrayElementAtIndex(i);
+                    if (candidate.FindPropertyRelative("name").stringValue == socketName)
+                    {
+                        found = candidate;
+                        break;
+                    }
+                }
+
+                if (found != null)
+                {
+                    existing.Add(found);
+                }
+                else
+                {
+                    missing.Add(sockets);
+                }
+            }
+
+            if (overwrite && existing.Count > 0
+                && !EditorUtility.DisplayDialog("기준점 덮어쓰기", $"기준점 '{socketName}' 이 이미 있는 프레임 {existing.Count} 개의 위치를 지금 위치로 바꿉니다. Undo 로 되돌릴 수 있습니다.", "덮어쓰기", "취소"))
+            {
+                return;
+            }
+
+            foreach (SerializedProperty sockets in missing)
+            {
+                sockets.InsertArrayElementAtIndex(sockets.arraySize);
+                SerializedProperty target = sockets.GetArrayElementAtIndex(sockets.arraySize - 1);
+                target.FindPropertyRelative("name").stringValue = socketName;
+                target.FindPropertyRelative("position").vector2Value = position;
+            }
+
+            if (overwrite)
+            {
+                foreach (SerializedProperty target in existing)
+                {
+                    target.FindPropertyRelative("position").vector2Value = position;
+                }
+            }
+
+            //== 확인 창 뒤에는 이번 그리기를 끝내므로 여기서 바로 반영합니다(한 번의 Undo).
+            if (_serialized.ApplyModifiedProperties())
+            {
+                OnSheetEdited();
+            }
+
+            string skipped = !overwrite && existing.Count > 0 ? $", 이미 있는 {existing.Count} 개는 그대로 둠" : string.Empty;
+            ShowNotification(new GUIContent($"기준점 '{socketName}': 프레임 {missing.Count + (overwrite ? existing.Count : 0)} 개에 넣었습니다{skipped}"));
         }
 
         private SerializedProperty GetSocketsProperty(int frameIndex)

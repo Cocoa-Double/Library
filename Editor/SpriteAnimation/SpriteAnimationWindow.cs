@@ -13,7 +13,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
     /// </summary>
     /// <remarks>
     /// <para>
+    /// 새 시트는 이 창에 이미지 폴더, PNG 여러 장, GIF, Aseprite/TexturePacker JSON, 격자 시트 PNG 를 끌어다 놓아 만듭니다(프로젝트 밖 파일은 Assets 로 복사).
+    /// 만들기 패널에서 이름, 저장 폴더, 도트 여부, 피벗, PPU 를 정하면 시트를 굽고 첫 애니메이션을 바로 재생합니다. 굽기 설정은 가운데 위의 "시트 설정" 에서 고치고 다시 굽습니다.
+    /// </para>
+    /// <para>
     /// 왼쪽은 프로젝트의 시트 목록, 가운데는 프레임 격자, 오른쪽은 애니메이션과 칸 목록, 아래는 미리보기와 타임라인입니다.
+    /// 시트나 애니메이션을 Scene·Hierarchy 창으로 끌거나 "씬에 배치" 를 누르면 캐릭터 오브젝트를 만듭니다.
     /// 프레임을 여러 개 골라 애니메이션을 만들거나 오른쪽 칸 목록으로 끌어다 놓고, 칸 순서는 끌어서 바꿉니다.
     /// 타임라인에서 칸을 고르면 그 칸의 이벤트를 편집하고, 미리보기 위를 클릭해 보이는 프레임의 기준점을 찍습니다.
     /// </para>
@@ -26,6 +31,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private const float SheetListWidth = 180f;
         private const float ClipPanelWidth = 340f;
         private const float BottomHeight = 250f;
+        private const float SettingsHeaderHeight = 20f;
+        private const float MaxSettingsHeight = 380f;
 
         #endregion
 
@@ -35,12 +42,21 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         [SerializeField] private int _selectedClip = -1;
         [SerializeField] private int _selectedClipFrame = -1;
         [SerializeField] private string _sheetSearch = string.Empty;
+        [SerializeField] private bool _showSettings;
 
         private SerializedObject _serialized;
         private Vector2 _sheetScroll;
         private List<SpriteSheetAsset> _sheets = new List<SpriteSheetAsset>();
         private HashSet<SpriteSheetAsset> _staleSheets = new HashSet<SpriteSheetAsset>();
         private bool _isListChanged;
+
+        //== 가운데 위 "시트 설정". 시트 인스펙터와 같은 그리기 코드입니다.
+        private SpriteSheetSettingsGui _settingsGui;
+        private Vector2 _settingsScroll;
+
+        //== 시트 목록 줄을 눌러 끌기 시작했는지(Scene·Hierarchy 로 끌어 배치).
+        private SpriteSheetAsset _pressedSheet;
+        private Vector2 _pressedSheetPosition;
 
         //== 지금 시트에 결과를 넣는 타임라인 에셋. 그 결과 애니메이션과 프레임을 고치면 다시 구울 때 덮어써지므로 알립니다.
         private List<SpriteTimelineAsset> _timelineOwners = new List<SpriteTimelineAsset>();
@@ -70,11 +86,20 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             Open().SelectSheet(sheet);
         }
 
+        /// <summary>창을 열고 시트의 프레임을 고릅니다. 그 프레임을 쓰는 애니메이션을 골라 그 칸에 멈춰, 기준점을 바로 편집할 수 있게 합니다.</summary>
+        public static void OpenAtFrame(SpriteSheetAsset sheet, string frameName)
+        {
+            SpriteAnimationWindow window = Open();
+            window.SelectSheet(sheet);
+            window.FocusFrame(frameName);
+        }
+
         #endregion
 
         #region Unity Messages
 
-        //== 시트 에셋을 더블클릭하면 이 창으로 엽니다.
+        //== 시트 에셋을 더블클릭하면 이 창으로 엽니다. Unity 6.3 이상에서 인스턴스 ID API 가 사용 중단 경고를 내므로 경고만 끕니다.
+#pragma warning disable 618
         [OnOpenAsset]
         private static bool OnOpenAsset(int instanceId, int line)
         {
@@ -86,9 +111,11 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             return false;
         }
+#pragma warning restore 618
 
         private void OnEnable()
         {
+            _settingsGui = new SpriteSheetSettingsGui(Repaint);
             Undo.undoRedoPerformed += OnUndoRedo;
             EditorApplication.projectChanged += ScheduleRefreshSheetList;
             EditorApplication.update += UpdatePreview;
@@ -102,7 +129,14 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             EditorApplication.projectChanged -= ScheduleRefreshSheetList;
             EditorApplication.delayCall -= RefreshSheetList;
             EditorApplication.update -= UpdatePreview;
+            _settingsGui?.CancelScheduledRefresh();
             StopPreview();
+        }
+
+        //== "UI 에 배치" 는 Hierarchy 에서 고른 오브젝트가 Canvas 아래일 때만 켜지므로 고른 것이 바뀌면 다시 그립니다.
+        private void OnSelectionChange()
+        {
+            Repaint();
         }
 
         private void OnGUI()
@@ -132,17 +166,35 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             DrawSheetList(sheetRect);
             DrawSeparator(new Rect(sheetRect.xMax - 1f, body.y, 1f, body.height));
 
-            if (_sheet == null || _serialized == null)
+            //== 새 시트 만들기 단계(복사, 만들기 패널, 빈 화면 안내)는 시트 목록 오른쪽 전체를 씁니다.
+            Rect content = new Rect(sheetRect.xMax, body.y, body.width - SheetListWidth, body.height);
+            if (IsCreating || _sheet == null || _serialized == null)
             {
-                GUI.Label(new Rect(frameRect.x + 12f, frameRect.y + 12f, 520f, 60f), "왼쪽에서 시트를 고르거나, 위의 \"폴더에서 새 시트\" 로 만드세요.\n프레임 이미지 폴더를 Project 창에서 우클릭해 Create > Cocoa > Lib > Sprite Sheet from Folder 로도 만들 수 있습니다.", EditorStyles.wordWrappedLabel);
+                DrawCreateArea(content);
+                HandleWindowDrop(body);
+                DrawDropHint(body);
                 return;
             }
 
-            DrawFrameGrid(frameRect);
+            //== 가운데 위: 접을 수 있는 시트 설정. 펼치면 프레임 격자를 아래로 밀어냅니다.
+            Rect settingsHeader = new Rect(frameRect.x, frameRect.y, frameRect.width, SettingsHeaderHeight);
+            DrawSettingsHeader(settingsHeader);
+            Rect gridRect = new Rect(frameRect.x, settingsHeader.yMax, frameRect.width, frameRect.height - SettingsHeaderHeight);
+            if (_showSettings)
+            {
+                float height = Mathf.Min(MaxSettingsHeight, gridRect.height * 0.65f);
+                DrawSheetSettings(new Rect(gridRect.x, gridRect.y, gridRect.width, height));
+                DrawSeparator(new Rect(gridRect.x, gridRect.y + height, gridRect.width, 1f));
+                gridRect = new Rect(gridRect.x, gridRect.y + height + 1f, gridRect.width, gridRect.height - height - 1f);
+            }
+
+            DrawFrameGrid(gridRect);
             DrawSeparator(new Rect(clipRect.x - 1f, body.y, 1f, clipRect.height));
             DrawClipPanel(clipRect);
             DrawSeparator(new Rect(bottomRect.x, bottomRect.y - 1f, bottomRect.width, 1f));
             DrawBottom(bottomRect);
+            HandleWindowDrop(body);
+            DrawDropHint(body);
 
             //== 칸 목록이 순서 바꾸기·삭제를 이미 적용했어도 미리보기를 다시 맞추도록 함께 봅니다.
             bool applied = _serialized.ApplyModifiedProperties();
@@ -168,30 +220,21 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     SelectSheet(picked);
                 }
 
-                if (GUILayout.Button(new GUIContent("폴더에서 새 시트", "프레임 이미지 폴더를 골라 시트를 만들고 굽습니다."), EditorStyles.toolbarButton, GUILayout.Width(100f)))
+                if (GUILayout.Button(new GUIContent("+ 새 시트", "이미지 폴더, PNG, GIF, JSON 으로 새 시트를 만듭니다. 창에 바로 끌어다 놓아도 됩니다."), EditorStyles.toolbarButton, GUILayout.Width(64f)))
                 {
-                    CreateSheetFromFolder();
-                }
-
-                if (GUILayout.Button(new GUIContent("JSON 가져오기", "Aseprite 나 TexturePacker 에서 내보낸 JSON 으로 시트를 만듭니다. 텍스처는 JSON 과 함께 프로젝트에 있어야 합니다."), EditorStyles.toolbarButton, GUILayout.Width(84f)))
-                {
-                    CreateSheetFromJson();
+                    OpenNewSheet();
                 }
 
                 using (new EditorGUI.DisabledScope(_sheet == null))
                 {
                     bool isStale = _sheet != null && _staleSheets.Contains(_sheet);
-                    string bakeLabel = SpriteSheetBaker.IsImported(_sheet) ? "다시 가져오기" : "굽기";
+                    string bakeLabel = SpriteSheetBaker.IsImported(_sheet) ? "다시 가져오기" : "다시 굽기";
                     if (GUILayout.Button(new GUIContent(isStale ? bakeLabel + " ●" : bakeLabel, isStale ? "원본이나 설정이 바뀌어 다시 구워야 합니다." : "원본으로 다시 만듭니다."), EditorStyles.toolbarButton, GUILayout.Width(84f)))
                     {
                         BakeCurrent();
                     }
 
-                    if (GUILayout.Button(new GUIContent("굽기 설정", "인스펙터에서 원본 폴더와 굽기 설정을 봅니다."), EditorStyles.toolbarButton, GUILayout.Width(64f)))
-                    {
-                        Selection.activeObject = _sheet;
-                        EditorGUIUtility.PingObject(_sheet);
-                    }
+                    _showSettings = GUILayout.Toggle(_showSettings, new GUIContent("시트 설정", "원본과 굽기 설정(도트, 피벗, PPU 등)을 이 창에서 보고 고칩니다."), EditorStyles.toolbarButton, GUILayout.Width(64f));
 
                     if (GUILayout.Button(new GUIContent("이름 상수 생성", "애니메이션과 이벤트 이름을 C# 상수로 만듭니다."), EditorStyles.toolbarButton, GUILayout.Width(88f)))
                     {
@@ -210,60 +253,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
         }
 
-        private void CreateSheetFromFolder()
+        //== 새 시트 안내 화면을 엽니다. 시트가 열려 있어도 보여 주고, 취소하면 돌아갑니다.
+        private void OpenNewSheet()
         {
-            string absolute = EditorUtility.OpenFolderPanel("프레임 이미지 폴더", Application.dataPath, string.Empty);
-            if (string.IsNullOrEmpty(absolute))
-            {
-                return;
-            }
-
-            string projectRoot = System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, "..")).Replace('\\', '/');
-            absolute = absolute.Replace('\\', '/');
-            if (!absolute.StartsWith(projectRoot + "/Assets/", StringComparison.OrdinalIgnoreCase))
-            {
-                EditorUtility.DisplayDialog("Sprite Animation", "프로젝트의 Assets 안에 있는 폴더(Assets 자체 제외)를 골라 주세요.", "확인");
-                GUIUtility.ExitGUI();
-                return;
-            }
-
-            string folder = absolute.Substring(projectRoot.Length + 1);
-            SpriteSheetAsset sheet = SpriteSheetMenu.CreateSheet(folder);
-            if (sheet != null)
-            {
-                ScheduleRefreshSheetList();
-                SelectSheet(sheet);
-            }
-
-            GUIUtility.ExitGUI();
-        }
-
-        private void CreateSheetFromJson()
-        {
-            string absolute = EditorUtility.OpenFilePanel("Aseprite / TexturePacker JSON", Application.dataPath, "json");
-            if (string.IsNullOrEmpty(absolute))
-            {
-                GUIUtility.ExitGUI();
-                return;
-            }
-
-            string projectRoot = System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath, "..")).Replace('\\', '/');
-            absolute = absolute.Replace('\\', '/');
-            if (!absolute.StartsWith(projectRoot + "/Assets/", StringComparison.OrdinalIgnoreCase))
-            {
-                EditorUtility.DisplayDialog("Sprite Animation", "프로젝트의 Assets 안에 있는 JSON 을 골라 주세요.", "확인");
-                GUIUtility.ExitGUI();
-                return;
-            }
-
-            SpriteSheetAsset sheet = SpriteSheetImporter.CreateFromJson(absolute.Substring(projectRoot.Length + 1));
-            if (sheet != null)
-            {
-                ScheduleRefreshSheetList();
-                SelectSheet(sheet);
-            }
-
-            GUIUtility.ExitGUI();
+            ClearFocus();
+            ResetCreateState();
+            _showNewSheet = true;
+            Repaint();
         }
 
         private void BakeCurrent()
@@ -281,9 +277,41 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             _serialized?.Update();
             _selectedFrames.Clear();
+            _settingsGui.Refresh();
             ScheduleRefreshSheetList();
             RestartPreview();
             GUIUtility.ExitGUI();
+        }
+
+        #endregion
+
+        #region Private Helpers - Sheet Settings
+
+        private void DrawSettingsHeader(Rect rect)
+        {
+            EditorGUI.DrawRect(rect, EditorGUIUtility.isProSkin ? new Color(0.2f, 0.2f, 0.2f) : new Color(0.8f, 0.8f, 0.8f));
+            string label = _settingsGui.IsStale ? "시트 설정  · 원본이나 설정이 바뀌어 다시 구워야 합니다 ●" : "시트 설정";
+            _showSettings = EditorGUI.Foldout(new Rect(rect.x + 4f, rect.y + 1f, rect.width - 8f, rect.height - 2f), _showSettings, label, true);
+        }
+
+        private void DrawSheetSettings(Rect area)
+        {
+            GUILayout.BeginArea(new Rect(area.x + 6f, area.y + 2f, area.width - 10f, area.height - 4f));
+            _settingsScroll = EditorGUILayout.BeginScrollView(_settingsScroll);
+            if (_settingsGui.Draw(_serialized))
+            {
+                ShowNotification(new GUIContent(_settingsGui.IsStale ? "굽기를 마쳤지만 아직 다시 굽기가 필요합니다" : $"프레임 {_sheet.Frames.Count} 개, 텍스처 {_sheet.Pages.Count} 장"));
+                _serialized.Update();
+                _selectedFrames.Clear();
+                ScheduleRefreshSheetList();
+                RestartPreview();
+
+                //== 오래 걸린 작업과 진행 표시줄 뒤에는 레이아웃이 어긋나므로 이번 그리기를 끝냅니다.
+                GUIUtility.ExitGUI();
+            }
+
+            EditorGUILayout.EndScrollView();
+            GUILayout.EndArea();
         }
 
         #endregion
@@ -293,6 +321,11 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private void DrawSheetList(Rect area)
         {
             GUILayout.BeginArea(area);
+            if (GUILayout.Button(new GUIContent("+ 새 시트", "이미지 폴더, PNG 여러 장, GIF, JSON, 격자 시트 PNG 로 새 시트를 만듭니다. 창에 바로 끌어다 놓아도 됩니다."), GUILayout.Height(24f)))
+            {
+                OpenNewSheet();
+            }
+
             _sheetSearch = EditorGUILayout.TextField(_sheetSearch ?? string.Empty, EditorStyles.toolbarSearchField);
             _sheetScroll = EditorGUILayout.BeginScrollView(_sheetScroll);
             foreach (SpriteSheetAsset sheet in _sheets)
@@ -310,14 +343,47 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     EditorGUI.DrawRect(row, new Color(0.24f, 0.48f, 0.9f, 0.3f));
                 }
 
-                if (GUI.Button(row, new GUIContent(label, _staleSheets.Contains(sheet) ? "다시 굽기 필요" : AssetDatabase.GetAssetPath(sheet)), style))
-                {
-                    SelectSheet(sheet);
-                }
+                GUI.Label(row, new GUIContent(label, _staleSheets.Contains(sheet) ? "다시 굽기 필요. Scene·Hierarchy 로 끌면 캐릭터를 만듭니다." : AssetDatabase.GetAssetPath(sheet) + "\nScene·Hierarchy 로 끌면 캐릭터를 만듭니다."), style);
+                HandleSheetRowInput(row, sheet);
             }
 
             EditorGUILayout.EndScrollView();
             GUILayout.EndArea();
+        }
+
+        //== 누르면 고르고, 누른 채 끌면 시트를 Scene·Hierarchy 로 끌어 배치하게 합니다.
+        private void HandleSheetRowInput(Rect row, SpriteSheetAsset sheet)
+        {
+            UnityEngine.Event current = UnityEngine.Event.current;
+            if (current.type == EventType.MouseDown && current.button == 0 && row.Contains(current.mousePosition))
+            {
+                bool changed = IsCreating || sheet != _sheet;
+                if (IsCreating)
+                {
+                    ResetCreateState();
+                }
+
+                SelectSheet(sheet);
+                _pressedSheet = sheet;
+                _pressedSheetPosition = current.mousePosition;
+                current.Use();
+
+                //== 화면 구성이 바뀌었으면 이번 그리기를 끝냅니다(끌기 시작 상태는 남김).
+                if (changed)
+                {
+                    GUIUtility.ExitGUI();
+                }
+            }
+            else if (current.type == EventType.MouseDrag && _pressedSheet == sheet && (current.mousePosition - _pressedSheetPosition).sqrMagnitude > 25f)
+            {
+                _pressedSheet = null;
+                SpriteSceneCreator.StartDrag(sheet, null);
+                current.Use();
+            }
+            else if (current.type == EventType.MouseUp)
+            {
+                _pressedSheet = null;
+            }
         }
 
         //== 굽기와 저장처럼 프로젝트 변경이 몰려도 목록과 다시 굽기 표시는 한 번만 다시 계산합니다.
@@ -345,7 +411,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
 
                 _sheets.Add(sheet);
-                if ((SpriteSheetBaker.IsImported(sheet) || !string.IsNullOrEmpty(sheet.BakeSettings.sourceFolder)) && SpriteSheetBaker.IsStale(sheet))
+                if (SpriteSheetBaker.GetSourceKind(sheet) != SpriteSheetSourceKind.None && SpriteSheetBaker.IsStale(sheet))
                 {
                     _staleSheets.Add(sheet);
                 }
@@ -353,6 +419,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             _sheets.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.name, b.name));
             _timelineOwners = SpriteTimelineBaker.FindAssetsFor(_sheet);
+            _settingsGui?.Refresh();
             Repaint();
         }
 
@@ -363,6 +430,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private void SelectSheet(SpriteSheetAsset sheet)
         {
             ClearFocus();
+
+            //== 시트를 고르면 새 시트 만들기 단계는 닫습니다.
+            if (sheet != null)
+            {
+                ResetCreateState();
+            }
+
             if (_sheet != sheet)
             {
                 _selectedClip = sheet != null && sheet.Clips.Count > 0 ? 0 : -1;
@@ -379,10 +453,47 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private void BindSheet()
         {
             _serialized = _sheet != null ? new SerializedObject(_sheet) : null;
+            _settingsGui?.Bind(_sheet);
             _timelineOwners = SpriteTimelineBaker.FindAssetsFor(_sheet);
             _clipFrameList = null;
             ClampSelection();
             RestartPreview();
+        }
+
+        //== 프레임을 격자에서 고르고, 그 프레임을 쓰는 첫 애니메이션의 그 칸으로 미리보기를 옮깁니다.
+        private void FocusFrame(string frameName)
+        {
+            int frameIndex = _sheet != null ? _sheet.FindFrameIndex(frameName) : -1;
+            if (frameIndex < 0)
+            {
+                return;
+            }
+
+            _selectedFrames.Clear();
+            _selectedFrames.Add(frameIndex);
+            _anchorFrame = frameIndex;
+            for (int clipIndex = 0; clipIndex < _sheet.Clips.Count; clipIndex++)
+            {
+                SpriteClip clip = _sheet.Clips[clipIndex];
+                int step = clip?.frames != null ? clip.frames.FindIndex(clipFrame => clipFrame != null && clipFrame.frame == frameName) : -1;
+                if (step < 0)
+                {
+                    continue;
+                }
+
+                _selectedClip = clipIndex;
+                _clipFrameList = null;
+                _previewLoop = clip.loop;
+                RestartPreview();
+                _selectedClipFrame = step;
+                SeekPreviewToClipFrame(step);
+                ShowNotification(new GUIContent($"'{frameName}' · 오른쪽 아래에서 기준점을 만드세요"));
+                Repaint();
+                return;
+            }
+
+            ShowNotification(new GUIContent($"'{frameName}' 을 쓰는 애니메이션이 없어 기준점을 편집할 수 없습니다. 먼저 애니메이션에 넣으세요."));
+            Repaint();
         }
 
         private void ClampSelection()
@@ -437,7 +548,15 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             _serialized?.Update();
             _clipFrameList = null;
+
+            //== Undo 로 타임라인 에셋의 소유 목록이 바뀌었을 수 있으므로 이름 캐시를 비웁니다.
+            foreach (SpriteTimelineAsset owner in _timelineOwners)
+            {
+                owner?.InvalidateCaches();
+            }
+
             OnSheetEdited();
+            _settingsGui?.Refresh();
             Repaint();
         }
 

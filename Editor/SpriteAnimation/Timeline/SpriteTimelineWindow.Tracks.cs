@@ -126,7 +126,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             x = rect.x + LayerHeaderWidth;
-            GUI.Label(new Rect(x, rect.y + 1f, rect.xMax - x - 170f, rect.height), "우클릭: 블록 추가 · 끌기: 옮기기 · 양 끝: 길이 · Alt: 붙지 않기 · 휠: 확대 · Shift+휠: 스크롤 · Delete: 삭제 · Space: 재생", EditorStyles.miniLabel);
+            GUI.Label(new Rect(x, rect.y + 1f, rect.xMax - x - 170f, rect.height), "재료 끌어 놓기 · 우클릭: 블록 추가 · 끌기: 옮기기 · 양 끝: 길이 · Alt: 붙지 않기 · 휠: 확대 · Shift+휠: 스크롤 · Delete: 삭제 · Space: 재생", EditorStyles.miniLabel);
             GUI.Label(new Rect(rect.xMax - 166f, rect.y + 1f, 36f, rect.height), "확대", EditorStyles.miniLabel);
 
             //== 배율은 로그 눈금으로 움직입니다. 바꿨을 때만 반영해 그리기마다 값이 조금씩 흔들리지 않게 합니다.
@@ -379,7 +379,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             EditorGUI.DrawRect(new Rect(Mathf.Round(TimeToX(_playheadMs)), 0f, 1f, rect.height), Color.red);
+            if (UnityEngine.Event.current.type == EventType.Repaint)
+            {
+                DrawTrackHints(local, timeline);
+            }
 
+            //== 재료 목록에서 끌어온 항목을 놓습니다. 블록 클릭보다 먼저 봅니다(끌기 이벤트만 다룸).
+            HandlePaletteDrop(local, timeline);
             HandleTrackClick(local, rect.position, timeline, controlId);
             GUI.EndClip();
         }
