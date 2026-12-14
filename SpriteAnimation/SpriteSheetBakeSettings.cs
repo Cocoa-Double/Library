@@ -168,6 +168,12 @@ namespace Cocoa.Lib.SpriteAnimation
         [Tooltip("GIF·격자 원본으로 만든 애니메이션 이름 기록. 원본을 빼면 다음 굽기에서 이 목록의 애니메이션만 지웁니다. 굽기 도구가 채웁니다.")]
         public List<string> generatedClips = new List<string>();
 
+        [Tooltip("JSON 가져오기가 태그(또는 이름 묶음)로 만든 애니메이션 이름 기록. JSON 에서 사라진 이름의 애니메이션만 다음 가져오기에서 지웁니다. 직접 만든 애니메이션과 타임라인 결과는 들어가지 않습니다. 가져오기 도구가 채웁니다.")]
+        public List<string> importedClips = new List<string>();
+
+        [Tooltip("importedClips 기록을 쓰기 시작했는지. 처음 성공한 가져오기에서 켜며(목록이 비어도), 꺼져 있고 전에 가져온 적이 있는 예전 시트만 한 번 빈 애니메이션을 정리합니다. 가져오기 도구가 채웁니다.")]
+        public bool importedClipsTracked;
+
         [Tooltip("구운 텍스처 압축에 마지막으로 반영한 도트 값. 도트 값이 이와 다르면 다음 굽기에서 압축을 다시 맞춥니다. 굽기 도구가 채웁니다.")]
         public bool appliedPixelArt;
 

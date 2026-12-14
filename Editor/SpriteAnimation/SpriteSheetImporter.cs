@@ -26,6 +26,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
     /// <para>
     /// 다시 가져오면 이름이 같은 프레임의 다른 기준점과 스프라이트 참조를 유지합니다. 태그로 만든 애니메이션은 칸 순서와 길이를 새로 쓰되 같은 위치 칸의 이벤트는 남깁니다.
     /// 이름 묶음으로 만든 애니메이션은 이미 같은 이름이 있으면 건드리지 않습니다. Aseprite 에서 지운 슬라이스의 기준점은 직접 만든 기준점과 구분할 수 없어 남습니다.
+    /// 가져오기가 만든 애니메이션 이름은 굽기 설정의 importedClips 에 남기고, 다음 가져오기에서 JSON 에서 사라진 이름의 애니메이션을 지웁니다(타임라인이 소유한 것과 직접 만든 것은 남김).
+    /// 기록이 없는 예전 시트는 처음 다시 가져올 때 칸의 프레임이 모두 사라진 애니메이션만 한 번 정리합니다.
     /// </para>
     /// <para>
     /// Aseprite 의 태그와 슬라이스는 프레임 번호로 가리키므로, 내보낼 때 Split Layers, Split Tags, Ignore Empty 를 켜면 번호가 어긋납니다. 끄고 내보내세요.
@@ -211,13 +213,31 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return;
             }
 
+            //== 기록을 쓰기 전에 가져온 예전 시트는 이번에 한 번 빈 애니메이션을 정리합니다.
+            //== 정리 대상은 이번 가져오기 전에 이미 모든 칸의 프레임이 없던 애니메이션뿐입니다(이번에 프레임 이름이 바뀌어 비게 된 것은 남김).
+            SpriteSheetBakeSettings settings = sheet.BakeSettings;
+            List<string> previousImported = settings.importedClips ?? new List<string>();
+            bool isLegacySheet = !settings.importedClipsTracked && !string.IsNullOrEmpty(sheet.BakedSignature);
+            HashSet<SpriteClip> emptyBefore = isLegacySheet ? CollectEmptyClips(sheet) : null;
+
             Dictionary<string, Sprite> sprites = WriteSprites(sheet, sheetPath, texture, document, report);
             UpdateFrames(sheet, document, sprites, report);
+
             //== 이 시트에 결과를 넣는 타임라인 에셋은 가져오기마다 한 번만 찾습니다.
-            UpdateClips(sheet, document, SpriteTimelineBaker.FindAssetsFor(sheet), report);
+            List<SpriteTimelineAsset> timelineOwners = SpriteTimelineBaker.FindAssetsFor(sheet);
+            List<string> imported = UpdateClips(sheet, document, timelineOwners, new HashSet<string>(previousImported, StringComparer.Ordinal), report);
+            RemoveVanishedClips(sheet, document, previousImported, imported, timelineOwners, report);
+            if (isLegacySheet)
+            {
+                RemoveLegacyEmptyClips(sheet, document, imported, emptyBefore, timelineOwners, report);
+            }
 
             sheet.Pages.Clear();
             sheet.Pages.Add(texture);
+
+            //== 이름 기록은 가져오기가 끝까지 성공할 때만 바꿉니다. 요약 값에는 들어가지 않습니다.
+            settings.importedClips = imported;
+            settings.importedClipsTracked = true;
             sheet.BakedSignature = ComputeSignature(sheet);
             sheet.MarkDirty();
             EditorUtility.SetDirty(sheet);
@@ -450,16 +470,27 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             sheet.MarkDirty();
         }
 
-        private static void UpdateClips(SpriteSheetAsset sheet, Document document, List<SpriteTimelineAsset> timelineOwners, SpriteSheetBaker.Report report)
+        //== 애니메이션을 만들거나 고치고, 이번에 가져오기가 만든(또는 이어서 맡은) 애니메이션 이름을 돌려줍니다.
+        //== 태그: 적용한 태그 이름. 이름 묶음: 새로 만든 묶음과, 이미 있어 건너뛴 묶음 중 전에도 가져오기가 만든 이름.
+        private static List<string> UpdateClips(SpriteSheetAsset sheet, Document document, List<SpriteTimelineAsset> timelineOwners, HashSet<string> previousImported, SpriteSheetBaker.Report report)
         {
+            List<string> imported = new List<string>();
+            HashSet<string> importedSet = new HashSet<string>(StringComparer.Ordinal);
             if (document.Tags.Count > 0)
             {
                 foreach (Tag tag in document.Tags)
                 {
-                    ApplyTag(sheet, document, tag, timelineOwners, report);
+                    WarnTimelineNameConflict(tag.Name, timelineOwners, report);
+
+                    //== 프레임을 못 만들어 건너뛴 태그도 전에 가져오기가 만든 이름이면 계속 기록합니다.
+                    bool isApplied = ApplyTag(sheet, document, tag, timelineOwners, report);
+                    if ((isApplied || previousImported.Contains(tag.Name)) && importedSet.Add(tag.Name))
+                    {
+                        imported.Add(tag.Name);
+                    }
                 }
 
-                return;
+                return imported;
             }
 
             //== 태그가 없으면 이름 끝의 숫자만 뺀 앞부분(폴더 경로 포함)으로 묶습니다. hero/run_01 과 enemy/run_01, attack1_01 과 attack2_01 은 따로 묶입니다.
@@ -498,8 +529,19 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             foreach (string group in order)
             {
                 List<string> names = groups[group];
-                if (names.Count < 2 || sheet.FindClip(group) != null)
+                if (names.Count < 2)
                 {
+                    continue;
+                }
+
+                //== 이미 있는 애니메이션은 건드리지 않습니다. 전에도 가져오기가 만든 이름이면 계속 가져오기의 것으로 둡니다(직접 만든 같은 이름은 맡지 않음).
+                if (sheet.FindClip(group) != null)
+                {
+                    if (previousImported.Contains(group) && importedSet.Add(group))
+                    {
+                        imported.Add(group);
+                    }
+
                     continue;
                 }
 
@@ -515,12 +557,176 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
 
                 sheet.Clips.Add(clip);
+                if (importedSet.Add(group))
+                {
+                    imported.Add(group);
+                }
+
                 report.Warnings.Add($"애니메이션 '{group}' 을 이름 묶음으로 만들었습니다({names.Count} 칸).");
+            }
+
+            return imported;
+        }
+
+        //== 태그 이름이 이 시트의 타임라인 에셋에 있는 타임라인 이름과 같으면(굽기 전이라 소유가 없어도) 미리 알립니다. 이미 그 에셋의 결과면 ReleaseClipName 이 따로 알립니다.
+        private static void WarnTimelineNameConflict(string tagName, List<SpriteTimelineAsset> timelineOwners, SpriteSheetBaker.Report report)
+        {
+            foreach (SpriteTimelineAsset asset in timelineOwners)
+            {
+                if (asset == null || asset.OwnsClip(tagName))
+                {
+                    continue;
+                }
+
+                foreach (SpriteTimeline timeline in asset.Timelines)
+                {
+                    if (timeline != null && timeline.name == tagName)
+                    {
+                        report.Warnings.Add($"태그 '{tagName}' 가 타임라인 에셋 '{asset.name}' 의 타임라인 이름과 같습니다. 그 타임라인은 굽지 못합니다. 재료 태그 이름에 _base, _body 같은 꼬리말을 붙이세요.");
+                        break;
+                    }
+                }
             }
         }
 
-        //== 태그 하나를 애니메이션으로 옮깁니다. 가장 흔한 프레임 길이를 1 칸으로 보고 FPS 를 정합니다.
-        private static void ApplyTag(SpriteSheetAsset sheet, Document document, Tag tag, List<SpriteTimelineAsset> timelineOwners, SpriteSheetBaker.Report report)
+        //== 전에 가져오기가 만들었고 이번에는 만들지 않은 이름의 애니메이션을 지웁니다. JSON 에 아직 있는 태그(프레임을 못 만들어 건너뛴 것), 타임라인이 소유한 것은 남깁니다.
+        private static void RemoveVanishedClips(SpriteSheetAsset sheet, Document document, List<string> previousImported, List<string> imported, List<SpriteTimelineAsset> timelineOwners, SpriteSheetBaker.Report report)
+        {
+            if (previousImported.Count == 0)
+            {
+                return;
+            }
+
+            HashSet<string> keep = new HashSet<string>(imported, StringComparer.Ordinal);
+            foreach (Tag tag in document.Tags)
+            {
+                keep.Add(tag.Name);
+            }
+
+            bool isTagged = document.Tags.Count > 0;
+            foreach (string name in previousImported)
+            {
+                if (string.IsNullOrEmpty(name) || keep.Contains(name) || IsOwnedByTimeline(timelineOwners, name))
+                {
+                    continue;
+                }
+
+                SpriteClip clip = sheet.FindClip(name);
+                if (clip == null)
+                {
+                    continue;
+                }
+
+                //== 같은 이름이 여러 개면 어느 것이 가져오기의 것인지 알 수 없어 지우지 않습니다.
+                if (CountClips(sheet, name) > 1)
+                {
+                    report.Warnings.Add($"'{name}' 이 JSON 에서 사라졌지만 같은 이름의 애니메이션이 여러 개라 지우지 않았습니다. 시트 편집 창에서 정리하세요.");
+                    continue;
+                }
+
+                sheet.Clips.Remove(clip);
+                sheet.MarkDirty();
+                report.Warnings.Add(isTagged
+                    ? $"태그 '{name}' 가 JSON 에서 사라져 애니메이션을 지웠습니다. 씬·코드에서 이 이름을 쓰고 있으면 고치세요."
+                    : $"이름 묶음 '{name}' 이 JSON 에서 사라져 애니메이션을 지웠습니다. 씬·코드에서 이 이름을 쓰고 있으면 고치세요.");
+            }
+        }
+
+        //== 기록이 없는 예전 시트를 처음 다시 가져올 때 한 번: 태그에 없고, 타임라인 소유도 아니고, 칸이 하나 이상인데 모든 칸의 프레임이 시트에 없는 애니메이션을 지웁니다.
+        //== 칸이 하나라도 살아 있거나 칸이 없는(새로 만든 빈) 애니메이션은 직접 만든 것일 수 있어 남깁니다.
+        private static void RemoveLegacyEmptyClips(SpriteSheetAsset sheet, Document document, List<string> imported, HashSet<SpriteClip> emptyBefore, List<SpriteTimelineAsset> timelineOwners, SpriteSheetBaker.Report report)
+        {
+            HashSet<string> keep = new HashSet<string>(imported, StringComparer.Ordinal);
+            foreach (Tag tag in document.Tags)
+            {
+                keep.Add(tag.Name);
+            }
+
+            for (int i = sheet.Clips.Count - 1; i >= 0; i--)
+            {
+                SpriteClip clip = sheet.Clips[i];
+                if (clip == null || string.IsNullOrEmpty(clip.name) || !emptyBefore.Contains(clip) || keep.Contains(clip.name) || IsOwnedByTimeline(timelineOwners, clip.name) || !HasOnlyMissingFrames(sheet, clip))
+                {
+                    continue;
+                }
+
+                if (CountClips(sheet, clip.name) > 1)
+                {
+                    report.Warnings.Add($"빈 애니메이션 '{clip.name}' 과 같은 이름의 애니메이션이 여러 개라 지우지 않았습니다. 시트 편집 창에서 정리하세요.");
+                    continue;
+                }
+
+                sheet.Clips.RemoveAt(i);
+                report.Warnings.Add($"애니메이션 '{clip.name}' 의 칸이 모두 시트에 없는 프레임이라 지웠습니다(예전 태그로 만든 애니메이션 정리). 씬·코드에서 이 이름을 쓰고 있으면 고치세요.");
+            }
+
+            sheet.MarkDirty();
+        }
+
+        //== 지금(프레임 목록을 바꾸기 전) 모든 칸의 프레임이 시트에 없는 애니메이션.
+        private static HashSet<SpriteClip> CollectEmptyClips(SpriteSheetAsset sheet)
+        {
+            sheet.MarkDirty();
+            HashSet<SpriteClip> empty = new HashSet<SpriteClip>();
+            foreach (SpriteClip clip in sheet.Clips)
+            {
+                if (HasOnlyMissingFrames(sheet, clip))
+                {
+                    empty.Add(clip);
+                }
+            }
+
+            return empty;
+        }
+
+        private static int CountClips(SpriteSheetAsset sheet, string name)
+        {
+            int count = 0;
+            foreach (SpriteClip clip in sheet.Clips)
+            {
+                if (clip != null && clip.name == name)
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+
+        //== 칸이 하나 이상이고 모든 칸의 프레임이 시트에 없는지.
+        internal static bool HasOnlyMissingFrames(SpriteSheetAsset sheet, SpriteClip clip)
+        {
+            if (clip?.frames == null || clip.frames.Count == 0)
+            {
+                return false;
+            }
+
+            foreach (SpriteClipFrame clipFrame in clip.frames)
+            {
+                if (clipFrame != null && sheet.FindFrameIndex(clipFrame.frame) >= 0)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool IsOwnedByTimeline(List<SpriteTimelineAsset> timelineOwners, string clipName)
+        {
+            foreach (SpriteTimelineAsset asset in timelineOwners)
+            {
+                if (asset != null && asset.OwnsClip(clipName))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        //== 태그 하나를 애니메이션으로 옮깁니다. 가장 흔한 프레임 길이를 1 칸으로 보고 FPS 를 정합니다. 프레임을 하나도 못 만들어 건너뛰면 false.
+        private static bool ApplyTag(SpriteSheetAsset sheet, Document document, Tag tag, List<SpriteTimelineAsset> timelineOwners, SpriteSheetBaker.Report report)
         {
             int from = Mathf.Clamp(Mathf.Min(tag.From, tag.To), 0, document.Frames.Count - 1);
             int to = Mathf.Clamp(Mathf.Max(tag.From, tag.To), 0, document.Frames.Count - 1);
@@ -530,7 +736,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             if (frames.Count == 0)
             {
                 report.Warnings.Add($"태그 '{tag.Name}' 의 프레임을 하나도 만들지 못해 건너뜁니다.");
-                return;
+                return false;
             }
 
             string direction = (tag.Direction ?? "forward").ToLowerInvariant();
@@ -581,6 +787,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             {
                 report.Warnings.Add($"애니메이션 '{tag.Name}' 의 칸이 {previous.Count} 개에서 {frames.Count} 개로 줄어 뒤쪽 칸의 이벤트가 사라졌습니다.");
             }
+
+            return true;
         }
 
         private static int MostCommonDuration(List<Frame> frames)

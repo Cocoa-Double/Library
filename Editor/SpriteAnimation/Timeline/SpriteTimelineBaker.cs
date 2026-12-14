@@ -136,6 +136,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         //== 프로젝트의 모든 타임라인 에셋(경로 순). .asset 이 임포트·삭제·이동되면 비웁니다.
         private static List<SpriteTimelineAsset> _allAssets;
+        private static int _allAssetGuidCount = -1;
 
         #endregion
 
@@ -490,6 +491,23 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             return released;
         }
 
+        //== 타임라인 이름과 같은 애니메이션이 이미 있을 때 원인별 안내: JSON 태그로 만든 것, 칸이 모두 사라진 빈 애니메이션, 그 밖.
+        private static string DescribeClipConflict(SpriteSheetAsset sheet, string name)
+        {
+            List<string> imported = sheet.BakeSettings.importedClips;
+            if (imported != null && imported.Contains(name))
+            {
+                return $"JSON 태그 또는 이름 묶음 '{name}' 와 이름이 같습니다. 태그나 타임라인 이름을 바꾸세요.";
+            }
+
+            if (SpriteSheetImporter.HasOnlyMissingFrames(sheet, sheet.FindClip(name)))
+            {
+                return $"빈 애니메이션 '{name}' 가 남아 있습니다. 시트 다시 가져오기로 정리되지 않으면 시트 편집 창에서 지우세요.";
+            }
+
+            return $"시트에 이 타임라인 에셋이 만들지 않은 애니메이션 '{name}' 이 이미 있어 덮어쓰지 않습니다. 타임라인 이름을 바꾸세요.";
+        }
+
         /// <summary>이 프레임이 이 타임라인 에셋이 만든 것인지. 스프라이트가 이 에셋의 하위 에셋이거나, 스프라이트가 사라졌고 이름이 소유 목록에 있으면(결과 시트가 지금 시트일 때) 그렇습니다.</summary>
         internal static bool IsOwnFrame(SpriteTimelineAsset asset, string assetPath, SpriteFrame frame)
         {
@@ -620,16 +638,19 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             EditorUtility.SetDirty(sheet);
         }
 
+        //== 캐시는 .asset 변경 알림으로 비우지만, 알림 전(같은 갱신 안에서 방금 만든 에셋 등)에도 맞도록 검색 결과 수가 다르면 다시 만듭니다. 검색은 불러오기보다 가볍습니다.
         private static List<SpriteTimelineAsset> GetAllAssets()
         {
-            if (_allAssets != null && !_allAssets.Exists(a => a == null))
+            string[] guids = AssetDatabase.FindAssets("t:" + nameof(SpriteTimelineAsset));
+            if (_allAssets != null && _allAssetGuidCount == guids.Length && !_allAssets.Exists(a => a == null))
             {
                 return _allAssets;
             }
 
+            _allAssetGuidCount = guids.Length;
             List<KeyValuePair<string, SpriteTimelineAsset>> found = new List<KeyValuePair<string, SpriteTimelineAsset>>();
             HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (string guid in AssetDatabase.FindAssets("t:" + nameof(SpriteTimelineAsset)))
+            foreach (string guid in guids)
             {
                 string path = AssetDatabase.GUIDToAssetPath(guid);
                 SpriteTimelineAsset asset = seen.Add(path) ? AssetDatabase.LoadAssetAtPath<SpriteTimelineAsset>(path) : null;
@@ -710,7 +731,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 {
                     if (sheet.FindClip(name) != null && !asset.OwnsClip(name))
                     {
-                        throw new BakeException($"시트에 이 타임라인 에셋이 만들지 않은 애니메이션 '{name}' 이 이미 있어 덮어쓰지 않습니다. 타임라인 이름을 바꾸세요.");
+                        throw new BakeException(DescribeClipConflict(sheet, name));
                     }
 
                     SpriteTimelineResolver.Result resolved = SpriteTimelineResolver.Resolve(asset, timeline);
