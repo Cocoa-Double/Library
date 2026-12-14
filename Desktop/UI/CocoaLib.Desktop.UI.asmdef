@@ -1,0 +1,26 @@
+{
+    "name": "CocoaLib.Desktop.UI",
+    "rootNamespace": "Cocoa.Lib.Desktop",
+    "references": [
+        "CocoaLib",
+        "CocoaLib.Desktop",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "COCOALIB_UGUI"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.ugui",
+            "expression": "2.0.0",
+            "define": "COCOALIB_UGUI"
+        }
+    ],
+    "noEngineReferences": false
+}
