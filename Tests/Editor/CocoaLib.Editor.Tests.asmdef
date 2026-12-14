@@ -4,6 +4,7 @@
     "references": [
         "CocoaLib",
         "CocoaLib.Editor",
+        "CocoaLib.Desktop",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],
