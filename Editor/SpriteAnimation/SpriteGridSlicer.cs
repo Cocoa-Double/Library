@@ -128,22 +128,18 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 for (int column = 0; column < columns; column++)
                 {
                     int left = offsetX + column * (cellWidth + spacingX);
+                    int index = row * columns + column;
+
+                    //== 빈 칸을 건너뛸 때는 원본에서 알파를 먼저 보고, 빈 칸이면 칸 배열을 만들지 않습니다.
+                    if (grid.skipEmptyCells && !HasOpaquePixel(pixels, imageWidth, left, bottomInBuffer, cellWidth, cellHeight))
+                    {
+                        continue;
+                    }
+
                     Color32[] cellPixels = new Color32[cellWidth * cellHeight];
-                    bool hasPixel = false;
                     for (int y = 0; y < cellHeight; y++)
                     {
                         Array.Copy(pixels, (bottomInBuffer + y) * imageWidth + left, cellPixels, y * cellWidth, cellWidth);
-                    }
-
-                    for (int i = 0; i < cellPixels.Length && !hasPixel; i++)
-                    {
-                        hasPixel = cellPixels[i].a > 0;
-                    }
-
-                    int index = row * columns + column;
-                    if (grid.skipEmptyCells && !hasPixel)
-                    {
-                        continue;
                     }
 
                     cells.Add(new Cell { Index = index, Column = column, Row = row, Pixels = cellPixels, Width = cellWidth, Height = cellHeight });
@@ -156,6 +152,28 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             return cells;
+        }
+
+        #endregion
+
+        #region Private Helpers
+
+        //== 칸 영역(원본 버퍼 좌표, 아래 줄부터)에 알파가 0 보다 큰 픽셀이 있는지.
+        private static bool HasOpaquePixel(Color32[] pixels, int imageWidth, int left, int bottom, int width, int height)
+        {
+            for (int y = 0; y < height; y++)
+            {
+                int start = (bottom + y) * imageWidth + left;
+                for (int i = start; i < start + width; i++)
+                {
+                    if (pixels[i].a > 0)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         #endregion

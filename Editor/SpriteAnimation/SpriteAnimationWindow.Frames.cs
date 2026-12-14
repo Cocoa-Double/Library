@@ -25,6 +25,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private int _pressedFrame = -1;
         private Vector2 _pressPosition;
 
+        //== GetUsedFrameNames 캐시.
+        private readonly HashSet<string> _usedFrameNames = new HashSet<string>();
+        private SpriteClip _usedFramesClip;
+        private int _usedFramesCount = -1;
+        private bool _isUsedFramesDirty = true;
+
         #endregion
 
         #region Private Helpers - Frame Grid
@@ -277,22 +283,30 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             return names;
         }
 
+        //== 고른 애니메이션이 쓰는 프레임 이름. 애니메이션이나 칸 수가 바뀌었거나 편집(OnSheetEdited, Undo)이 있었을 때만 다시 모읍니다.
         private HashSet<string> GetUsedFrameNames()
         {
-            HashSet<string> names = new HashSet<string>();
             SpriteClip clip = SelectedClip;
-            if (clip?.frames != null)
+            int count = clip?.frames?.Count ?? -1;
+            if (_isUsedFramesDirty || !ReferenceEquals(clip, _usedFramesClip) || count != _usedFramesCount)
             {
-                foreach (SpriteClipFrame frame in clip.frames)
+                _isUsedFramesDirty = false;
+                _usedFramesClip = clip;
+                _usedFramesCount = count;
+                _usedFrameNames.Clear();
+                if (clip?.frames != null)
                 {
-                    if (frame != null && frame.frame != null)
+                    foreach (SpriteClipFrame frame in clip.frames)
                     {
-                        names.Add(frame.frame);
+                        if (frame != null && frame.frame != null)
+                        {
+                            _usedFrameNames.Add(frame.frame);
+                        }
                     }
                 }
             }
 
-            return names;
+            return _usedFrameNames;
         }
 
         #endregion

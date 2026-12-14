@@ -11,6 +11,19 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
     //== 오른쪽 패널. 애니메이션 목록, 고른 애니메이션의 설정과 칸 목록(끌어서 순서 바꾸기, 프레임 놓기)을 다룹니다.
     public sealed partial class SpriteAnimationWindow
     {
+        #region Nested Types
+
+        private sealed class ClipRowContent
+        {
+            public string Name;
+            public int Count;
+            public bool Loop;
+            public bool IsInvalid;
+            public GUIContent Content;
+        }
+
+        #endregion
+
         #region Fields
 
         private Vector2 _clipListScroll;
@@ -24,6 +37,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         //== 오른쪽 패널(BeginArea) 의 창 좌표 원점.
         private Vector2 _clipPanelOrigin;
+
+        //== 애니메이션 목록 줄의 글자. 이름, 칸 수, 반복, 이름 오류가 바뀐 줄만 다시 만듭니다.
+        private readonly List<ClipRowContent> _clipRowContents = new List<ClipRowContent>();
 
         #endregion
 
@@ -102,29 +118,53 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             for (int i = 0; i < _sheet.Clips.Count; i++)
             {
                 SpriteClip clip = _sheet.Clips[i];
-                string name = string.IsNullOrEmpty(clip?.name) ? "(이름 없음)" : clip.name;
-                int count = clip?.frames?.Count ?? 0;
-                string label = $"{name}   {count} 칸{(clip != null && clip.loop ? " · 반복" : string.Empty)}";
-                Rect row = GUILayoutUtility.GetRect(new GUIContent(label), EditorStyles.label, GUILayout.ExpandWidth(true));
+
+                //== 같은 이름이 앞에 있거나 이름이 비면 빨간색으로 보여 줍니다.
+                bool isInvalid = clip == null || string.IsNullOrEmpty(clip.name) || _sheet.FindClip(clip.name) != clip;
+                GUIContent content = GetClipRowContent(i, clip, isInvalid);
+                Rect row = GUILayoutUtility.GetRect(content, EditorStyles.label, GUILayout.ExpandWidth(true));
                 if (i == _selectedClip)
                 {
                     EditorGUI.DrawRect(row, new Color(0.24f, 0.48f, 0.9f, 0.3f));
                 }
 
-                //== 같은 이름이 앞에 있거나 이름이 비면 빨간색으로 보여 줍니다.
-                bool isInvalid = clip == null || string.IsNullOrEmpty(clip.name) || _sheet.FindClip(clip.name) != clip;
                 Color previous = GUI.color;
                 if (isInvalid)
                 {
                     GUI.color = new Color(1f, 0.55f, 0.55f);
                 }
 
-                GUI.Label(row, new GUIContent(label, isInvalid ? "이름이 비었거나 다른 애니메이션과 겹칩니다. 이 이름으로는 재생되지 않습니다." : "Scene·Hierarchy 로 끌면 이 애니메이션을 재생하는 캐릭터를 만듭니다."), i == _selectedClip ? EditorStyles.boldLabel : EditorStyles.label);
+                GUI.Label(row, content, i == _selectedClip ? EditorStyles.boldLabel : EditorStyles.label);
                 GUI.color = previous;
                 HandleClipRowInput(row, i, clip);
             }
 
             EditorGUILayout.EndScrollView();
+        }
+
+        //== 줄 글자. 이름(같은 문자열 참조), 칸 수, 반복, 이름 오류가 그대로면 지난 것을 씁니다.
+        private GUIContent GetClipRowContent(int index, SpriteClip clip, bool isInvalid)
+        {
+            while (_clipRowContents.Count <= index)
+            {
+                _clipRowContents.Add(new ClipRowContent());
+            }
+
+            ClipRowContent cached = _clipRowContents[index];
+            string name = clip?.name;
+            int count = clip?.frames?.Count ?? 0;
+            bool loop = clip != null && clip.loop;
+            if (cached.Content == null || !string.Equals(cached.Name, name, StringComparison.Ordinal) || cached.Count != count || cached.Loop != loop || cached.IsInvalid != isInvalid)
+            {
+                string label = $"{(string.IsNullOrEmpty(name) ? "(이름 없음)" : name)}   {count} 칸{(loop ? " · 반복" : string.Empty)}";
+                cached.Name = name;
+                cached.Count = count;
+                cached.Loop = loop;
+                cached.IsInvalid = isInvalid;
+                cached.Content = new GUIContent(label, isInvalid ? "이름이 비었거나 다른 애니메이션과 겹칩니다. 이 이름으로는 재생되지 않습니다." : "Scene·Hierarchy 로 끌면 이 애니메이션을 재생하는 캐릭터를 만듭니다.");
+            }
+
+            return cached.Content;
         }
 
         //== 누르면 고르고, 누른 채 끌면 시트와 이 애니메이션을 Scene·Hierarchy 로 끌어 배치하게 합니다.
@@ -271,7 +311,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             //== 방향키 초점 판단에 쓰도록 칸 목록 위치를 창 좌표로 남깁니다(Layout 이벤트의 위치는 쓰지 않음).
             if (UnityEngine.Event.current.type == EventType.Repaint)
             {
+                //== 보이는 높이가 바뀌면 화면 밖 줄 판단이 이번 그리기와 달라지므로 한 번 더 그립니다.
+                bool isHeightChanged = !Mathf.Approximately(_lastStepListArea.height, dropArea.height);
                 _lastStepListArea = new Rect(dropArea.position + _clipPanelOrigin, dropArea.size);
+                if (isHeightChanged)
+                {
+                    Repaint();
+                }
             }
         }
 
@@ -319,27 +365,35 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             };
         }
 
+        //== 칸 목록 스크롤 밖의 줄은 그림·이름 글자·이벤트 줄을 만들지 않습니다. 버튼과 길이 칸은 남겨, 스크롤해도 입력 중인 칸의 컨트롤 ID 가 다른 줄로 옮겨 가지 않게 합니다.
         private void DrawClipFrameElement(Rect rect, int index, bool isActive, bool isFocused)
         {
             SerializedProperty element = _clipFrameList.serializedProperty.GetArrayElementAtIndex(index);
             SerializedProperty frameName = element.FindPropertyRelative("frame");
             SerializedProperty duration = element.FindPropertyRelative("duration");
-            SerializedProperty events = element.FindPropertyRelative("events");
+            float viewHeight = _lastStepListArea.height;
+            bool isVisible = viewHeight <= 0f || (rect.yMax >= _clipFrameScroll.y && rect.y <= _clipFrameScroll.y + viewHeight);
 
             Rect thumb = new Rect(rect.x, rect.y + 3f, 34f, 34f);
-            SpriteEditorGui.DrawChecker(thumb);
-            int sheetFrame = _sheet.FindFrameIndex(frameName.stringValue);
-            SpriteEditorGui.DrawSpriteFit(thumb, _sheet.GetFrame(sheetFrame)?.sprite);
-
             float line = EditorGUIUtility.singleLineHeight;
             Rect nameRect = new Rect(thumb.xMax + 6f, rect.y + 2f, rect.width - thumb.width - 100f, line);
+            int sheetFrame = 0;
+            GUIContent nameContent = GUIContent.none;
+            if (isVisible)
+            {
+                SpriteEditorGui.DrawChecker(thumb);
+                sheetFrame = _sheet.FindFrameIndex(frameName.stringValue);
+                SpriteEditorGui.DrawSpriteFit(thumb, _sheet.GetFrame(sheetFrame)?.sprite);
+                nameContent = new GUIContent($"{index}. {frameName.stringValue}", sheetFrame < 0 ? "시트에 없는 프레임입니다. 이 칸은 비어 보입니다." : "눌러서 프레임 바꾸기");
+            }
+
             Color previous = GUI.color;
             if (sheetFrame < 0)
             {
                 GUI.color = new Color(1f, 0.55f, 0.55f);
             }
 
-            if (GUI.Button(nameRect, new GUIContent($"{index}. {frameName.stringValue}", sheetFrame < 0 ? "시트에 없는 프레임입니다. 이 칸은 비어 보입니다." : "눌러서 프레임 바꾸기"), EditorStyles.popup))
+            if (GUI.Button(nameRect, nameContent, EditorStyles.popup))
             {
                 ShowFramePicker(frameName);
             }
@@ -357,7 +411,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
             EditorGUIUtility.labelWidth = labelWidth;
 
-            if (events.arraySize > 0)
+            SerializedProperty events = isVisible ? element.FindPropertyRelative("events") : null;
+            if (events != null && events.arraySize > 0)
             {
                 List<string> names = new List<string>();
                 for (int i = 0; i < events.arraySize; i++)

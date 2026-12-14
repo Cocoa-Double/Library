@@ -18,6 +18,18 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
     /// </remarks>
     internal sealed class SpriteSheetSettingsGui
     {
+        #region Nested Types
+
+        //== GIF·이미지 줄의 머리 글자와 불러온 파일. 경로가 바뀐 줄만 다시 만듭니다.
+        private sealed class ImageRow
+        {
+            public string Path;
+            public string Header;
+            public UnityEngine.Object Asset;
+        }
+
+        #endregion
+
         #region Constants
 
         //== JSON 에서 가져온 시트에는 쓰이지 않는 배치 설정과 그 이름.
@@ -48,9 +60,22 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private static readonly GUIContent FpsLabel = new GUIContent("FPS", "격자 시트 애니메이션의 초당 프레임 수.");
         private static readonly GUIContent AddImagesContent = new GUIContent("GIF·이미지 추가...", "GIF 나 격자 시트 이미지를 골라 이 시트에 애니메이션으로 더하고 다시 굽습니다. 프로젝트 밖 파일은 시트 옆으로 복사합니다.");
         private static readonly GUIContent DropZoneContent = new GUIContent("여기에 GIF·이미지를 끌어다 놓으면 이 시트에 애니메이션으로 더하고 다시 굽습니다");
+        private static readonly GUIContent GridCellWidthLabel = new GUIContent("칸 너비", "0 이면 열 수로 나눕니다.");
+        private static readonly GUIContent GridCellHeightLabel = new GUIContent("칸 높이", "0 이면 행 수로 나눕니다.");
+        private static readonly GUIContent GridColumnsLabel = new GUIContent("열 수");
+        private static readonly GUIContent GridRowsLabel = new GUIContent("행 수");
+        private static readonly GUIContent GridOffsetXLabel = new GUIContent("왼쪽 여백");
+        private static readonly GUIContent GridOffsetYLabel = new GUIContent("위쪽 여백");
+        private static readonly GUIContent GridSpacingXLabel = new GUIContent("가로 간격");
+        private static readonly GUIContent GridSpacingYLabel = new GUIContent("세로 간격");
+        private static readonly GUIContent GridSkipEmptyLabel = new GUIContent("빈 칸 건너뛰기");
         private static readonly GUIContent UpContent = new GUIContent("▲", "위로");
         private static readonly GUIContent DownContent = new GUIContent("▼", "아래로");
         private static readonly GUIContent RemoveContent = new GUIContent("✕", "목록에서 빼기. 다시 구울 때 이 파일로 만든 애니메이션과 프레임도 지워집니다.");
+
+        //== 파일 목록이 이보다 길면 정해진 높이의 스크롤 안에서 보이는 줄만 그립니다.
+        private const int FileListScrollThreshold = 30;
+        private const float FileListMaxHeight = 240f;
 
         #endregion
 
@@ -74,6 +99,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         //== GIF·이미지마다 설명 줄(GIF 길이, 격자 칸 수). Refresh 와 그 칸을 고쳤을 때만 다시 만듭니다.
         private readonly List<string> _imageInfos = new List<string>();
+
+        //== 그리기마다 다시 만들지 않는 글자와 불러온 파일. Refresh 에서 비웁니다.
+        private readonly List<ImageRow> _imageRows = new List<ImageRow>();
+        private string _imagesHeader;
+        private int _imagesHeaderCount = -1;
+        private Vector2 _fileScroll;
 
         #endregion
 
@@ -129,6 +160,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         public void CancelScheduledRefresh()
         {
             EditorApplication.delayCall -= Refresh;
+            EditorApplication.delayCall -= RefreshSignature;
         }
 
         /// <summary>원본 목록과 설명 줄을 다시 만들고 다시 굽기 필요 여부를 계산합니다.</summary>
@@ -137,7 +169,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             _sources = _sheet != null ? SpriteSheetBaker.FindSourceImages(_sheet) : new List<string>();
             _slicedCount = _sheet != null && SpriteSheetBaker.GetSourceKind(_sheet) == SpriteSheetSourceKind.Sliced ? SpriteSheetBaker.LoadSlicedSprites(_sheet.BakeSettings.slicedTexture).Count : 0;
             _slicedLabel = new GUIContent($"원본 텍스처 (이미 나눈 스프라이트 {_slicedCount}개)", "Sprite Editor 에서 나눈(Sprite Mode = Multiple) 텍스처. 굽지 않고 그 스프라이트를 그대로 프레임으로 씁니다.");
+            _imageRows.Clear();
             UpdateImageInfos();
+            EditorApplication.delayCall -= RefreshSignature;
             RefreshSignature();
         }
 
@@ -398,9 +432,27 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             using (new EditorGUI.DisabledScope(true))
             {
                 EditorGUI.indentLevel++;
-                for (int i = 0; i < files.arraySize; i++)
+                if (files.arraySize <= FileListScrollThreshold)
                 {
-                    EditorGUILayout.LabelField(files.GetArrayElementAtIndex(i).stringValue, EditorStyles.miniLabel);
+                    for (int i = 0; i < files.arraySize; i++)
+                    {
+                        EditorGUILayout.LabelField(files.GetArrayElementAtIndex(i).stringValue, EditorStyles.miniLabel);
+                    }
+                }
+                else
+                {
+                    //== 긴 목록은 정해진 높이의 스크롤 안에서 보이는 줄만 그립니다(글자 칸만 있어 컨트롤 ID 는 바뀌지 않음).
+                    float line = EditorGUIUtility.singleLineHeight + EditorGUIUtility.standardVerticalSpacing;
+                    _fileScroll = EditorGUILayout.BeginScrollView(_fileScroll, GUILayout.Height(FileListMaxHeight));
+                    Rect all = GUILayoutUtility.GetRect(1f, files.arraySize * line, GUILayout.ExpandWidth(true));
+                    int first = Mathf.Max(0, Mathf.FloorToInt(_fileScroll.y / line));
+                    int last = Mathf.Min(files.arraySize - 1, Mathf.CeilToInt((_fileScroll.y + FileListMaxHeight) / line));
+                    for (int i = first; i <= last; i++)
+                    {
+                        EditorGUI.LabelField(new Rect(all.x, all.y + i * line, all.width, EditorGUIUtility.singleLineHeight), files.GetArrayElementAtIndex(i).stringValue, EditorStyles.miniLabel);
+                    }
+
+                    EditorGUILayout.EndScrollView();
                 }
 
                 EditorGUI.indentLevel--;
@@ -469,7 +521,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 pixelArt.boolValue = isPixelArt;
                 settings.FindPropertyRelative("filterMode").intValue = (int)(isPixelArt ? FilterMode.Point : FilterMode.Bilinear);
                 serializedObject.ApplyModifiedProperties();
-                RefreshSignature();
+                ScheduleRefreshSignature();
             }
 
             if (pixelArt.boolValue != settings.FindPropertyRelative("appliedPixelArt").boolValue)
@@ -514,7 +566,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         {
             SerializedProperty images = settings.FindPropertyRelative("images");
             EditorGUILayout.Space(4f);
-            EditorGUILayout.LabelField($"GIF · 격자 시트 ({images.arraySize})", EditorStyles.boldLabel);
+            if (_imagesHeaderCount != images.arraySize)
+            {
+                _imagesHeaderCount = images.arraySize;
+                _imagesHeader = $"GIF · 격자 시트 ({images.arraySize})";
+            }
+
+            EditorGUILayout.LabelField(_imagesHeader, EditorStyles.boldLabel);
             while (_showGrid.Count < images.arraySize)
             {
                 _showGrid.Add(false);
@@ -564,11 +622,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             SerializedProperty image = images.GetArrayElementAtIndex(index);
             SerializedProperty path = image.FindPropertyRelative("path");
             bool isGif = SpriteSheetBaker.IsGifPath(path.stringValue);
+            ImageRow row = GetImageRow(index, path.stringValue, isGif);
             using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
                 using (new EditorGUILayout.HorizontalScope())
                 {
-                    GUILayout.Label($"{(isGif ? "GIF" : "격자")} · {Path.GetFileName(path.stringValue)}", EditorStyles.miniBoldLabel);
+                    GUILayout.Label(row.Header, EditorStyles.miniBoldLabel);
                     GUILayout.FlexibleSpace();
                     using (new EditorGUI.DisabledScope(index == 0))
                     {
@@ -607,7 +666,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
 
                 EditorGUI.BeginChangeCheck();
-                UnityEngine.Object current = AssetDatabase.LoadMainAssetAtPath(path.stringValue);
+                UnityEngine.Object current = row.Asset;
                 UnityEngine.Object picked = EditorGUILayout.ObjectField(ImagePathLabel, current, typeof(Texture2D), false);
                 if (EditorGUI.EndChangeCheck() && picked != null)
                 {
@@ -633,7 +692,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 EditorGUILayout.PropertyField(image.FindPropertyRelative("loop"), LoopLabel);
                 if (!isGif)
                 {
-                    EditorGUILayout.PropertyField(image.FindPropertyRelative("fps"), FpsLabel);
+                    EditorGUILayout.DelayedFloatField(image.FindPropertyRelative("fps"), FpsLabel);
                     _showGrid[index] = EditorGUILayout.Foldout(_showGrid[index], "격자 자르기", true);
                     if (_showGrid[index])
                     {
@@ -646,8 +705,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 if (EditorGUI.EndChangeCheck())
                 {
                     serializedObject.ApplyModifiedProperties();
-                    UpdateImageInfos();
-                    RefreshSignature();
+                    UpdateImageInfo(index);
+                    ScheduleRefreshSignature();
                 }
 
                 if (index < _imageInfos.Count && _imageInfos[index] != null)
@@ -665,6 +724,25 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             return false;
+        }
+
+        //== 줄의 머리 글자와 불러온 파일. 경로가 바뀌었을 때만 다시 만듭니다.
+        private ImageRow GetImageRow(int index, string path, bool isGif)
+        {
+            while (_imageRows.Count <= index)
+            {
+                _imageRows.Add(new ImageRow());
+            }
+
+            ImageRow row = _imageRows[index];
+            if (row.Header == null || !string.Equals(row.Path, path, StringComparison.Ordinal))
+            {
+                row.Path = path;
+                row.Header = $"{(isGif ? "GIF" : "격자")} · {Path.GetFileName(path)}";
+                row.Asset = AssetDatabase.LoadMainAssetAtPath(path);
+            }
+
+            return row;
         }
 
         private void ApplySourceChange(SerializedObject serializedObject)
@@ -713,17 +791,18 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         }
 
         /// <summary>격자 설정 칸들을 그립니다.</summary>
+        //== 숫자 칸은 입력을 마칠 때(Enter, 포커스 이동) 반영해 글자마다 다시 계산하지 않습니다.
         internal static void DrawGridFields(SerializedProperty grid)
         {
-            EditorGUILayout.PropertyField(grid.FindPropertyRelative("cellWidth"), new GUIContent("칸 너비", "0 이면 열 수로 나눕니다."));
-            EditorGUILayout.PropertyField(grid.FindPropertyRelative("cellHeight"), new GUIContent("칸 높이", "0 이면 행 수로 나눕니다."));
-            EditorGUILayout.PropertyField(grid.FindPropertyRelative("columns"), new GUIContent("열 수"));
-            EditorGUILayout.PropertyField(grid.FindPropertyRelative("rows"), new GUIContent("행 수"));
-            EditorGUILayout.PropertyField(grid.FindPropertyRelative("offsetX"), new GUIContent("왼쪽 여백"));
-            EditorGUILayout.PropertyField(grid.FindPropertyRelative("offsetY"), new GUIContent("위쪽 여백"));
-            EditorGUILayout.PropertyField(grid.FindPropertyRelative("spacingX"), new GUIContent("가로 간격"));
-            EditorGUILayout.PropertyField(grid.FindPropertyRelative("spacingY"), new GUIContent("세로 간격"));
-            EditorGUILayout.PropertyField(grid.FindPropertyRelative("skipEmptyCells"), new GUIContent("빈 칸 건너뛰기"));
+            EditorGUILayout.DelayedIntField(grid.FindPropertyRelative("cellWidth"), GridCellWidthLabel);
+            EditorGUILayout.DelayedIntField(grid.FindPropertyRelative("cellHeight"), GridCellHeightLabel);
+            EditorGUILayout.DelayedIntField(grid.FindPropertyRelative("columns"), GridColumnsLabel);
+            EditorGUILayout.DelayedIntField(grid.FindPropertyRelative("rows"), GridRowsLabel);
+            EditorGUILayout.DelayedIntField(grid.FindPropertyRelative("offsetX"), GridOffsetXLabel);
+            EditorGUILayout.DelayedIntField(grid.FindPropertyRelative("offsetY"), GridOffsetYLabel);
+            EditorGUILayout.DelayedIntField(grid.FindPropertyRelative("spacingX"), GridSpacingXLabel);
+            EditorGUILayout.DelayedIntField(grid.FindPropertyRelative("spacingY"), GridSpacingYLabel);
+            EditorGUILayout.PropertyField(grid.FindPropertyRelative("skipEmptyCells"), GridSkipEmptyLabel);
         }
 
         //== GIF 는 크기·프레임 수·길이, 격자는 칸 크기와 수를 미리 알려 줍니다.
@@ -739,6 +818,19 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             {
                 _imageInfos.Add(DescribeImage(image));
             }
+        }
+
+        //== 한 원본의 설명 줄만 다시 만듭니다(그 원본의 칸을 고쳤을 때).
+        private void UpdateImageInfo(int index)
+        {
+            List<SpriteSheetImageSource> images = _sheet != null ? _sheet.BakeSettings.images : null;
+            if (images == null || index < 0 || index >= images.Count || _imageInfos.Count != images.Count)
+            {
+                UpdateImageInfos();
+                return;
+            }
+
+            _imageInfos[index] = DescribeImage(images[index]);
         }
 
         /// <summary>GIF·격자 원본의 설명 줄. 만들기 패널도 씁니다.</summary>
@@ -797,15 +889,24 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
             }
 
+            //== 숫자 칸은 입력을 마칠 때 반영해 글자마다 요약을 다시 계산하지 않습니다.
             if (kind != SpriteSheetSourceKind.Json)
             {
                 for (int i = 0; i < PackSettings.Length; i++)
                 {
-                    EditorGUILayout.PropertyField(settings.FindPropertyRelative(PackSettings[i]), PackLabels[i]);
+                    SerializedProperty property = settings.FindPropertyRelative(PackSettings[i]);
+                    if (property.propertyType == SerializedPropertyType.Integer)
+                    {
+                        EditorGUILayout.DelayedIntField(property, PackLabels[i]);
+                    }
+                    else
+                    {
+                        EditorGUILayout.PropertyField(property, PackLabels[i]);
+                    }
                 }
             }
 
-            EditorGUILayout.PropertyField(settings.FindPropertyRelative("pixelsPerUnit"), PpuLabel);
+            EditorGUILayout.DelayedFloatField(settings.FindPropertyRelative("pixelsPerUnit"), PpuLabel);
             EditorGUILayout.PropertyField(settings.FindPropertyRelative("filterMode"), FilterLabel);
             SerializedProperty pivotMode = settings.FindPropertyRelative("pivotMode");
             EditorGUILayout.PropertyField(pivotMode, PivotLabel);
@@ -822,7 +923,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     SpriteSheetBaker.ApplyPixelArtCompression(_sheet, isPixelArt);
                 }
 
-                RefreshSignature();
+                ScheduleRefreshSignature();
             }
         }
 
@@ -849,6 +950,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             EditorGUILayout.HelpBox($"최신 상태입니다. 프레임 {_sheet.Frames.Count} 개, 텍스처 {_sheet.Pages.Count} 장.", MessageType.None);
+        }
+
+        //== 설정을 고칠 때는 요약 다시 계산을 미뤄, 같은 그리기에서 여러 칸이 바뀌거나 값을 끌어 바꿔도 한 번만 계산합니다.
+        private void ScheduleRefreshSignature()
+        {
+            EditorApplication.delayCall -= RefreshSignature;
+            EditorApplication.delayCall += RefreshSignature;
         }
 
         //== 이미 찾은 원본 목록으로 다시 굽기 필요 여부와 GIF·이미지 확인 결과만 다시 계산합니다.

@@ -50,6 +50,14 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private HashSet<SpriteSheetAsset> _staleSheets = new HashSet<SpriteSheetAsset>();
         private bool _isListChanged;
 
+        //== 시트 목록을 마지막으로 다시 계산한 변경 기록 위치. 그 뒤에 바뀐 경로와 관련된 시트만 다시 굽기 필요를 다시 계산합니다(-1 이면 모두).
+        private int _changeCursor = -1;
+        private readonly HashSet<string> _changedPaths = new HashSet<string>(StringComparer.Ordinal);
+        private readonly HashSet<SpriteSheetAsset> _checkedSheets = new HashSet<SpriteSheetAsset>();
+
+        //== 시트 목록 줄의 글자. 이름이나 다시 굽기 표시가 바뀔 때만 다시 만듭니다.
+        private readonly Dictionary<SpriteSheetAsset, GUIContent> _sheetRowContents = new Dictionary<SpriteSheetAsset, GUIContent>();
+
         //== 가운데 위 "시트 설정". 시트 인스펙터와 같은 그리기 코드입니다.
         private SpriteSheetSettingsGui _settingsGui;
         private Vector2 _settingsScroll;
@@ -57,6 +65,11 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         //== 시트 목록 줄을 눌러 끌기 시작했는지(Scene·Hierarchy 로 끌어 배치).
         private SpriteSheetAsset _pressedSheet;
         private Vector2 _pressedSheetPosition;
+
+        //== 글자 칸 입력을 반영한 뒤에 할 일(다시 굽기, 시트 바꾸기)과, 요청 뒤 지난 그리기 횟수.
+        private Action _afterTextCommit;
+        private int _afterTextCommitPasses;
+        private bool _isRunningAfterTextCommit;
 
         //== 지금 시트에 결과를 넣는 타임라인 에셋. 그 결과 애니메이션과 프레임을 고치면 다시 구울 때 덮어써지므로 알립니다.
         private List<SpriteTimelineAsset> _timelineOwners = new List<SpriteTimelineAsset>();
@@ -176,6 +189,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 DrawCreateArea(content);
                 HandleWindowDrop(body);
                 DrawDropHint(body);
+                RunAfterTextCommit();
                 return;
             }
 
@@ -209,6 +223,48 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 _isListChanged = false;
                 OnSheetEdited();
             }
+
+            RunAfterTextCommit();
+        }
+
+        //== 글자 칸을 고치던 중이면 입력을 끝내고, 그 칸이 다시 그려져 값이 시트에 반영된 뒤(요청한 그리기와 다음 그리기를 지난 뒤) action 을 합니다.
+        //== 고치던 칸이 없거나 입력을 끝낼 수 없으면 false 이며, 부른 쪽이 바로 합니다.
+        private bool DeferUntilTextCommitted(Action action)
+        {
+            //== 미뤄 둔 일을 하는 중에는 다시 미루지 않습니다(입력이 끝나지 않았어도 되풀이하지 않게).
+            if (_isRunningAfterTextCommit || !SpriteEditorGui.EndEditingActiveTextField())
+            {
+                return false;
+            }
+
+            _afterTextCommit = action;
+            _afterTextCommitPasses = 0;
+            Repaint();
+            return true;
+        }
+
+        private void RunAfterTextCommit()
+        {
+            if (_afterTextCommit == null || ++_afterTextCommitPasses < 2)
+            {
+                return;
+            }
+
+            Action action = _afterTextCommit;
+            _afterTextCommit = null;
+            _serialized?.ApplyModifiedProperties();
+            _isRunningAfterTextCommit = true;
+            try
+            {
+                action();
+            }
+            finally
+            {
+                _isRunningAfterTextCommit = false;
+            }
+
+            //== 화면 구성이 바뀌었을 수 있으므로 이번 그리기를 끝냅니다.
+            GUIUtility.ExitGUI();
         }
 
         #endregion
@@ -221,7 +277,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             {
                 EditorGUI.BeginChangeCheck();
                 SpriteSheetAsset picked = (SpriteSheetAsset)EditorGUILayout.ObjectField(_sheet, typeof(SpriteSheetAsset), false, GUILayout.Width(220f));
-                if (EditorGUI.EndChangeCheck())
+                if (EditorGUI.EndChangeCheck() && !DeferUntilTextCommitted(() => SelectSheet(picked)))
                 {
                     SelectSheet(picked);
                 }
@@ -271,6 +327,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         private void BakeCurrent()
         {
+            //== 고치던 글자 칸이 있으면 그 값을 먼저 반영하고 굽습니다(DeferUntilTextCommitted). 직렬화 객체의 바뀐 값도 굽기 전에 넣습니다.
+            if (DeferUntilTextCommitted(BakeCurrent))
+            {
+                return;
+            }
+
+            _serialized?.ApplyModifiedProperties();
             SpriteSheetBaker.Report report = SpriteSheetBaker.Bake(_sheet);
             if (report.Success)
             {
@@ -282,9 +345,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 EditorUtility.DisplayDialog("굽기 실패", report.Error, "확인");
             }
 
+            //== 시트 설정과 목록은 미뤄 둔 RefreshSheetList 에서 한 번만 다시 계산합니다(굽기가 일으키는 프로젝트 변경과 함께).
             _serialized?.Update();
             _selectedFrames.Clear();
-            _settingsGui.Refresh();
             ScheduleRefreshSheetList();
             RestartPreview();
             GUIUtility.ExitGUI();
@@ -342,15 +405,15 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     continue;
                 }
 
-                string label = _staleSheets.Contains(sheet) ? sheet.name + "  ●" : sheet.name;
+                GUIContent content = GetSheetRowContent(sheet);
                 GUIStyle style = sheet == _sheet ? EditorStyles.boldLabel : EditorStyles.label;
-                Rect row = GUILayoutUtility.GetRect(new GUIContent(label), style, GUILayout.ExpandWidth(true));
+                Rect row = GUILayoutUtility.GetRect(content, style, GUILayout.ExpandWidth(true));
                 if (sheet == _sheet)
                 {
                     EditorGUI.DrawRect(row, new Color(0.24f, 0.48f, 0.9f, 0.3f));
                 }
 
-                GUI.Label(row, new GUIContent(label, _staleSheets.Contains(sheet) ? "다시 굽기 필요. Scene·Hierarchy 로 끌면 캐릭터를 만듭니다." : AssetDatabase.GetAssetPath(sheet) + "\nScene·Hierarchy 로 끌면 캐릭터를 만듭니다."), style);
+                GUI.Label(row, content, style);
                 HandleSheetRowInput(row, sheet);
             }
 
@@ -365,6 +428,24 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             if (current.type == EventType.MouseDown && current.button == 0 && row.Contains(current.mousePosition))
             {
                 bool changed = IsCreating || sheet != _sheet;
+
+                //== 다른 시트로 바꿀 때 고치던 글자 칸이 있으면 지금 시트에 반영한 뒤 바꿉니다.
+                if (changed && DeferUntilTextCommitted(() =>
+                    {
+                        if (IsCreating)
+                        {
+                            ResetCreateState();
+                        }
+
+                        SelectSheet(sheet);
+                    }))
+                {
+                    _pressedSheet = sheet;
+                    _pressedSheetPosition = current.mousePosition;
+                    current.Use();
+                    return;
+                }
+
                 if (IsCreating)
                 {
                     ResetCreateState();
@@ -400,6 +481,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             EditorApplication.delayCall += RefreshSheetList;
         }
 
+        //== 다시 굽기 필요 표시는 지난번 뒤에 바뀐 경로와 관련된 시트, 저장하지 않은 편집이 있는 시트, 처음 보는 시트만 다시 계산합니다.
+        //== 변경 기록을 알 수 없으면(처음, 기록이 넘침) 모두 다시 계산합니다. 열린 시트는 시트 설정이 계산한 값을 씁니다.
         private void RefreshSheetList()
         {
             if (this == null)
@@ -407,27 +490,64 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return;
             }
 
+            bool isKnown = _changeCursor >= 0 && SpriteSheetChangeLog.TryCollect(_changeCursor, _changedPaths);
+            _changeCursor = SpriteSheetChangeLog.Position;
+            _settingsGui?.Refresh();
+
+            HashSet<SpriteSheetAsset> previousStale = _staleSheets;
+            HashSet<SpriteSheetAsset> previousChecked = new HashSet<SpriteSheetAsset>(_checkedSheets);
+            _staleSheets = new HashSet<SpriteSheetAsset>();
+            _checkedSheets.Clear();
             _sheets.Clear();
-            _staleSheets.Clear();
             foreach (string guid in AssetDatabase.FindAssets("t:" + nameof(SpriteSheetAsset)))
             {
-                SpriteSheetAsset sheet = AssetDatabase.LoadAssetAtPath<SpriteSheetAsset>(AssetDatabase.GUIDToAssetPath(guid));
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                SpriteSheetAsset sheet = AssetDatabase.LoadAssetAtPath<SpriteSheetAsset>(path);
                 if (sheet == null)
                 {
                     continue;
                 }
 
                 _sheets.Add(sheet);
-                if (SpriteSheetBaker.GetSourceKind(sheet) != SpriteSheetSourceKind.None && SpriteSheetBaker.IsStale(sheet))
+                _checkedSheets.Add(sheet);
+                bool isStale;
+                if (_settingsGui != null && _settingsGui.Sheet == sheet)
+                {
+                    isStale = _settingsGui.IsStale;
+                }
+                else if (isKnown && previousChecked.Contains(sheet) && !EditorUtility.IsDirty(sheet) && !SpriteSheetChangeLog.MayAffect(sheet, path, _changedPaths))
+                {
+                    isStale = previousStale.Contains(sheet);
+                }
+                else
+                {
+                    isStale = SpriteSheetBaker.GetSourceKind(sheet) != SpriteSheetSourceKind.None && SpriteSheetBaker.IsStale(sheet);
+                }
+
+                if (isStale)
                 {
                     _staleSheets.Add(sheet);
                 }
             }
 
             _sheets.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.name, b.name));
+            _sheetRowContents.Clear();
             _timelineOwners = SpriteTimelineBaker.FindAssetsFor(_sheet);
-            _settingsGui?.Refresh();
             Repaint();
+        }
+
+        //== 시트 목록 줄의 글자와 도움말. 이름이 바뀌었으면 다시 만듭니다.
+        private GUIContent GetSheetRowContent(SpriteSheetAsset sheet)
+        {
+            bool isStale = _staleSheets.Contains(sheet);
+            string label = isStale ? sheet.name + "  ●" : sheet.name;
+            if (!_sheetRowContents.TryGetValue(sheet, out GUIContent content) || content.text != label)
+            {
+                content = new GUIContent(label, isStale ? "다시 굽기 필요. Scene·Hierarchy 로 끌면 캐릭터를 만듭니다." : AssetDatabase.GetAssetPath(sheet) + "\nScene·Hierarchy 로 끌면 캐릭터를 만듭니다.");
+                _sheetRowContents[sheet] = content;
+            }
+
+            return content;
         }
 
         #endregion
@@ -459,6 +579,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         private void BindSheet()
         {
+            InvalidateViewCaches();
             _serialized = _sheet != null ? new SerializedObject(_sheet) : null;
             _settingsGui?.Bind(_sheet);
             _timelineOwners = SpriteTimelineBaker.FindAssetsFor(_sheet);
@@ -542,6 +663,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         //== 편집이 반영되면 재생용 시간표를 다시 만들고 미리보기를 새 내용으로 이어 갑니다.
         private void OnSheetEdited()
         {
+            InvalidateViewCaches();
             _sheet.MarkDirty();
             ClampSelection();
             RestartPreview(keepTime: true);
@@ -553,6 +675,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             {
                 return;
             }
+
+            InvalidateViewCaches();
 
             _serialized?.Update();
             _clipFrameList = null;
@@ -566,6 +690,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             OnSheetEdited();
             _settingsGui?.Refresh();
             Repaint();
+        }
+
+        //== 편집·Undo·시트 바꾸기 뒤에 그리기용 캐시(쓰인 프레임 이름, 미리보기 범위)를 다시 만들게 합니다.
+        private void InvalidateViewCaches()
+        {
+            _isUsedFramesDirty = true;
+            _isLayoutDirty = true;
         }
 
         //== 고른 대상이 바뀔 때 입력 중이던 글자가 새 대상에 들어가지 않게 입력 포커스를 풉니다.

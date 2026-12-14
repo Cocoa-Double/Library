@@ -56,6 +56,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private PaletteItem _pressedPaletteItem;
         private Vector2 _pressedPalettePosition;
 
+        //== 마우스를 올린 목록 줄(머리 줄 포함, 목록 밖이면 -1). 바뀔 때만 다시 그립니다.
+        private int _paletteHoverRow = -1;
+
         //== 끌어다 놓는 중인 자리(미리 보기 상자). 레이어 -1 은 새 레이어입니다.
         private bool _hasDropGhost;
         private int _dropGhostLayer;
@@ -212,10 +215,15 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 _pressedPaletteItem = null;
             }
 
-            //== 마우스를 올린 줄을 밝게 보이도록 목록 위에서 움직이면 다시 그립니다(wantsMouseMove).
-            if (current.type == EventType.MouseMove && area.Contains(current.mousePosition))
+            //== 마우스를 올린 줄을 밝게 보이도록, 올린 줄이 바뀔 때만 다시 그립니다(wantsMouseMove). 목록 밖으로 나가면 밝은 줄을 지웁니다.
+            if (current.type == EventType.MouseMove)
             {
-                Repaint();
+                int hoverRow = list.Contains(current.mousePosition) ? Mathf.FloorToInt((current.mousePosition.y - list.y + _paletteScroll.y) / PaletteRowHeight) : -1;
+                if (hoverRow != _paletteHoverRow)
+                {
+                    _paletteHoverRow = hoverRow;
+                    Repaint();
+                }
             }
         }
 

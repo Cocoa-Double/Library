@@ -91,13 +91,15 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             public readonly List<string> Warnings = new List<string>();
         }
 
-        //== 메모리에서 만든 원본 그림 하나(GIF 프레임, 격자 칸). 픽셀은 Unity 순서(아래 줄부터)입니다.
-        private sealed class MemoryImage
+        //== 읽어 잘라 낸 원본을 세션 동안 남겨 두는 항목(이름 없음). "GIF·이미지 추가" 처럼 원본 하나만 바뀐 굽기에서 나머지를 다시 풀지 않습니다.
+        //== 픽셀 배열은 만든 뒤 바꾸지 않으므로(중복 제거·배치·복사는 읽기만 함) 여러 굽기가 함께 씁니다.
+        private sealed class CachedRead
         {
-            public string Name;
-            public Color32[] Pixels;
-            public int Width;
-            public int Height;
+            public readonly List<Source> Frames = new List<Source>();
+            public readonly List<int> Durations = new List<int>();
+            public readonly List<string> Warnings = new List<string>();
+            public bool SourceLoop;
+            public long PixelCount;
         }
 
         //== 굽기 설정 요약에 쓰는 예전 설정 칸. 필드 이름, 형식, 순서가 예전 SpriteSheetBakeSettings 와 같아야 JsonUtility 결과가 글자까지 같습니다.
@@ -188,6 +190,25 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         private static readonly HashSet<string> DirectReadExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg" };
 
+        //== 원본 캐시가 들고 있을 최대 픽셀 수(Color32 4 바이트, 약 64 MB). 넘으면 오래 쓰지 않은 것부터 버립니다.
+        private const long SourceCacheMaxPixels = 16L * 1024 * 1024;
+
+        //== 진행 표시줄은 자주 그리면 느리므로 이 간격(초)보다 자주 바꾸지 않습니다.
+        private const double ProgressInterval = 0.1d;
+
+        private static readonly Dictionary<string, CachedRead> SourceCache = new Dictionary<string, CachedRead>(StringComparer.Ordinal);
+        private static readonly LinkedList<string> SourceCacheOrder = new LinkedList<string>();
+
+        //== 경로마다 "구운 텍스처인지" 를 의존 해시와 함께 남깁니다. 해시가 같으면 임포터를 다시 열지 않습니다.
+        private static readonly Dictionary<string, KeyValuePair<Hash128, bool>> GeneratedPageCache = new Dictionary<string, KeyValuePair<Hash128, bool>>(StringComparer.Ordinal);
+
+        #endregion
+
+        #region Fields
+
+        private static long _sourceCachePixels;
+        private static double _lastProgressTime;
+
         #endregion
 
         #region Public API
@@ -238,12 +259,27 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// <summary>Sprite Editor 에서 이미 나눈 텍스처인지(Sprite Mode = Multiple 이고 스프라이트가 하나 이상). 시트·타임라인이 구운 텍스처는 아닙니다.</summary>
         public static bool IsSlicedTexture(string texturePath)
         {
+            //== 텍스처가 아닌 경로(폴더, JSON, 시트 등)는 임포터를 열지 않고 거릅니다. 스프라이트는 하나만 찾으면 되므로 모아서 정렬하지 않습니다.
             return !string.IsNullOrEmpty(texturePath)
+                && AssetDatabase.GetMainAssetTypeAtPath(texturePath) == typeof(Texture2D)
                 && AssetImporter.GetAtPath(texturePath) is TextureImporter importer
                 && importer.textureType == TextureImporterType.Sprite
                 && importer.spriteImportMode == SpriteImportMode.Multiple
                 && !IsGeneratedPage(texturePath)
-                && LoadSlicedSprites(texturePath).Count > 0;
+                && HasSprite(texturePath);
+        }
+
+        private static bool HasSprite(string texturePath)
+        {
+            foreach (UnityEngine.Object asset in AssetDatabase.LoadAllAssetRepresentationsAtPath(texturePath))
+            {
+                if (asset is Sprite)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>텍스처의 스프라이트 하위 에셋을 이름 순(Neko_2 다음 Neko_10)으로 돌려줍니다.</summary>
@@ -273,6 +309,24 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             return AssetImporter.GetAtPath(texturePath) is TextureImporter importer
                 && importer.userData != null
                 && (importer.userData.StartsWith(PageStampPrefix, StringComparison.Ordinal) || importer.userData.StartsWith(SpriteTimelineBaker.PageStampPrefix, StringComparison.Ordinal));
+        }
+
+        //== IsGeneratedPage 와 같지만 의존 해시(임포트 설정 포함)가 그대로면 지난 결과를 씁니다. 폴더를 훑는 곳(다시 굽기 필요 계산)에서 씁니다.
+        private static bool IsGeneratedPageCached(string texturePath)
+        {
+            Hash128 hash = AssetDatabase.GetAssetDependencyHash(texturePath);
+            if (hash.isValid && GeneratedPageCache.TryGetValue(texturePath, out KeyValuePair<Hash128, bool> cached) && cached.Key == hash)
+            {
+                return cached.Value;
+            }
+
+            bool isGenerated = IsGeneratedPage(texturePath);
+            if (hash.isValid)
+            {
+                GeneratedPageCache[texturePath] = new KeyValuePair<Hash128, bool>(hash, isGenerated);
+            }
+
+            return isGenerated;
         }
 
         /// <summary>
@@ -574,7 +628,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             {
                 string path = AssetDatabase.GUIDToAssetPath(guid);
                 //== 다른 시트나 타임라인 에셋이 구운 텍스처도 원본이 아니므로 뺍니다(임포터 표시로 확인).
-                if (!seen.Add(path) || ownPages.Contains(path) || !path.StartsWith(folder + "/", StringComparison.Ordinal) || IsGeneratedPage(path))
+                if (!seen.Add(path) || ownPages.Contains(path) || !path.StartsWith(folder + "/", StringComparison.Ordinal) || IsGeneratedPageCached(path))
                 {
                     continue;
                 }
@@ -616,7 +670,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     continue;
                 }
 
-                if (IsGeneratedPage(path))
+                if (IsGeneratedPageCached(path))
                 {
                     report?.Warnings.Add($"'{path}' 는 시트나 타임라인이 구운 텍스처라 건너뜁니다.");
                     continue;
@@ -675,6 +729,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             Report report = new Report();
+            _lastProgressTime = 0d;
             try
             {
                 //== 이미 나눈 텍스처는 굽지 않고 그 스프라이트로 프레임 목록만 다시 만듭니다.
@@ -790,9 +845,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 for (int index = 0; index < settings.images.Count; index++)
                 {
                     SpriteSheetImageSource image = settings.images[index];
-                    EditorUtility.DisplayProgressBar("스프라이트 시트 굽기", $"GIF·이미지 읽는 중 {index + 1}/{settings.images.Count}", 0.3f + 0.2f * index / settings.images.Count);
+                    ShowProgress($"GIF·이미지 읽는 중 {index + 1}/{settings.images.Count}", 0.3f + 0.2f * index / settings.images.Count);
                     ImageResult result;
-                    List<MemoryImage> frames = image.IsGif ? ReadGif(image, report, out result) : ReadGrid(image, report, out result);
+                    List<Source> frames = image.IsGif ? ReadGif(image, pivot, settings, report, out result) : ReadGrid(image, pivot, settings, report, out result);
                     if (frames == null)
                     {
                         return;
@@ -800,10 +855,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
                     paths.Add(image.path);
                     generated.Add(result);
-                    foreach (MemoryImage frame in frames)
-                    {
-                        sources.Add(MakeSource(image.path, frame.Name, frame.Pixels, frame.Width, frame.Height, pivot, settings));
-                    }
+                    sources.AddRange(frames);
                 }
 
                 //== GIF·격자 프레임 이름이 폴더·파일 프레임이나 다른 원본과 겹치면 서로 덮어쓰므로 멈춥니다.
@@ -842,7 +894,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
             }
 
-            EditorUtility.DisplayProgressBar("스프라이트 시트 굽기", "배치 중", 0.6f);
+            ShowProgress("배치 중", 0.6f);
             List<Vector2Int> pageSizes = Pack(uniques, extrude, padding, maxSize, settings.powerOfTwo);
 
             //== 이 굽기 전에 GIF·격자로 만든 애니메이션 이름(기록 목록과 지금 원본들의 예전 이름). 원본이 빠진 애니메이션을 지우는 데 씁니다.
@@ -872,7 +924,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             List<Texture2D> pages = WritePages(sheet, sheetPath, uniques, pageSizes, extrude, settings, report);
 
             //== 5. 스프라이트와 프레임 목록
-            EditorUtility.DisplayProgressBar("스프라이트 시트 굽기", "스프라이트 만드는 중", 0.9f);
+            ShowProgress("스프라이트 만드는 중", 0.9f);
             UpdateSprites(sheet, sheetPath, uniques, pages, extrude, settings);
             UpdateFrames(sheet, uniques, report);
             HashSet<string> currentGenerated = new HashSet<string>(StringComparer.Ordinal);
@@ -913,7 +965,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             List<Source> sources = new List<Source>(paths.Count);
             for (int i = 0; i < paths.Count; i++)
             {
-                EditorUtility.DisplayProgressBar("스프라이트 시트 굽기", $"이미지 읽는 중 {i + 1}/{paths.Count}", (float)i / paths.Count * 0.5f);
+                ShowProgress($"이미지 읽는 중 {i + 1}/{paths.Count}", (float)i / paths.Count * 0.5f);
                 Source source = ReadSource(paths[i], nameOf(paths[i]), settings, report);
                 if (source != null)
                 {
@@ -924,15 +976,111 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             return sources;
         }
 
+        //== 같은 원본(경로, 의존 해시, 파일 크기·시각, 자르기 설정, 피벗)을 이미 읽었으면 다시 풀지 않습니다. 그때 남긴 경고는 다시 남깁니다.
         private static Source ReadSource(string path, string name, SpriteSheetBakeSettings settings, Report report)
         {
+            Vector2 pivot = GetPivot(path, settings);
+            string key = GetSourceCacheKey("file", path, settings, pivot, null);
+            if (key != null && TryGetCachedRead(key, out CachedRead cached))
+            {
+                report.Warnings.AddRange(cached.Warnings);
+                return WithName(cached.Frames[0], name);
+            }
+
+            int warningStart = report.Warnings.Count;
             Color32[] pixels = ReadPixels(path, out int width, out int height, report);
             if (pixels == null)
             {
                 return null;
             }
 
-            return MakeSource(path, name, pixels, width, height, GetPivot(path, settings), settings);
+            Source source = MakeSource(path, null, pixels, width, height, pivot, settings);
+            if (key != null)
+            {
+                CachedRead read = new CachedRead { PixelCount = source.Pixels.Length };
+                read.Frames.Add(source);
+                read.Warnings.AddRange(report.Warnings.GetRange(warningStart, report.Warnings.Count - warningStart));
+                AddCachedRead(key, read);
+            }
+
+            return WithName(source, name);
+        }
+
+        //== 원본 캐시 키. 임포트되지 않았거나 파일이 없으면 null(캐시하지 않음).
+        private static string GetSourceCacheKey(string kind, string path, SpriteSheetBakeSettings settings, Vector2 pivot, string extra)
+        {
+            Hash128 hash = AssetDatabase.GetAssetDependencyHash(path);
+            FileInfo file = new FileInfo(FileUtil.GetPhysicalPath(path));
+            if (!hash.isValid || !file.Exists)
+            {
+                return null;
+            }
+
+            System.Globalization.CultureInfo invariant = System.Globalization.CultureInfo.InvariantCulture;
+            return string.Concat(kind, "|", path, "|", hash.ToString(), "|", file.Length.ToString(invariant), ":", file.LastWriteTimeUtc.Ticks.ToString(invariant),
+                "|", settings.trim ? "t" : "f", Mathf.Clamp(settings.alphaThreshold, 0, 254).ToString(invariant),
+                "|", pivot.x.ToString("R", invariant), ",", pivot.y.ToString("R", invariant), "|", extra);
+        }
+
+        private static bool TryGetCachedRead(string key, out CachedRead read)
+        {
+            if (!SourceCache.TryGetValue(key, out read))
+            {
+                return false;
+            }
+
+            //== 최근에 쓴 것을 뒤로 옮겨 오래 쓰지 않은 것부터 버리게 합니다.
+            SourceCacheOrder.Remove(key);
+            SourceCacheOrder.AddLast(key);
+            return true;
+        }
+
+        private static void AddCachedRead(string key, CachedRead read)
+        {
+            if (read.PixelCount > SourceCacheMaxPixels || SourceCache.ContainsKey(key))
+            {
+                return;
+            }
+
+            while (_sourceCachePixels + read.PixelCount > SourceCacheMaxPixels && SourceCacheOrder.First != null)
+            {
+                string oldest = SourceCacheOrder.First.Value;
+                SourceCacheOrder.RemoveFirst();
+                _sourceCachePixels -= SourceCache[oldest].PixelCount;
+                SourceCache.Remove(oldest);
+            }
+
+            SourceCache.Add(key, read);
+            SourceCacheOrder.AddLast(key);
+            _sourceCachePixels += read.PixelCount;
+        }
+
+        //== 캐시의 원본에 이번 굽기의 프레임 이름을 붙인 새 항목. 픽셀 배열은 함께 씁니다.
+        private static Source WithName(Source source, string name)
+        {
+            return new Source
+            {
+                Path = source.Path,
+                Name = name,
+                Pixels = source.Pixels,
+                Width = source.Width,
+                Height = source.Height,
+                TrimX = source.TrimX,
+                TrimY = source.TrimY,
+                PivotPixel = source.PivotPixel,
+            };
+        }
+
+        private static void ShowProgress(string info, float progress)
+        {
+            double now = EditorApplication.timeSinceStartup;
+            if (now - _lastProgressTime < ProgressInterval)
+            {
+                return;
+            }
+
+            _lastProgressTime = now;
+            EditorUtility.DisplayProgressBar("스프라이트 시트 굽기", info, progress);
         }
 
         //== 픽셀(Unity 순서)로 원본 하나를 만들고 투명 가장자리를 잘라 냅니다. pivot 은 원본 이미지 기준 비율입니다.
@@ -1127,44 +1275,56 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         #region Private Helpers - Memory Sources
 
-        //== GIF 를 풀어 프레임마다 "이름_00" 그림을 만듭니다. 실패하면 report.Error 를 채우고 null.
-        private static List<MemoryImage> ReadGif(SpriteSheetImageSource image, Report report, out ImageResult result)
+        //== GIF 를 풀어 프레임마다 "이름_00" 원본을 만듭니다. 프레임 하나를 풀 때마다 바로 Unity 순서로 바꾸고 잘라 내, 모든 프레임의 화면 크기 그림을 한꺼번에 들고 있지 않습니다.
+        //== 실패하면 report.Error 를 채우고 null.
+        private static List<Source> ReadGif(SpriteSheetImageSource image, Vector2 pivot, SpriteSheetBakeSettings settings, Report report, out ImageResult result)
         {
             result = new ImageResult { Source = image, ClipName = GetClipName(image) };
-            GifImage gif;
-            try
+            string key = GetSourceCacheKey("gif", image.path, settings, pivot, null);
+            if (key == null || !TryGetCachedRead(key, out CachedRead read))
             {
-                gif = GifDecoder.Decode(File.ReadAllBytes(FileUtil.GetPhysicalPath(image.path)));
-            }
-            catch (FormatException exception)
-            {
-                report.Error = $"GIF '{image.path}' 를 읽을 수 없습니다: {exception.Message}";
-                return null;
-            }
-
-            result.Loop = ResolveLoop(image.loop, gif.Loop);
-            List<MemoryImage> images = new List<MemoryImage>(gif.Frames.Count);
-            for (int i = 0; i < gif.Frames.Count; i++)
-            {
-                MemoryImage frame = new MemoryImage
+                CachedRead decoded = new CachedRead();
+                try
                 {
-                    Name = MakeIndexedName(result.ClipName, i, gif.Frames.Count),
-                    Pixels = gif.GetPixels32(i),
-                    Width = gif.Width,
-                    Height = gif.Height,
-                };
-                images.Add(frame);
-                result.FrameNames.Add(frame.Name);
-                result.Durations.Add(gif.Frames[i].DelayMs);
+                    GifImage gif = GifDecoder.Decode(File.ReadAllBytes(FileUtil.GetPhysicalPath(image.path)), (screen, frame, rgba) =>
+                    {
+                        Source source = MakeSource(image.path, null, GifDecoder.ToColor32BottomUp(rgba, screen.Width, screen.Height), screen.Width, screen.Height, pivot, settings);
+                        decoded.Frames.Add(source);
+                        decoded.Durations.Add(frame.DelayMs);
+                        decoded.PixelCount += source.Pixels.Length;
+                    });
+                    decoded.SourceLoop = gif.Loop;
+                }
+                catch (FormatException exception)
+                {
+                    report.Error = $"GIF '{image.path}' 를 읽을 수 없습니다: {exception.Message}";
+                    return null;
+                }
+
+                read = decoded;
+                if (key != null)
+                {
+                    AddCachedRead(key, read);
+                }
             }
 
-            return images;
+            result.Loop = ResolveLoop(image.loop, read.SourceLoop);
+            return NameFrames(read, result);
         }
 
-        //== 격자 이미지를 칸마다 잘라 "이름_00" 그림을 만듭니다(왼쪽 위부터, 빈 칸 건너뛰기 반영). 실패하면 report.Error 를 채우고 null.
-        private static List<MemoryImage> ReadGrid(SpriteSheetImageSource image, Report report, out ImageResult result)
+        //== 격자 이미지를 칸마다 잘라 "이름_00" 원본을 만듭니다(왼쪽 위부터, 빈 칸 건너뛰기 반영). 실패하면 report.Error 를 채우고 null.
+        private static List<Source> ReadGrid(SpriteSheetImageSource image, Vector2 pivot, SpriteSheetBakeSettings settings, Report report, out ImageResult result)
         {
             result = new ImageResult { Source = image, ClipName = GetClipName(image), Loop = ResolveLoop(image.loop, true), FixedFps = image.fps > 0f ? image.fps : 12f };
+            SpriteSheetGridSettings grid = image.grid ?? new SpriteSheetGridSettings();
+            string key = GetSourceCacheKey("grid", image.path, settings, pivot, JsonUtility.ToJson(grid));
+            if (key != null && TryGetCachedRead(key, out CachedRead cached))
+            {
+                report.Warnings.AddRange(cached.Warnings);
+                return NameFrames(cached, result);
+            }
+
+            int warningStart = report.Warnings.Count;
             Color32[] pixels = ReadPixels(image.path, out int width, out int height, report);
             if (pixels == null)
             {
@@ -1179,24 +1339,44 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return null;
             }
 
-            List<SpriteGridSlicer.Cell> cells = SpriteGridSlicer.Slice(pixels, width, height, image.grid ?? new SpriteSheetGridSettings(), out string error);
+            List<SpriteGridSlicer.Cell> cells = SpriteGridSlicer.Slice(pixels, width, height, grid, out string error);
             if (cells.Count == 0)
             {
                 report.Error = $"'{Path.GetFileName(image.path)}': {error ?? "격자에서 칸을 찾지 못했습니다."}";
                 return null;
             }
 
-            List<MemoryImage> images = new List<MemoryImage>(cells.Count);
-            for (int i = 0; i < cells.Count; i++)
+            CachedRead read = new CachedRead();
+            foreach (SpriteGridSlicer.Cell cell in cells)
             {
-                SpriteGridSlicer.Cell cell = cells[i];
-                MemoryImage frame = new MemoryImage { Name = MakeIndexedName(result.ClipName, i, cells.Count), Pixels = cell.Pixels, Width = cell.Width, Height = cell.Height };
-                images.Add(frame);
-                result.FrameNames.Add(frame.Name);
-                result.Durations.Add(1);
+                Source source = MakeSource(image.path, null, cell.Pixels, cell.Width, cell.Height, pivot, settings);
+                read.Frames.Add(source);
+                read.Durations.Add(1);
+                read.PixelCount += source.Pixels.Length;
             }
 
-            return images;
+            read.Warnings.AddRange(report.Warnings.GetRange(warningStart, report.Warnings.Count - warningStart));
+            if (key != null)
+            {
+                AddCachedRead(key, read);
+            }
+
+            return NameFrames(read, result);
+        }
+
+        //== 읽은 프레임에 "애니메이션이름_00" 이름을 붙이고 결과의 프레임 이름·칸 길이를 채웁니다.
+        private static List<Source> NameFrames(CachedRead read, ImageResult result)
+        {
+            List<Source> sources = new List<Source>(read.Frames.Count);
+            for (int i = 0; i < read.Frames.Count; i++)
+            {
+                string name = MakeIndexedName(result.ClipName, i, read.Frames.Count);
+                sources.Add(WithName(read.Frames[i], name));
+                result.FrameNames.Add(name);
+                result.Durations.Add(read.Durations[i]);
+            }
+
+            return sources;
         }
 
         /// <summary>원본 이미지 크기(임포터가 아는 원래 크기). 임포터가 없으면 false.</summary>
@@ -1566,8 +1746,27 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 int page = pageSizes.Count;
                 List<Unique> placed = null;
                 Vector2Int size = new Vector2Int(maxSize, maxSize);
+
+                //== 남은 칸 넓이의 합보다 작거나 가장 큰 칸이 들어가지 않는 크기는 모두 넣을 수 없으므로 시도하지 않습니다(결과는 같음).
+                long totalArea = 0;
+                int largestWidth = 0;
+                int largestHeight = 0;
+                foreach (Unique unique in remaining)
+                {
+                    int cellWidth = unique.Width + extrude * 2 + padding;
+                    int cellHeight = unique.Height + extrude * 2 + padding;
+                    totalArea += (long)cellWidth * cellHeight;
+                    largestWidth = Mathf.Max(largestWidth, cellWidth);
+                    largestHeight = Mathf.Max(largestHeight, cellHeight);
+                }
+
                 foreach (Vector2Int candidate in candidates)
                 {
+                    if ((long)candidate.x * candidate.y < totalArea || candidate.x < largestWidth || candidate.y < largestHeight)
+                    {
+                        continue;
+                    }
+
                     if (TryPack(remaining, candidate, extrude, padding, page, true, out placed))
                     {
                         size = candidate;
@@ -1639,7 +1838,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             for (int page = 0; page < pageSizes.Count; page++)
             {
-                EditorUtility.DisplayProgressBar("스프라이트 시트 굽기", $"텍스처 쓰는 중 {page + 1}/{pageSizes.Count}", 0.7f + 0.2f * page / pageSizes.Count);
+                ShowProgress($"텍스처 쓰는 중 {page + 1}/{pageSizes.Count}", 0.7f + 0.2f * page / pageSizes.Count);
                 Vector2Int size = pageSizes[page];
                 Color32[] pixels = new Color32[size.x * size.y];
                 foreach (Unique unique in uniques)
@@ -1668,23 +1867,11 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     report.Warnings.Add($"'{taken}' 은 이 시트가 구운 표시가 없는 파일이라 덮어쓰지 않고 '{pagePath}' 에 썼습니다.");
                 }
 
-                bool isNew = !File.Exists(FileUtil.GetPhysicalPath(pagePath));
-
-                Texture2D texture = new Texture2D(size.x, size.y, TextureFormat.RGBA32, false);
-                try
-                {
-                    texture.SetPixels32(pixels);
-                    texture.Apply();
-                    File.WriteAllBytes(FileUtil.GetPhysicalPath(pagePath), texture.EncodeToPNG());
-                }
-                finally
-                {
-                    UnityEngine.Object.DestroyImmediate(texture);
-                }
-
-                AssetDatabase.ImportAsset(pagePath, ImportAssetOptions.ForceSynchronousImport);
+                //== 내용이 같으면 쓰지도 다시 임포트하지도 않습니다(타임라인 굽기와 같은 방법).
                 //== 압축은 새 텍스처에만 정합니다(도트면 압축 없음). 도트 토글을 바꿀 때는 ApplyPixelArtCompression 이 맞추고, 그 밖에는 사용자의 설정을 둡니다.
-                ConfigureImporter(pagePath, size, settings, isNew, settings.pixelArt ? TextureImporterCompression.Uncompressed : TextureImporterCompression.Compressed, stamp);
+                TextureImporterCompression compression = settings.pixelArt ? TextureImporterCompression.Uncompressed : TextureImporterCompression.Compressed;
+                bool isNew = WritePage(pagePath, pixels, size);
+                ConfigureImporter(pagePath, size, settings, isNew, compression, stamp);
 
                 pagePaths.Add(pagePath);
             }
@@ -1745,12 +1932,67 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         //== 타임라인 굽기도 같은 설정을 씁니다. newCompression 은 처음 만들 때만 정하는 압축이고, userData 를 주면 임포터에 그 표시를 남깁니다(타임라인 텍스처 소유 확인).
         internal static void ConfigureImporter(string pagePath, Vector2Int size, SpriteSheetBakeSettings settings, bool isNew, TextureImporterCompression newCompression = TextureImporterCompression.Compressed, string userData = null)
         {
-            if (!(AssetImporter.GetAtPath(pagePath) is TextureImporter importer))
+            if (AssetImporter.GetAtPath(pagePath) is TextureImporter importer && ApplyImporterSettings(importer, size, settings, isNew, newCompression, userData))
             {
-                return;
+                importer.SaveAndReimport();
+            }
+        }
+
+        /// <summary>
+        /// 텍스처를 PNG 로 쓰고 임포트합니다. 이미 있는 파일과 내용이 같으면 쓰지도 다시 임포트하지도 않습니다. 새 파일이었으면 true(부른 쪽이 ConfigureImporter 에 넘김).
+        /// </summary>
+        internal static bool WritePage(string pagePath, Color32[] pixels, Vector2Int size)
+        {
+            byte[] bytes = EncodePng(pixels, size);
+            string physicalPath = FileUtil.GetPhysicalPath(pagePath);
+            bool isNew = !File.Exists(physicalPath);
+            //== 파일이 같아도 아직 임포트되지 않은 파일(에셋 데이터베이스가 모름)이면 임포트합니다.
+            if (!isNew && SameBytes(File.ReadAllBytes(physicalPath), bytes) && !string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(pagePath)))
+            {
+                return false;
             }
 
-            //== 바뀐 설정이 있을 때만 다시 임포트하도록 값이 다를 때만 쓰고 표시합니다.
+            File.WriteAllBytes(physicalPath, bytes);
+            AssetDatabase.ImportAsset(pagePath, ImportAssetOptions.ForceSynchronousImport);
+            return isNew;
+        }
+
+        //== 왼쪽 아래 행부터 담긴 픽셀을 PNG 로 만듭니다. EncodeToPNG 는 CPU 쪽 픽셀을 읽으므로 Apply(GPU 로 올리기)는 하지 않습니다.
+        internal static byte[] EncodePng(Color32[] pixels, Vector2Int size)
+        {
+            Texture2D texture = new Texture2D(size.x, size.y, TextureFormat.RGBA32, false);
+            try
+            {
+                texture.SetPixels32(pixels);
+                return texture.EncodeToPNG();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(texture);
+            }
+        }
+
+        internal static bool SameBytes(byte[] a, byte[] b)
+        {
+            if (a.Length != b.Length)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (a[i] != b[i])
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        //== 값이 다를 때만 쓰고, 바뀐 것이 있으면 true(부른 쪽이 다시 임포트).
+        private static bool ApplyImporterSettings(TextureImporter importer, Vector2Int size, SpriteSheetBakeSettings settings, bool isNew, TextureImporterCompression newCompression, string userData)
+        {
             bool changed = false;
 
             //== 처음 만들 때만 기본값을 정하고, 이후에는 프레임 좌표에 필요한 설정만 맞춥니다(압축 등 사용자가 바꾼 설정 유지).
@@ -1818,10 +2060,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 changed = true;
             }
 
-            if (changed)
-            {
-                importer.SaveAndReimport();
-            }
+            return changed;
         }
 
         //== 하위 에셋 스프라이트를 이름으로 재사용합니다. 내용만 덮어써 다른 곳의 참조가 끊기지 않습니다.

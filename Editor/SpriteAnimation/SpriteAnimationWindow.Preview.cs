@@ -34,6 +34,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private double _lastRepaintTime;
         private int _lastSocketFrame = -1;
 
+        //== 미리보기 배율 계산에 쓰는 애니메이션 전체의 피벗 기준 범위(왼쪽, 오른쪽, 위, 아래). 애니메이션이 바뀌거나 편집이 있을 때만 다시 계산합니다.
+        private CompiledClip _layoutClip;
+        private Vector4 _layoutExtent;
+        private bool _hasLayoutExtent;
+        private bool _isLayoutDirty = true;
+
         #endregion
 
         #region Private Helpers - Bottom
@@ -146,27 +152,19 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             scale = 1f;
             CompiledClip clip = IsSelectedClipValid ? _sheet.GetCompiled(SelectedClip.name) : null;
 
-            //== 피벗 기준 좌우상하로 가장 멀리 뻗는 거리(픽셀)를 구합니다.
-            float left = 1f;
-            float right = 1f;
-            float top = 1f;
-            float bottom = 1f;
-            bool any = false;
-            int count = clip != null ? clip.StepCount : 0;
-            for (int step = 0; step < count; step++)
+            //== 피벗 기준 좌우상하로 가장 멀리 뻗는 거리(픽셀)를 구합니다. 같은 애니메이션이고 편집이 없었으면 지난 값을 씁니다.
+            if (_isLayoutDirty || !ReferenceEquals(clip, _layoutClip))
             {
-                Sprite sprite = _sheet.GetFrame(clip.GetSheetFrame(step))?.sprite;
-                if (sprite == null)
-                {
-                    continue;
-                }
-
-                any = true;
-                left = Mathf.Max(left, sprite.pivot.x);
-                right = Mathf.Max(right, sprite.rect.width - sprite.pivot.x);
-                bottom = Mathf.Max(bottom, sprite.pivot.y);
-                top = Mathf.Max(top, sprite.rect.height - sprite.pivot.y);
+                _isLayoutDirty = false;
+                _layoutClip = clip;
+                _hasLayoutExtent = ComputeClipExtent(clip, out _layoutExtent);
             }
+
+            float left = _layoutExtent.x;
+            float right = _layoutExtent.y;
+            float top = _layoutExtent.z;
+            float bottom = _layoutExtent.w;
+            bool any = _hasLayoutExtent;
 
             if (!any)
             {
@@ -190,6 +188,34 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             float extraY = view.height - margin * 2f - (top + bottom) * scale;
             origin = new Vector2(view.x + margin + extraX * 0.5f + left * scale, view.y + margin + extraY * 0.5f + top * scale);
             return true;
+        }
+
+        //== 애니메이션의 모든 칸 스프라이트가 피벗에서 좌우상하로 가장 멀리 뻗는 거리. 스프라이트가 하나도 없으면 false.
+        private bool ComputeClipExtent(CompiledClip clip, out Vector4 extent)
+        {
+            float left = 1f;
+            float right = 1f;
+            float top = 1f;
+            float bottom = 1f;
+            bool any = false;
+            int count = clip != null ? clip.StepCount : 0;
+            for (int step = 0; step < count; step++)
+            {
+                Sprite sprite = _sheet.GetFrame(clip.GetSheetFrame(step))?.sprite;
+                if (sprite == null)
+                {
+                    continue;
+                }
+
+                any = true;
+                left = Mathf.Max(left, sprite.pivot.x);
+                right = Mathf.Max(right, sprite.rect.width - sprite.pivot.x);
+                bottom = Mathf.Max(bottom, sprite.pivot.y);
+                top = Mathf.Max(top, sprite.rect.height - sprite.pivot.y);
+            }
+
+            extent = new Vector4(left, right, top, bottom);
+            return any;
         }
 
         //== 기준점 찍기를 켠 상태에서 미리보기를 클릭하면 고른 기준점을 그 위치(피벗에서 떨어진 픽셀)로 옮깁니다.
@@ -654,8 +680,10 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         //== 지금 고른 애니메이션으로 미리보기를 다시 시작합니다. keepTime 이면 보던 지점을 이어 갑니다.
         private void RestartPreview(bool keepTime = false)
         {
-            //== 시트를 바꾸거나 고치면 프레임 보기의 배율 범위도 다시 계산합니다.
+            //== 시트를 바꾸거나 고치면 프레임 보기와 애니메이션 미리보기의 배율 범위도 다시 계산합니다.
             _isFrameBoundsDirty = true;
+            _isLayoutDirty = true;
+            _isUsedFramesDirty = true;
             float time = keepTime ? PreviewTime : 0f;
             _previewState?.ClearAll();
             _recentEvents.Clear();

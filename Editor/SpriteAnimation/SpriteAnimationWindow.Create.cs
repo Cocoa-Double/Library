@@ -57,6 +57,15 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         //== 끄는 동안 보여 줄 안내(놓을 수 없는 이유 등).
         private string _dropHint;
 
+        //== 이번 끌기에서 이미 판단한 결과. DragUpdated 는 마우스가 움직일 때마다 오므로, 같은 경로 묶음이면 파일·임포터를 다시 보지 않습니다.
+        //== 끌기가 끝나면(DragExited, DragPerform) 비웁니다.
+        private bool _hasDropCheck;
+        private int _dropCheckCount;
+        private int _dropCheckHash;
+        private string[] _dropCheckPaths;
+        private string _dropCheckReason;
+        private double _dropCheckTime;
+
         #endregion
 
         #region Properties
@@ -206,6 +215,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             UnityEngine.Event current = UnityEngine.Event.current;
             if (current.type == EventType.DragExited)
             {
+                ClearDropCheck();
                 ClearDropHint();
                 return;
             }
@@ -242,18 +252,38 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return;
             }
 
-            //== 한 텍스처의 스프라이트 여러 개를 끌면 같은 경로가 되풀이되므로 한 번씩만 봅니다(나눈 텍스처 하나로 처리).
-            List<string> unique = new List<string>();
-            foreach (string path in paths)
+            //== 같은 끌기의 같은 경로 묶음이면 지난 판단을 씁니다(경로 수와 내용 해시로 비교). 끝 알림을 받지 못했을 때를 위해 잠시(0.5 초) 이벤트가 없었으면 다시 봅니다.
+            int hash = HashPaths(paths);
+            double now = EditorApplication.timeSinceStartup;
+            bool isSameDrag = _hasDropCheck && _dropCheckCount == paths.Length && _dropCheckHash == hash && now - _dropCheckTime < 0.5d;
+            _dropCheckTime = now;
+            if (!isSameDrag)
             {
-                if (!unique.Contains(path))
+                //== 한 텍스처의 스프라이트 여러 개를 끌면 같은 경로가 되풀이되므로 한 번씩만 봅니다(나눈 텍스처 하나로 처리). 순서는 처음 나온 순서입니다.
+                HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+                List<string> unique = new List<string>(paths.Length);
+                foreach (string path in paths)
                 {
-                    unique.Add(path);
+                    if (seen.Add(path))
+                    {
+                        unique.Add(path);
+                    }
                 }
+
+                _hasDropCheck = true;
+                _dropCheckCount = paths.Length;
+                _dropCheckHash = hash;
+                _dropCheckPaths = unique.ToArray();
+                _dropCheckReason = CheckDroppable(_dropCheckPaths);
             }
 
-            paths = unique.ToArray();
-            string reason = CheckDroppable(paths);
+            paths = _dropCheckPaths;
+            string reason = _dropCheckReason;
+            if (current.type == EventType.DragPerform)
+            {
+                ClearDropCheck();
+            }
+
             if (reason != null)
             {
                 DragAndDrop.visualMode = DragAndDropVisualMode.Rejected;
@@ -269,11 +299,32 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 DragAndDrop.AcceptDrag();
                 ClearDropHint();
 
-                //== 시트가 열려 있고 GIF·이미지만 놓았으면 이 시트에 더할지 새 시트를 만들지 고르게 합니다.
-                AcceptPaths(new List<string>(paths), _sheet != null && !IsCreating);
+                //== 시트가 열려 있고 GIF·이미지만 놓았으면 이 시트에 더할지 새 시트를 만들지 고르게 합니다. 놓을 수 있는지는 방금 확인했습니다.
+                AcceptPaths(new List<string>(paths), _sheet != null && !IsCreating, true);
             }
 
             current.Use();
+        }
+
+        private void ClearDropCheck()
+        {
+            _hasDropCheck = false;
+            _dropCheckPaths = null;
+            _dropCheckReason = null;
+        }
+
+        private static int HashPaths(string[] paths)
+        {
+            unchecked
+            {
+                int hash = 17;
+                foreach (string path in paths)
+                {
+                    hash = hash * 31 + (path != null ? StringComparer.Ordinal.GetHashCode(path) : 0);
+                }
+
+                return hash;
+            }
         }
 
         //== 놓을 수 있으면 null, 없으면 이유. 프로젝트 안 경로는 DetectKind 로, 밖 경로는 파일 종류로 봅니다.
@@ -343,10 +394,11 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         }
 
         //== 프로젝트 안 경로면 바로 다음 단계로, 프로젝트 밖이면 복사 단계로 갑니다. askAddToSheet 면 GIF·이미지는 "이 시트에 추가" 를 고를 수 있게 합니다.
-        private void AcceptPaths(List<string> paths, bool askAddToSheet)
+        //== isChecked 면 부른 쪽이 CheckDroppable 을 이미 했으므로 다시 하지 않습니다.
+        private void AcceptPaths(List<string> paths, bool askAddToSheet, bool isChecked = false)
         {
             ClearFocus();
-            string reason = CheckDroppable(paths.ToArray());
+            string reason = isChecked ? null : CheckDroppable(paths.ToArray());
             if (reason != null)
             {
                 ShowCreateError(reason);
@@ -629,11 +681,15 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
             }
 
+            //== 이름만 바뀌었으면 파일 설명 줄을 다시 만들 필요가 없으므로 바깥 변경 확인에 알리지 않고 오류만 지웁니다.
+            bool changedBeforeName = GUI.changed;
             EditorGUI.BeginChangeCheck();
             request.Name = EditorGUILayout.TextField(new GUIContent("시트 이름", "시트 에셋 이름. 텍스처는 \"이름_0.png\" 로 저장됩니다."), request.Name);
             if (EditorGUI.EndChangeCheck())
             {
                 request.IsNameEdited = true;
+                _createError = null;
+                GUI.changed = changedBeforeName;
             }
 
             using (new EditorGUILayout.HorizontalScope())

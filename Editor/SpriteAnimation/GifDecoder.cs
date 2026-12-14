@@ -145,27 +145,41 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             //== 하위 블록(길이 바이트 + 내용)들을 0 길이 블록까지 이어 붙입니다. 끝이 잘렸으면 읽은 만큼 돌려줍니다.
+            //== 먼저 전체 길이를 세어 한 번만 만들고 블록마다 한꺼번에 복사합니다.
             public byte[] ReadSubBlocks()
             {
-                List<byte> buffer = new List<byte>();
+                int total = 0;
+                int scan = Position;
+                while (scan < _data.Length)
+                {
+                    int size = _data[scan++];
+                    if (size == 0)
+                    {
+                        break;
+                    }
+
+                    int available = Math.Min(size, _data.Length - scan);
+                    total += available;
+                    scan += available;
+                }
+
+                byte[] buffer = new byte[total];
+                int written = 0;
                 while (Position < _data.Length)
                 {
                     int size = _data[Position++];
                     if (size == 0)
                     {
-                        return buffer.ToArray();
+                        break;
                     }
 
                     int available = Math.Min(size, _data.Length - Position);
-                    for (int i = 0; i < available; i++)
-                    {
-                        buffer.Add(_data[Position + i]);
-                    }
-
+                    Buffer.BlockCopy(_data, Position, buffer, written, available);
+                    written += available;
                     Position += available;
                 }
 
-                return buffer.ToArray();
+                return buffer;
             }
 
             public void SkipSubBlocks()
@@ -200,6 +214,29 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// <summary>GIF 파일 내용을 풉니다. GIF 가 아니거나 프레임이 하나도 없으면 FormatException 을 던집니다.</summary>
         public static GifImage Decode(byte[] data)
         {
+            return Parse(data, true, true, null);
+        }
+
+        /// <summary>
+        /// GIF 를 프레임마다 풀어 onFrame 에 넘깁니다. 넘기는 rgba 는 합성 중인 화면 그 자체(위 줄부터 RGBA)라 콜백 안에서만 쓸 수 있고, 돌려주는 프레임의 Rgba 는 null 입니다.
+        /// 모든 프레임을 한꺼번에 들고 있지 않아 큰 GIF 의 메모리가 적게 듭니다. 결과 그림은 Decode 와 같습니다.
+        /// </summary>
+        public static GifImage Decode(byte[] data, Action<GifImage, GifFrame, byte[]> onFrame)
+        {
+            return Parse(data, true, false, onFrame);
+        }
+
+        /// <summary>
+        /// 크기, 프레임 수, 지연, 처리 방법, 반복만 읽습니다(이미지 데이터는 건너뛰어 풀지 않음). 프레임의 Rgba 는 null 이고 프레임 수와 값은 Decode 와 같습니다.
+        /// </summary>
+        public static GifImage ReadInfo(byte[] data)
+        {
+            return Parse(data, false, false, null);
+        }
+
+        //== decodePixels 가 false 면 이미지 데이터를 건너뜁니다. keepPixels 면 프레임마다 화면을 복사해 Rgba 에 남기고, onFrame 이 있으면 프레임마다 지금 화면을 넘깁니다.
+        private static GifImage Parse(byte[] data, bool decodePixels, bool keepPixels, Action<GifImage, GifFrame, byte[]> onFrame)
+        {
             if (data == null || data.Length < 13 || data[0] != 'G' || data[1] != 'I' || data[2] != 'F')
             {
                 throw new FormatException("GIF 파일이 아닙니다.");
@@ -227,8 +264,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             int pixelCount = image.Width * image.Height;
-            byte[] canvas = new byte[pixelCount * 4];
+            byte[] canvas = decodePixels ? new byte[pixelCount * 4] : null;
             byte[] saved = null;
+            byte[] indices = null;
 
             //== 다음 이미지에 적용할 Graphic Control Extension 값.
             int delay = 0;
@@ -299,43 +337,56 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     }
 
                     int minCodeSize = reader.ReadByte();
-                    byte[] compressed = reader.ReadSubBlocks();
-
-                    //== 1. 앞 프레임의 처리 방법을 적용합니다.
-                    if (previousDisposal == 2)
+                    if (!decodePixels)
                     {
-                        ClearRect(canvas, image.Width, image.Height, previousX, previousY, previousWidth, previousHeight);
+                        reader.SkipSubBlocks();
                     }
-                    else if (previousDisposal == 3 && saved != null)
+                    else
                     {
-                        Array.Copy(saved, canvas, canvas.Length);
-                    }
+                        byte[] compressed = reader.ReadSubBlocks();
 
-                    //== 2. 이 프레임이 "이전 상태로 되돌림" 이면 그리기 전 상태를 남깁니다.
-                    if (disposal == 3)
-                    {
-                        if (saved == null)
+                        //== 1. 앞 프레임의 처리 방법을 적용합니다.
+                        if (previousDisposal == 2)
                         {
-                            saved = new byte[canvas.Length];
+                            ClearRect(canvas, image.Width, image.Height, previousX, previousY, previousWidth, previousHeight);
+                        }
+                        else if (previousDisposal == 3 && saved != null)
+                        {
+                            Array.Copy(saved, canvas, canvas.Length);
                         }
 
-                        Array.Copy(canvas, saved, canvas.Length);
-                    }
+                        //== 2. 이 프레임이 "이전 상태로 되돌림" 이면 그리기 전 상태를 남깁니다.
+                        if (disposal == 3)
+                        {
+                            if (saved == null)
+                            {
+                                saved = new byte[canvas.Length];
+                            }
 
-                    //== 3. 풀어서 그립니다.
-                    byte[] indices = new byte[Math.Max(0, width * height)];
-                    int decoded = width > 0 && height > 0 ? DecodeLzw(compressed, minCodeSize, indices) : 0;
-                    DrawIndices(canvas, image.Width, image.Height, x, y, width, height, interlaced, indices, decoded, palette, paletteCount, transparentIndex);
+                            Array.Copy(canvas, saved, canvas.Length);
+                        }
+
+                        //== 3. 풀어서 그립니다. 색 번호 버퍼는 크기가 모자랄 때만 새로 만듭니다(DecodeLzw 는 넘긴 길이만큼만 씀).
+                        int indexCount = Math.Max(0, width * height);
+                        if (indices == null || indices.Length != indexCount)
+                        {
+                            indices = new byte[indexCount];
+                        }
+
+                        int decoded = width > 0 && height > 0 ? DecodeLzw(compressed, minCodeSize, indices) : 0;
+                        DrawIndices(canvas, image.Width, image.Height, x, y, width, height, interlaced, indices, decoded, palette, paletteCount, transparentIndex);
+                    }
 
                     GifFrame frame = new GifFrame
                     {
-                        Rgba = (byte[])canvas.Clone(),
+                        Rgba = keepPixels ? (byte[])canvas.Clone() : null,
                         RawDelay = delay,
                         DelayMs = delay * 10 >= MinDelayMs ? delay * 10 : DefaultDelayMs,
                         Disposal = disposal,
                     };
                     ClipRect(image.Width, image.Height, x, y, width, height, out frame.X, out frame.Y, out frame.RectWidth, out frame.RectHeight);
                     image.Frames.Add(frame);
+                    onFrame?.Invoke(image, frame, canvas);
 
                     previousDisposal = disposal;
                     previousX = x;
@@ -569,46 +620,49 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return;
             }
 
+            //== 줄 단위로 그립니다. 화면 밖으로 나간 줄과 열은 건너뜁니다(frameX, frameY 는 0 이상).
             int[] rowOrder = BuildRowOrder(height, interlaced);
-            for (int i = 0; i < count; i++)
+            int visibleColumns = Math.Min(width, screenWidth - frameX);
+            for (int start = 0, decodedRow = 0; start < count; start += width, decodedRow++)
             {
-                int row = rowOrder[i / width];
-                int column = i % width;
-                int x = frameX + column;
-                int y = frameY + row;
-                if (x >= screenWidth || y >= screenHeight)
+                int y = frameY + rowOrder[decodedRow];
+                int columns = Math.Min(visibleColumns, count - start);
+                if (y >= screenHeight || columns <= 0)
                 {
                     continue;
                 }
 
-                int index = indices[i];
-                if (index == transparentIndex)
+                int target = (y * screenWidth + frameX) * 4;
+                for (int column = 0; column < columns; column++, target += 4)
                 {
-                    continue;
-                }
+                    int index = indices[start + column];
+                    if (index == transparentIndex)
+                    {
+                        continue;
+                    }
 
-                int target = (y * screenWidth + x) * 4;
-                if (palette != null && index < paletteCount)
-                {
-                    canvas[target] = palette[index * 3];
-                    canvas[target + 1] = palette[index * 3 + 1];
-                    canvas[target + 2] = palette[index * 3 + 2];
-                }
-                else if (palette == null)
-                {
-                    //== 색상표가 하나도 없으면 회색 단계로 봅니다.
-                    canvas[target] = (byte)index;
-                    canvas[target + 1] = (byte)index;
-                    canvas[target + 2] = (byte)index;
-                }
-                else
-                {
-                    canvas[target] = 0;
-                    canvas[target + 1] = 0;
-                    canvas[target + 2] = 0;
-                }
+                    if (palette != null && index < paletteCount)
+                    {
+                        canvas[target] = palette[index * 3];
+                        canvas[target + 1] = palette[index * 3 + 1];
+                        canvas[target + 2] = palette[index * 3 + 2];
+                    }
+                    else if (palette == null)
+                    {
+                        //== 색상표가 하나도 없으면 회색 단계로 봅니다.
+                        canvas[target] = (byte)index;
+                        canvas[target + 1] = (byte)index;
+                        canvas[target + 2] = (byte)index;
+                    }
+                    else
+                    {
+                        canvas[target] = 0;
+                        canvas[target + 1] = 0;
+                        canvas[target + 2] = 0;
+                    }
 
-                canvas[target + 3] = 255;
+                    canvas[target + 3] = 255;
+                }
             }
         }
 

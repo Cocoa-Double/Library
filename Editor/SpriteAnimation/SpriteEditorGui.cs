@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Text;
 using UnityEditor;
 using UnityEngine;
@@ -20,6 +21,40 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private static GUIStyle _guideLabel;
         private static GUIStyle _hintLabel;
         private static Texture2D _checker;
+
+        //== EditorGUI.EndEditingActiveTextField. Unity 6000.0 공개 API 문서에 없어 리플렉션으로 찾고, 없으면 null.
+        private static MethodInfo _endEditingMethod;
+        private static bool _isEndEditingResolved;
+
+        #endregion
+
+        #region Public API - Text Field
+
+        /// <summary>
+        /// 편집 중인 글자 칸(Delayed 칸 포함)의 입력을 끝냅니다. 그 칸이 다음에 그려질 때 값이 반영됩니다.
+        /// EditorGUI.EndEditingActiveTextField 가 공개 API 가 아닐 수 있어 리플렉션으로 부르며, 편집 중인 칸이 없거나 메서드를 찾지 못하면 false.
+        /// </summary>
+        public static bool EndEditingActiveTextField()
+        {
+            if (!EditorGUIUtility.editingTextField)
+            {
+                return false;
+            }
+
+            if (!_isEndEditingResolved)
+            {
+                _isEndEditingResolved = true;
+                _endEditingMethod = typeof(EditorGUI).GetMethod("EndEditingActiveTextField", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, null, Type.EmptyTypes, null);
+            }
+
+            if (_endEditingMethod == null)
+            {
+                return false;
+            }
+
+            _endEditingMethod.Invoke(null, null);
+            return true;
+        }
 
         #endregion
 

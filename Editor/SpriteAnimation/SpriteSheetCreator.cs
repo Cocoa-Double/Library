@@ -150,6 +150,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         //== GIF 요약 캐시. 키는 경로, 값은 (수정 시각과 크기, 요약). 글자를 칠 때마다 GIF 를 다시 풀지 않게 합니다.
         private static readonly Dictionary<string, KeyValuePair<string, SpriteGifInfo>> GifInfoCache = new Dictionary<string, KeyValuePair<string, SpriteGifInfo>>(StringComparer.Ordinal);
 
+        //== 프로젝트 폴더(Assets 의 부모) 절대 경로. 끌기 중 경로마다 다시 구하지 않도록 한 번만 만듭니다.
+        private static string _projectRoot;
+
         #endregion
 
         #region Public API - Detect
@@ -471,7 +474,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             SpriteGifInfo info;
             try
             {
-                GifImage gif = GifDecoder.Decode(File.ReadAllBytes(physical));
+                //== 요약에는 픽셀이 필요 없으므로 이미지 데이터는 풀지 않고 건너뜁니다(프레임 수·지연·반복은 Decode 와 같음).
+                GifImage gif = GifDecoder.ReadInfo(File.ReadAllBytes(physical));
                 info = new SpriteGifInfo { Width = gif.Width, Height = gif.Height, FrameCount = gif.Frames.Count, Loop = gif.Loop };
                 foreach (GifFrame frame in gif.Frames)
                 {
@@ -851,7 +855,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return false;
             }
 
-            string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..")).Replace('\\', '/').TrimEnd('/');
+            string projectRoot = _projectRoot ?? (_projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..")).Replace('\\', '/').TrimEnd('/'));
             string full = Path.GetFullPath(normalized).Replace('\\', '/');
             if (full.StartsWith(projectRoot + "/", StringComparison.OrdinalIgnoreCase))
             {
@@ -924,7 +928,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 error = "복사하지 못했습니다: " + exception.Message;
             }
 
-            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+            //== 프로젝트 전체를 새로 고치지 않고 이번에 복사한 파일과 폴더(하위 포함)만 임포트합니다. 실패했을 때 지우는 데도 임포트가 필요합니다.
+            foreach (string copied in attempt.Assets)
+            {
+                AssetDatabase.ImportAsset(copied, ImportAssetOptions.ImportRecursive | ImportAssetOptions.ForceSynchronousImport);
+            }
+
             if (error != null)
             {
                 attempt.DeleteAll();

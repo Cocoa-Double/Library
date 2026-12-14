@@ -1490,15 +1490,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
                 string expected = $"{directory}/{baseName}_{page}.png";
                 string pagePath = ResolvePagePath(page < oldPaths.Count ? oldPaths[page] : null, expected, stamp, pagePaths);
-                byte[] bytes = EncodePng(pixels, size);
-                string physicalPath = FileUtil.GetPhysicalPath(pagePath);
-                bool isNew = !File.Exists(physicalPath);
-                if (isNew || !SameBytes(File.ReadAllBytes(physicalPath), bytes))
-                {
-                    File.WriteAllBytes(physicalPath, bytes);
-                    AssetDatabase.ImportAsset(pagePath, ImportAssetOptions.ForceSynchronousImport);
-                }
-
+                //== 내용이 같으면 쓰지도 다시 임포트하지도 않습니다(시트 굽기와 같은 코드).
+                bool isNew = SpriteSheetBaker.WritePage(pagePath, pixels, size);
                 SpriteSheetBaker.ConfigureImporter(pagePath, size, sheetSettings, isNew, compression, stamp);
                 pagePaths.Add(pagePath);
             }
@@ -1564,39 +1557,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private static bool IsStamped(string path, string stamp)
         {
             return AssetImporter.GetAtPath(path) is TextureImporter importer && importer.userData == stamp;
-        }
-
-        //== 왼쪽 아래 행부터 담긴 픽셀을 PNG 로 만듭니다.
-        private static byte[] EncodePng(Color32[] pixels, Vector2Int size)
-        {
-            Texture2D texture = new Texture2D(size.x, size.y, TextureFormat.RGBA32, false);
-            try
-            {
-                texture.SetPixels32(pixels);
-                return texture.EncodeToPNG();
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(texture);
-            }
-        }
-
-        private static bool SameBytes(byte[] a, byte[] b)
-        {
-            if (a.Length != b.Length)
-            {
-                return false;
-            }
-
-            for (int i = 0; i < a.Length; i++)
-            {
-                if (a[i] != b[i])
-                {
-                    return false;
-                }
-            }
-
-            return true;
         }
 
         //== 그림을 칸에 복사하고, 가장자리 픽셀을 extrude 만큼 바깥으로 늘립니다.
