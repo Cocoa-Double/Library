@@ -7,6 +7,30 @@
   - 시트 원본이 바뀌었으면 버튼에 ● 와 색을 칠하고 굽기 상태 칸에 "시트 원본이 바뀌었습니다 — 다시 가져오면 이 타임라인도 다시 굽습니다" 를 보인다. 창에 돌아올 때, 이 시트와 관련된 경로가 바뀐 프로젝트 변경 때, 편집 뒤에만 계산한다.
   - 결과(성공 요약 또는 오류, 이 타임라인도 다시 구웠는지, 접을 수 있는 경고)를 굽기 상태 칸에 보이고, 아직 굽지 않았거나 이어서 굽지 못한 타임라인이면 그 자리에 `이 타임라인 굽기` 버튼을 둔다. 원본이 없으면 버튼을 끄고 이유를 도움말로 보인다.
   - 툴바 `⋮` 메뉴: `시트 설정 열기`(Sprite Animation 창을 시트 설정을 펼친 채 엶), `시트 편집 창 열기`. `SpriteAnimationWindow.OpenSettings(sheet)` 를 더했다.
+- Desktop: 데스크톱 펫 앱용 창 모듈(`CocoaLib.Desktop`, 네임스페이스 `Cocoa.Lib.Desktop`). 실제 창 제어는 Windows 플레이어에서만 하고 에디터와 다른 플랫폼은 아무 것도 하지 않는 호스트로 돈다.
+  - `DesktopWindow`: 테두리 없는 투명 창(DWM BlurBehind 빈 영역 또는 ExtendFrame -1, `WS_EX_LAYERED`), 항상 위(다른 창이 전경이 될 때 다시 주장), 작업 표시줄·Alt+Tab 숨김(트레이가 있을 때만), 창 불투명도. 최소화 복원·포커스 복귀·DWM 합성 재개·창 핸들 재획득·끌기 종료·크기 변경 뒤에 다시 적용한다. 중복 인스턴스는 스스로 끄고, 씬 유지(`DontDestroyOnLoad`)는 선택이다.
+  - 창 모드: 캐릭터 크기 창이 움직이는 `CharacterWindow`, 모니터·가상 데스크톱을 덮고 대상 Transform 이 움직이는 `Overlay`(모니터 구성 변경을 따라감, 셸 전체 화면 감지를 피해 아래 1 픽셀 비움). 끌기·클릭 통과 코드는 두 모드가 같다.
+  - 클릭 통과: 커서 이동 또는 0.15 초마다 히트 테스터에 묻고 바뀔 때만 `WS_EX_TRANSPARENT` 를 쓴다. 끌기·정지·최소화 중에는 멈추고, 다른 창에서 끄는 중에는 상태를 유지한다. `PixelAlphaHitTester`(필요한 프레임 끝에만 화면 복사 + `AsyncGPUReadback` 1 픽셀, Built-in·URP 공통), `Collider2DHitTester`, `UiRaycastHitTester`·`DesktopClickThroughBlocker`(`CocoaLib.Desktop.UI`, uGUI 있을 때), `IDesktopHitTester`/`DesktopHitTesterBehaviour` 계약(Hit·Miss·Pending).
+  - 끌기: `DesktopDragHandle`(누른 곳이 Hit 이고 이 창이 커서 아래이며 렌더러 경계 안일 때, 문턱을 넘으면 끌기·아니면 `Clicked`)과 `BeginDrag`/`EndDrag`. 화면 가장자리와 작업 영역에 배율에 맞춘 거리로 붙고 가상 데스크톱 안으로 제한하며, 놓았을 때 보이지 않으면 되돌린다.
+  - 위치 기억: 모니터 배치(사각형·DPI) 키와 모드별로 기억하고, 보이지 않는 위치는 보이는 모니터나 주 모니터 아래 가운데로 옮긴다(`DesktopPlacement` 순수 계산).
+  - `DesktopTray`: 전용 메시지 스레드의 트레이 아이콘과 메뉴(`AddItem`, `AddSeparator`, `AddSubmenu`, 체크·활성 함수), 클릭은 메인 스레드에서 실행. 내장 항목(항상 위, 작업 표시줄에 표시, 클릭 통과, 불투명도 단계, 위치 초기화, Windows 시작 시 실행, 종료)과 바꿀 수 있는 한국어 문구. 실행 파일 아이콘 또는 지정한 .ico, 탐색기 재시작 때 재등록, 종료 때 정리.
+  - `DesktopStartup`: HKCU Run 키 자동 실행(advapi32 직접 호출), 값 이름·인자·명령 지정, 시작 때 설정에 맞춰 다시 씀.
+  - `DesktopSpace`: 데스크톱 픽셀·화면·월드 변환, 모니터 목록, 작업 영역의 월드 사각형(작업 표시줄 위쪽).
+  - `DesktopWindowSettings`: 모드, 항상 위, 작업 표시줄 숨김, 불투명도, 클릭 통과, 자동 실행, 붙이기, 위치 기록을 전용 `SaveManager`(PlayerPrefs 접두사 `Cocoa.Lib.Desktop.`)에 저장하고 `SettingsChanged` 로 알린다.
+  - 에디터: 에디터 창은 건드리지 않고 게임 뷰를 창으로 보는 모의 모드(판정 오버레이, 모의 작업 표시줄, 작업 영역 기즈모, 인스펙터에서 트레이 메뉴 눌러 보기). `Cocoa > Lib > Desktop > 프로젝트 설정 점검`(DXGI 플립 모델, 창 모드, 백그라운드 실행, D3D11, 카메라 알파, URP HDR·알파 처리 등을 점검하고 고침, 인스펙터에도 표시), `GameObject > Cocoa > Lib > Desktop Pet Setup`(DesktopWindow, 카메라, 캐릭터 자리 표시자, 실행 취소 지원).
+  - 테스트: `DesktopPlacementTests`(가장자리 붙이기, 배율, 영역 안으로, 복원 위치, 배치 키, 위치 기록).
+  - 클릭 통과 안전장치: 활성 히트 테스터가 없으면 창이 클릭을 받는 상태로 두고 한 번 경고한다(UI 테스터는 EventSystem 이 없으면 빠짐). 컴포넌트가 꺼지면 끌기를 끝내고 클릭을 받는 상태로 두며, 켜지면 다시 판정한다. 주 버튼이 눌린 동안에는 어느 쪽으로도 상태를 바꾸지 않는다. 창 핸들을 다시 찾거나 스타일을 다시 쓴 뒤 운영체제의 클릭 통과 비트를 내부 상태에 맞춘다.
+  - `PixelAlphaHitTester` 는 커서 둘레 9×9 블록을 읽고, 도착 3 프레임 안에 커서가 블록 안이면 그 픽셀 값으로 답해 커서가 계속 움직여도 판정이 나온다. 읽기 요청에 번호를 붙여 10 프레임 안에 돌아오지 않거나 껐다 켜면 버리고 다시 복사한다. 동기 대체 경로(ReadPixels)는 뒤집지 않는다. 읽는 동안 커서가 블록 밖으로 나가면 그 요청을 버리고 다음 프레임에 새로 복사한다. 에디터 판정 오버레이는 지금 커서와 마지막 판정 지점 둘레(읽는 블록 + 여유)에 아무 것도 그리지 않아 판정에 섞이지 않는다.
+  - Overlay 모드 판정 최소 간격 기본 0.05 초(`Overlay Min Evaluate Interval`, 판정마다 모니터 크기 화면을 GPU 에서 복사하는 비용 때문).
+  - 트레이 내장 항목 `클릭 통과`(토글)와 `위치 초기화`(`ResetPosition`: 창 또는 Overlay 기억 대상을 주 모니터 기본 자리로) 추가. 문구를 비우면 빠진다. 트레이 아이콘 등록이 실패하면 2 초 간격 10 번 다시 시도하고, 끝내 실패하면 작업 표시줄 버튼을 다시 보이게 한다. 이전 메시지 스레드가 정리 중이라 새로 시작하지 못하면 같게 처리하고 2 초마다 다시 시작한다. 트레이 클릭은 숨은 `DesktopTrayPump` 가 처리해 `DesktopWindow` 를 꺼도 메뉴가 동작한다.
+  - 실제 창을 다룰 때 `Application.runInBackground` 를 실행 중 강제로 켠다(wpc 와 같음).
+  - 끌어 놓은 자리가 어느 모니터와도 겹치지 않으면 가장 가까운 모니터 작업 영역 안으로 밀어 넣는다(`DesktopPlacement.ResolveVisible`). CharacterWindow 의 `Content Bounds` 를 지정하면 창 대신 캐릭터 렌더러 경계로 붙이고 제한한다.
+  - Overlay 위치 기록 대상(`RememberedOverlayTarget`): `Overlay Drag Target`, 없으면 마지막으로 끈 대상, 그것도 없으면 씬의 첫 `DesktopDragHandle` 대상.
+  - 자동 실행: 저장본을 실제로 읽었을 때만 설정대로 레지스트리를 맞추고, 저장을 켰는데 저장본이 전혀 없는 첫 실행이면 인스펙터 기본값이 켬일 때만 등록한다. 그 밖에는 레지스트리 상태를 설정으로 읽는다(기본값으로 지우지 않음). 쓰기에 실패하면 설정을 바꾸지 않는다. 마지막으로 쓴 값 이름(`startupValueName`)을 기억해 제품 이름이 바뀌면 예전 값을 지운다(`DesktopStartup.RemoveValue`).
+  - 저장본의 enum 값을 `Enum.IsDefined` 로 바로잡는다. `DesktopSettingsStore` 는 `IDisposable` 이고 직접 만든 `SaveManager` 만 종료 때 저장 후 정리한다. 초기화 전 `Set*` 호출은 경고 후 무시한다.
+  - 프로젝트 설정 점검: `모두 고치기` 를 `필수 항목 고치기` 로 바꿔 확인 없이 고칠 수 있는 필수 항목만 고친다. 그래픽 API 변경은 에디터 재시작 가능성을 알리고 확인을 받으며, 권장 항목은 하나씩 고친다. Windows x86 그래픽 API 는 x86 빌드 지원이 설치돼 있을 때만 권장 항목으로 점검한다.
+  - Desktop Pet Setup: DesktopWindow 에 이미 지정된 카메라·끌기 대상을 덮어쓰지 않고, 원근 카메라를 직교로 바꾸기 전에 묻는다.
+  - 트레이 메시지 스레드: 준비 이벤트를 스레드가 늦게 Set 해도 안전하고, 종료 대기가 시간 초과되면 이전 스레드가 끝날 때까지 새 스레드를 만들지 않는다. `NOTIFYICONDATA` 의 GUID 를 uint 네 개로 바꿔 x86 크기(956)도 맞춘다.
 - 테스트: `Tests/Editor/CocoaLib.Editor.Tests.asmdef`(Editor 전용, `UNITY_INCLUDE_TESTS`)와 JSON 다시 가져오기 EditMode 테스트(`SpriteSheetImporterTests`). 패키지로 설치한 프로젝트에서는 `manifest.json` 의 `testables` 에 `com.cocoa.lib` 을 넣어야 Test Runner 에 보인다(README 설치 절에 안내).
 
 ### Fixed

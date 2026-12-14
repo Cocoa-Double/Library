@@ -55,6 +55,7 @@ https://github.com/Cocoa-Double/Library.git#v0.12.0
 | Reddot | `Cocoa.Lib.Reddot` | `CocoaLib`, `CocoaLib.Reddot.Unity`, `CocoaLib.Editor` | `ReddotManager`, `ReddotRegistry`, `ReddotBadge`, `ReddotAction`, Reddot Debugger 창 |
 | Ads | `Cocoa.Lib.Ads` | `CocoaLib.Ads` + SDK 별 | `AdManager`, `AdResult`, `AppLovinMaxProvider`, `SimulatedAdProvider` |
 | Localization | `Cocoa.Lib.Localization` | `CocoaLib.Localization`, `CocoaLib.Localization.UI`, `CocoaLib.Localization.Editor` | `Localizer`, `AutoLocalizedText`, `AutoLocalizedDropdown`, `LanguageDropdown`, `LocalizedFonts`, `AutoLocalizedFont` |
+| Desktop | `Cocoa.Lib.Desktop` | `CocoaLib.Desktop`, `CocoaLib.Desktop.UI`, `CocoaLib.Editor` | `DesktopWindow`, `DesktopDragHandle`, `DesktopTray`, `DesktopStartup`, `DesktopSpace`, `PixelAlphaHitTester`, 프로젝트 설정 점검 |
 
 ## 모듈 소개
 
@@ -298,6 +299,80 @@ IAnimationPlayer player = GetComponent<SpriteSheetAnimator>();   //== 또는 new
 player.Play("attack").OnEvent("hit", Hit).OnComplete(ReturnToIdle);
 ```
 
+### Desktop (Windows)
+
+"데스크톱 펫" 처럼 바탕 화면 위에 캐릭터만 떠 있는 앱을 만듭니다. 투명 창, 클릭 통과, 끌기와 위치 기억, 트레이 아이콘과 메뉴, Windows 시작 시 자동 실행을 제공합니다. 실제 창 제어는 Windows 플레이어(에디터 제외)에서만 하고, 그 밖에서는 아무 것도 하지 않는 호스트로 돌아 같은 코드가 어디서나 컴파일됩니다.
+
+**시작하기**
+
+1. `GameObject > Cocoa > Lib > Desktop Pet Setup` — `DesktopWindow` 오브젝트를 만들고 메인 카메라를 투명 배경(Solid Color, 알파 0)·직교·HDR 끔으로 맞춥니다. 원하면 `SpriteSheetAnimator` + `DesktopDragHandle` 캐릭터 자리 표시자도 만듭니다(실행 취소 한 번으로 모두 되돌림).
+2. `Cocoa > Lib > Desktop > 프로젝트 설정 점검` (또는 `DesktopWindow` 인스펙터) — 아래 필수 설정을 점검하고 `필수 항목 고치기` 로 맞춥니다. 이 버튼은 확인 없이 고칠 수 있는 필수 항목만 고칩니다. 그래픽 API 변경(에디터 재시작을 부를 수 있어 확인을 받음)과 권장 항목은 항목마다 `고치기` 로 고칩니다.
+3. Windows 로 빌드해 실행합니다. 에디터에서는 게임 뷰 위 오버레이(초록 테두리 = 클릭 받음, 회색 = 통과)로 판정을 확인합니다.
+
+**필수 설정** (점검 도구가 확인)
+
+| 설정 | 값 | 이유 |
+|---|---|---|
+| Player > Resolution > Use DXGI flip model swapchain for D3D11 | 끔 | 플립 모델 스왑체인은 DWM 알파 합성을 하지 않아 배경이 검게 나옵니다. |
+| Player > Resolution > Fullscreen Mode | Windowed | 전체 화면은 창 뒤를 비출 수 없습니다. |
+| Player > Resolution > Run In Background | 켬 | 펫은 대부분 포커스 없이 돕니다. 꺼져 있으면 애니메이션과 클릭 통과 판정이 멈춥니다. 실제 창을 다룰 때는 `DesktopWindow` 가 실행 중 `Application.runInBackground` 를 강제로 켭니다. |
+| Player > Other Settings > Graphics APIs for Windows (x64) | Direct3D11 이 첫 번째(자동 끔) | D3D12·Vulkan 은 플립 모델만 씁니다. x86 빌드 지원이 설치돼 있으면 x86 도 같은 설정을 권장 항목으로 보여 줍니다. |
+| 카메라 | Solid Color, 배경 알파 0 | 투명한 곳은 알파 0 이어야 비치고, 클릭 통과 판정도 이 알파를 읽습니다. |
+| URP 에셋 HDR | 끔 | 기본 HDR 버퍼(R11G11B10)에는 알파가 없습니다. |
+
+권장: Resizable Window 켬(창 크기 변경을 유니티가 따라감), Allow Fullscreen Switch 끔(Alt+Enter 방지), Force Single Instance 켬, URP 후처리를 쓰면 Alpha Processing 켬, 카메라 HDR 끔.
+
+**동작 방식**
+
+- 투명: 창 스타일을 `WS_POPUP` 으로 바꿔 테두리를 없애고, DWM 에 클라이언트 전체 알파 합성을 켜고(`DwmEnableBlurBehindWindow` 빈 영역, 또는 `DwmExtendFrameIntoClientArea(-1)` 선택), `WS_EX_LAYERED` + `SetLayeredWindowAttributes` 로 창 불투명도를 씁니다. 처음 적용은 시작 몇 프레임 뒤에 하고, 최소화 복원·포커스 복귀·DWM 합성 재개·창 핸들 재획득·끌기 종료·크기 변경 뒤에 다시 적용합니다.
+- 클릭 통과: 커서가 움직였거나 0.15 초가 지났을 때 등록된 히트 테스터에 묻고, 하나라도 Hit 이면 클릭을 받고 모두 Miss 면 `WS_EX_TRANSPARENT` 를 켭니다(바뀔 때만 씀). 끌기 중, 일시 정지·최소화 중, 컴포넌트가 꺼진 동안에는 멈추고 클릭을 받는 상태로 둡니다. 주 버튼이 눌린 동안에는 어느 쪽으로도 상태를 바꾸지 않습니다(다른 창에서 끄는 중, 펫을 누른 채 밖으로 나감). 활성 테스터가 하나도 없으면 창이 클릭을 받는 상태로 두고 한 번 경고합니다(영원히 클릭 통과가 되는 것을 막음). Overlay 모드는 판정 최소 간격을 기본 0.05 초로 둡니다(`Overlay Min Evaluate Interval`). 픽셀 테스터가 판정마다 모니터 크기 화면을 GPU 에서 복사하기 때문입니다.
+  - `PixelAlphaHitTester`(기본): 판정이 필요한 프레임 끝에만 `ScreenCapture.CaptureScreenshotIntoRenderTexture` 로 화면을 복사하고 `AsyncGPUReadback` 으로 커서 둘레 9×9 블록을 읽습니다. Overlay UI 까지 보이는 그대로라 Built-in 과 URP 에서 같게 동작하고, 결과는 1~2 프레임 뒤에 옵니다(그 사이 상태 유지). 결과가 도착하고 3 프레임 안에 커서가 블록 안에 있으면 그 픽셀 값으로 답해, 커서가 계속 움직여도 판정이 나옵니다. 10 프레임 안에 돌아오지 않은 읽기는 버리고 다시 복사합니다. `SystemInfo.graphicsUVStartsAtTop` 이면 줄을 뒤집어 읽습니다(동기 대체 경로 ReadPixels 는 뒤집지 않음). 읽는 동안 커서가 블록 밖으로 나가면 기다리지 않고 버린 뒤 새로 복사합니다. 에디터 판정 오버레이는 지금 커서와 마지막 판정 지점 둘레(읽는 블록 + 여유)에 아무 것도 그리지 않아 판정에 섞이지 않습니다.
+  - `Collider2DHitTester`: 커서 아래 2D 콜라이더(즉시 응답, 클릭 영역을 따로 정할 때).
+  - `UiRaycastHitTester`(`CocoaLib.Desktop.UI`): uGUI 레이캐스트. 알파가 문턱 미만인 그래픽은 건너뛰고, `DesktopClickThroughBlocker` 가 붙은 UI 는 알파와 상관없이 클릭을 받습니다.
+  - 직접 만들려면 `DesktopHitTesterBehaviour` 를 상속하거나 `IDesktopHitTester` 를 구현해 `DesktopHitTesters.Add` 합니다. `Pending` 을 돌려주면 현재 상태를 유지합니다.
+- 창 모드(`DesktopWindowSettings.mode`)
+  - `CharacterWindow`: 캐릭터 크기의 작은 창(`Character Window Size`)이 끌면 움직입니다. 가볍습니다.
+  - `Overlay`: 주 모니터, 지정 모니터, 가상 데스크톱 전체를 덮는 창 안에서 `Overlay Drag Target` 이 월드 공간에서 움직입니다. 모니터 구성이 바뀌면 영역을 다시 잡습니다. 모니터를 꽉 채운 창은 셸이 전체 화면 앱으로 볼 수 있어 기본으로 아래 1 픽셀을 비웁니다.
+  - 끌기 계산(커서 이동 → 가장자리 붙이기 → 영역 안으로)은 두 모드가 같고, 결과를 창 위치에 쓰는지 Transform 에 쓰는지만 다릅니다.
+- 끌기: `DesktopDragHandle` 을 캐릭터에 붙이면, 클릭을 받는 상태에서 캐릭터를 누르고 4 픽셀(배율 반영) 넘게 움직일 때 끌기가 시작됩니다. 그보다 적게 움직이고 놓으면 `Clicked`. 코드로는 `DesktopWindow.Current.BeginDrag(target)`. 버튼과 커서는 운영체제에서 직접 읽어 입력 설정과 무관합니다. 놓을 때 화면 가장자리와 작업 영역(작업 표시줄 위쪽)에 배율에 맞춘 거리 안이면 붙습니다. CharacterWindow 에서 창보다 캐릭터가 작으면 `Content Bounds` 에 캐릭터 Transform 을 넣어, 투명한 창 여백이 아니라 캐릭터 렌더러 경계가 붙게 하세요. 화면 밖이나 모니터 사이 빈 곳에 놓으면 가장 가까운 모니터 작업 영역 안으로 밀어 넣습니다.
+- 위치 기억: 모니터 배치(사각형과 DPI)마다 위치를 따로 기억합니다. 노트북을 외부 모니터에서 떼었다 다시 붙이면 그 배치의 위치로 돌아갑니다. 기억한 위치가 보이지 않으면 보이는 모니터 안으로, 그것도 없으면 주 모니터 아래 가운데로 옮깁니다. Overlay 위치는 대상 하나(`RememberedOverlayTarget`)만 기억합니다. 대상은 `Overlay Drag Target`, 없으면 마지막으로 끈 대상, 그것도 없으면 씬의 첫 `DesktopDragHandle` 대상입니다. 시작할 때 확실히 복원하려면 `Overlay Drag Target` 을 지정하세요. 트레이의 `위치 초기화`(또는 `ResetPosition()`)는 주 모니터 기본 자리로 되돌립니다.
+- 트레이: 전용 백그라운드 스레드의 메시지 루프가 아이콘과 메뉴를 띄웁니다(메뉴가 떠 있어도 게임이 멈추지 않음). 메인 스레드는 0.25 초마다 항목의 체크·활성 함수를 평가해 바뀌었을 때만 메뉴 사본을 넘기고, 클릭은 다음 프레임 메인 스레드에서 실행합니다. 탐색기가 다시 시작되면 아이콘을 다시 등록하고, 종료 때 아이콘을 지웁니다.
+- 자동 실행: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 에 따옴표로 감싼 실행 파일 경로를 씁니다(관리자 권한 불필요). 시작할 때 저장본을 실제로 읽었으면 설정에 맞춰 다시 써서 앱을 옮겨도 경로가 맞습니다. 저장을 켠 상태에서 저장본이 전혀 없는 진짜 첫 실행이면 인스펙터 기본값이 켬일 때만 등록합니다(끔이면 설치 프로그램이 등록한 값을 지우지 않도록 레지스트리를 따름). 저장을 껐거나 저장본이 손상됐으면 레지스트리를 지우지 않고 그 상태를 설정으로 읽어 옵니다. 제품 이름(값 이름)이 바뀌면 예전 이름의 값을 지웁니다. 레지스트리에 쓰지 못하면 설정을 바꾸지 않고 경고합니다. `DesktopStartup.Arguments` 는 따옴표 없이 그대로 붙습니다.
+- 설정 저장: `DesktopWindowSettings` 는 전용 `SaveManager` + `PlayerPrefsSaveStorage("Cocoa.Lib.Desktop.")` 에 저장됩니다. 에디터에서는 기본으로 저장본을 쓰지 않아(`Persist In Editor`) 인스펙터 값으로 시작합니다.
+
+```csharp
+DesktopWindow window = DesktopWindow.Current;
+window.SetAlwaysOnTop(true);
+window.SetOpacity(0.8f);
+window.SetMode(DesktopWindowMode.Overlay);
+window.SettingsChanged += settings => Debug.Log(settings.opacity);
+window.ClickThroughChanged += clickThrough => { };
+
+// 트레이 메뉴 (내장 항목: 항상 위, 작업 표시줄에 표시, 클릭 통과, 불투명도, 위치 초기화, Windows 시작 시 실행, 종료)
+DesktopTray.AddItem("인사하기", () => character.Play("Wave"));
+DesktopTray.AddItem("음소거", ToggleMute, isChecked: () => isMuted);
+DesktopTrayItem size = DesktopTray.AddSubmenu("크기");
+size.AddItem("작게", () => window.CharacterWindowSize = new Vector2Int(128, 128));
+DesktopTray.AddSeparator();
+
+// 자동 실행
+DesktopStartup.Arguments = "--startup";
+window.SetLaunchOnStartup(true);
+
+// 작업 표시줄 위에 캐릭터 세우기 (Overlay)
+if (DesktopSpace.TryGetWindowMonitor(out DesktopMonitor monitor))
+{
+    Rect work = DesktopSpace.GetWorkAreaWorld(monitor);
+    character.position = new Vector3(character.position.x, work.yMin, 0f);
+}
+```
+
+- 내장 트레이 문구는 인스펙터 `Tray Labels` 또는 `SetTrayLabels` 로 바꾸며, 비운 항목은 빠집니다. 작업 표시줄 숨김은 트레이 아이콘이 있을 때만 적용합니다(돌아올 길이 없어지므로). 아이콘 등록이 실패하면(로그인 직후 탐색기 미준비 등) 2 초 간격으로 10 번 다시 시도하고, 끝내 실패하면 작업 표시줄 버튼을 다시 보이게 합니다. 이전 메시지 스레드가 아직 정리 중이라 새로 시작하지 못할 때도 같게 처리하고 2 초마다 다시 시작해 봅니다. 트레이 클릭은 `DesktopTray` 가 만든 숨은 컴포넌트가 처리하므로 `DesktopWindow` 를 꺼도 메뉴가 동작합니다.
+- 실행 중 설정은 `DesktopWindow` 가 초기화(Awake)된 뒤에만 `Set*` 메서드로 바꿀 수 있습니다. 그 전 호출은 경고 후 무시합니다(기본값은 인스펙터에서).
+- 씬마다 하나만 둡니다. 씬을 넘어 유지하려면 `Persist Across Scenes` 를 켜세요(기본 끔: 씬을 다시 불러올 때마다 사본이 생기는 것을 막음).
+- 에디터는 에디터 창을 절대 건드리지 않습니다. 게임 뷰를 창으로, 현재 해상도 크기의 모니터 하나(아래 48 픽셀은 작업 표시줄)를 가정해 판정·끌기·붙이기를 시험하고, 인스펙터에서 트레이 메뉴 항목을 눌러 볼 수 있습니다.
+- 지원: Windows 10 이상 x64(IL2CPP, Mono). macOS·Linux 는 아직 지원하지 않습니다.
+
 ### Addressables (선택)
 
 Addressables 로드를 참조 카운트로 관리하는 계층입니다.
@@ -467,6 +542,7 @@ Table Generator 설정의 Localization Sheets 에 시트와 컬렉션 이름을 
 | `CocoaLib.Ads.AppLovin` | `com.cysharp.unitask`, `com.applovin.mediation.ads` |
 | `CocoaLib.Reddot.Unity` | `com.unity.ugui` 2.0 이상 (TextMeshPro 포함) |
 | `CocoaLib.SpriteAnimation.UI` | `com.unity.ugui` 2.0 이상 |
+| `CocoaLib.Desktop.UI` | `com.unity.ugui` 2.0 이상 |
 | `CocoaLib.Localization` | `com.unity.localization` 1.5 이상 (Addressables 포함, UniTask 가 있으면 UniTask 반환) |
 | `CocoaLib.Localization.UI` | `com.unity.localization` 1.5 이상, `com.unity.ugui` 2.0 이상 |
 | `CocoaLib.Localization.Editor` | `com.unity.localization` 1.5 이상 (에디터 전용) |

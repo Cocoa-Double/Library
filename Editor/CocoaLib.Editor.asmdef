@@ -2,7 +2,8 @@
     "name": "CocoaLib.Editor",
     "rootNamespace": "Cocoa.Lib.Editor",
     "references": [
-        "CocoaLib"
+        "CocoaLib",
+        "CocoaLib.Desktop"
     ],
     "includePlatforms": [
         "Editor"
