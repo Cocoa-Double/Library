@@ -20,6 +20,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
     /// </para>
     /// <para>
     /// 에셋이 없으면 시트를 골라 바로 타임라인 에셋을 만듭니다. 새 에셋에는 레이어 하나와 애니메이션 블록 하나가 든 타임라인이 미리 들어 있습니다.
+    /// 툴바의 "시트 다시 굽기"(JSON 은 다시 가져오기, 나눈 텍스처는 다시 읽기)로 Sprite Animation 창에 가지 않고 시트 원본을 다시 반영하며, 원본이 바뀌었으면 ● 로 알립니다.
     /// </para>
     /// <para>
     /// 미리보기는 굽기와 같은 배치 계산(SpriteTimelineResolver)을 쓰므로 보이는 위치가 구운 결과와 같습니다. 모든 편집은 Undo 가 됩니다.
@@ -239,6 +240,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             _isSheetCacheDirty = true;
             _isResolveDirty = true;
             _isStaleDirty = true;
+            OnSheetSourceFocus();
         }
 
         //== 끌기 중에 다른 창으로 가면 끌기를 그 자리에서 마칩니다.
@@ -265,6 +267,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             if (_asset == null)
             {
                 DrawEmpty(new Rect(12f, top + 12f, position.width - 24f, position.height - top - 24f));
+                RunAfterTextCommit();
                 return;
             }
 
@@ -285,6 +288,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             DrawSeparator(new Rect(timeline.x, timeline.y - 1f, timeline.width, 1f));
             DrawTimeline(timeline);
             HandleKeyboard();
+            RunAfterTextCommit();
         }
 
         #endregion
@@ -314,6 +318,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                         SpriteTimelineBaker.ChangeSheet(_asset, sheet);
                         _asset.InvalidateCaches();
                         _isSheetCacheDirty = true;
+                        _isSheetStateDirty = true;
+                        ClearSheetReport();
                         MarkEdited();
                         GUIUtility.ExitGUI();
                     }
@@ -324,7 +330,11 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                         {
                             SpriteAnimationWindow.Open(_asset.Sheet);
                         }
+                    }
 
+                    DrawSheetSourceButtons();
+                    using (new EditorGUI.DisabledScope(_asset.Sheet == null))
+                    {
                         if (GUILayout.Button(new GUIContent(_isStale ? "굽기 ●" : "굽기", _isStale ? "타임라인이나 재료가 바뀌어 다시 구워야 합니다." : "모든 타임라인을 다시 굽습니다."), EditorStyles.toolbarButton, GUILayout.Width(56f)))
                         {
                             BakeAsset();
@@ -459,6 +469,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             _isSheetCacheDirty = true;
             _isResolveDirty = true;
             _isStaleDirty = true;
+            _isSheetStateDirty = true;
 
             //== 오래 걸린 작업과 진행 표시줄 뒤에는 레이아웃이 어긋나므로 이번 그리기를 끝냅니다.
             GUIUtility.ExitGUI();
@@ -648,6 +659,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 EditorGUILayout.HelpBox(_lastReportText, _lastReportType);
             }
 
+            DrawSheetSourceStatus();
+
             if (!string.IsNullOrEmpty(_warningText))
             {
                 EditorGUILayout.HelpBox(_warningText, MessageType.Warning);
@@ -807,12 +820,14 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 _isPlaying = false;
                 _lastReport = null;
                 _lastReportText = null;
+                ClearSheetReport();
             }
 
             _asset = asset;
             _isSheetCacheDirty = true;
             _isResolveDirty = true;
             _isStaleDirty = true;
+            _isSheetStateDirty = true;
             Repaint();
         }
 
@@ -936,6 +951,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             _isSheetCacheDirty = true;
             _isResolveDirty = true;
             _isStaleDirty = true;
+            OnSheetSourceProjectChanged();
             Repaint();
         }
 
@@ -970,6 +986,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 _isStaleDirty = false;
                 _isStale = _asset != null && SpriteTimelineBaker.IsStale(_asset);
                 _emptyTimelineCount = SpriteTimelineBaker.CountEmptyTimelines(_asset);
+            }
+
+            //== 시트 원본 상태(다시 굽기 버튼의 ● 와 글자)도 끌기 중에는 미루고, 표시가 켜졌을 때만 다시 계산합니다.
+            if (_isSheetStateDirty && _dragMode == DragMode.None && _asset != null)
+            {
+                UpdateSheetSourceState();
             }
         }
 

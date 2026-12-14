@@ -99,6 +99,15 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             Open().SelectSheet(sheet);
         }
 
+        /// <summary>창을 열고 시트를 고른 뒤 "시트 설정" 을 펼칩니다(원본과 굽기 설정).</summary>
+        public static void OpenSettings(SpriteSheetAsset sheet)
+        {
+            SpriteAnimationWindow window = Open();
+            window.SelectSheet(sheet);
+            window._showSettings = true;
+            window.Repaint();
+        }
+
         /// <summary>창을 열고 시트의 프레임을 고릅니다. 그 프레임을 쓰는 애니메이션을 골라 그 칸에 멈춰, 기준점을 바로 편집할 수 있게 합니다.</summary>
         public static void OpenAtFrame(SpriteSheetAsset sheet, string frameName)
         {
