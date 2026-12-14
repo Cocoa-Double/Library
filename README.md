@@ -30,6 +30,8 @@ https://github.com/Cocoa-Double/Library.git#v0.12.0
 "com.cocoa.lib": "https://github.com/Cocoa-Double/Library.git#v0.12.0"
 ```
 
+테스트(EditMode)는 `Tests/Editor` 에 있습니다. 패키지로 설치한 프로젝트에서 Test Runner 에 보이게 하려면 `Packages/manifest.json` 에 `"testables": ["com.cocoa.lib"]` 를 더하세요.
+
 ## 모듈 한눈에 보기
 
 | 모듈 | 네임스페이스 | 어셈블리 | 주요 타입 |
