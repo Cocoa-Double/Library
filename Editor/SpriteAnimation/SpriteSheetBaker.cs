@@ -59,7 +59,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
     /// 새 설정 칸이 모두 기본값이면 요약 값이 예전과 같아, 예전에 구운 폴더 시트가 다시 굽기 필요로 바뀌지 않습니다.
     /// </para>
     /// </remarks>
-    public static class SpriteSheetBaker
+    public static partial class SpriteSheetBaker
     {
         #region Nested Types
 
@@ -405,7 +405,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             bool hasImages = settings.images != null && settings.images.Count > 0;
             if (!hasFiles && !hasImages && !settings.pixelArt)
             {
-                return AppendSlicedSignature(json, settings);
+                return AppendSourcesSignature(AppendSlicedSignature(json, settings), settings);
             }
 
             ExtendedSettings extended = new ExtendedSettings
@@ -424,7 +424,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             json += "|ext:" + JsonUtility.ToJson(extended);
-            return AppendSlicedSignature(json, settings);
+            return AppendSourcesSignature(AppendSlicedSignature(json, settings), settings);
         }
 
         //== 나눈 텍스처 경로는 비어 있지 않을 때만 따로 덧붙여, 예전 시트와 이전 버전의 ext 글이 그대로 남게 합니다.
@@ -503,7 +503,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// </summary>
         public static void ApplyPixelArtCompression(SpriteSheetAsset sheet, bool pixelArt)
         {
-            if (sheet == null || IsImported(sheet))
+            //== JSON 원본 텍스처는 사용자 파일이라 바꾸지 않습니다. 추가 원본이 있으면 시트가 구운 텍스처가 함께 있을 수 있어 아래로 갑니다.
+            bool hasSources = sheet != null && HasExtraSources(sheet.BakeSettings);
+            if (sheet == null || (IsImported(sheet) && !hasSources))
             {
                 return;
             }
@@ -535,7 +537,10 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
                 settings.appliedPixelArt = pixelArt;
                 EditorUtility.SetDirty(sheet);
-                return;
+                if (!hasSources)
+                {
+                    return;
+                }
             }
 
             string sheetPath = AssetDatabase.GetAssetPath(sheet);
@@ -547,7 +552,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             {
                 string pagePath = page != null ? AssetDatabase.GetAssetPath(page) : null;
                 if (!string.IsNullOrEmpty(pagePath)
-                    && IsOwnPage(pagePath, directory, baseName, stamp, true)
+                    && IsOwnPage(sheet, pagePath, directory, baseName, stamp)
                     && AssetImporter.GetAtPath(pagePath) is TextureImporter importer
                     && importer.textureCompression != wanted)
                 {
@@ -607,8 +612,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         //== 폴더의 이미지. 예전 FindSourceImages 와 같습니다.
         private static List<string> FindFolderImages(SpriteSheetAsset sheet)
         {
+            return FindFolderImages(sheet, sheet.BakeSettings);
+        }
+
+        //== settings 의 폴더 칸으로 찾습니다(추가 원본은 그 원본의 설정). 시트가 구운 텍스처는 뺍니다.
+        private static List<string> FindFolderImages(SpriteSheetAsset sheet, SpriteSheetBakeSettings settings)
+        {
             List<string> result = new List<string>();
-            SpriteSheetBakeSettings settings = sheet.BakeSettings;
             string folder = NormalizeFolder(settings.sourceFolder);
             if (folder == null || !AssetDatabase.IsValidFolder(folder))
             {
@@ -688,6 +698,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// <summary>원본 파일, 원본 임포트 설정, 굽기 설정을 요약한 값. 마지막 굽기와 다르면 다시 구워야 합니다.</summary>
         public static string ComputeSignature(SpriteSheetAsset sheet)
         {
+            //== 여러 원본(추가 원본이나 Multipack)으로 구운 시트는 원본마다의 파일을 모두 요약합니다.
+            if (UsesSourcesSignature(sheet.BakeSettings))
+            {
+                return ComputeSourcesSignature(sheet);
+            }
+
             if (GetSourceKind(sheet) == SpriteSheetSourceKind.Json)
             {
                 return SpriteSheetImporter.ComputeSignature(sheet);
@@ -730,6 +746,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return SpriteSheetVariantBaker.Bake(producer);
             }
 
+            //== 추가 원본이 있으면(또는 JSON 이 Multipack 이면) 원본들을 한 시트로 합쳐 굽습니다. 없으면 아래의 예전 경로를 그대로 씁니다.
+            if (ShouldBakeAsSources(sheet))
+            {
+                return BakeSources(sheet);
+            }
+
             //== JSON 에서 가져온 시트는 다시 가져옵니다.
             if (IsImported(sheet))
             {
@@ -761,7 +783,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 EditorUtility.ClearProgressBar();
             }
 
-            //== 이 시트에 결과를 넣는 타임라인과, 이 시트를 원본으로 쓰는 변형 에셋(과 그 결과 시트의 타임라인 스킨 쌍)을 차례로 다시 굽습니다. 실패해도 시트 굽기는 성공으로 둡니다.
+            //== 이 시트에 결과를 넣는 타임라인과, 이 시트를 원본으로 쓰는 변형 에셋(스킨 시트)을 차례로 다시 굽습니다. 실패해도 시트 굽기는 성공으로 둡니다.
             if (report.Success)
             {
                 SpriteSheetRebakeChain.RebakeAfter(sheet, report, true);
@@ -788,6 +810,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             List<string> paths = new List<string>();
             List<Source> sources = new List<Source>();
             bool hasImages = settings.images != null && settings.images.Count > 0;
+
+            //== 여러 원본·Multipack 으로 구웠던 시트면 페이지 목록의 JSON 텍스처를 먼저 빼, 아래 텍스처 쓰기가 덮어쓰거나 지우지 않게 합니다(파일은 그대로).
+            RemoveUserTexturesFromPages(sheet);
 
             //== 1. 원본 읽기와 잘라 내기. 폴더 또는 파일 목록을 먼저 읽고, GIF·격자 이미지를 뒤에 더합니다.
             switch (kind)
@@ -945,6 +970,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             RemoveOrphanClips(sheet, previousGenerated, currentGenerated, report);
             settings.generatedClips = new List<string>(currentGenerated);
+            CleanupSingleSourceRecords(sheet, report);
 
             sheet.Pages.Clear();
             sheet.Pages.AddRange(pages);
@@ -1860,7 +1886,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 //== 예전에 구운 텍스처가 있으면 같은 파일에 덮어써 참조와 임포트 설정을 유지합니다.
                 //== 이 시트의 표시가 있는 텍스처(또는 표시가 없지만 시트 목록에 있는 예전 텍스처)만 덮어씁니다. JSON 원본 텍스처 등 다른 파일은 건드리지 않습니다.
                 Texture2D existing = page < sheet.Pages.Count ? sheet.Pages[page] : null;
-                if (existing != null && !IsOwnPage(AssetDatabase.GetAssetPath(existing), directory, baseName, stamp, true))
+                if (existing != null && !IsOwnPage(sheet, AssetDatabase.GetAssetPath(existing), directory, baseName, stamp))
                 {
                     existing = null;
                 }
@@ -1889,7 +1915,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             {
                 Texture2D old = sheet.Pages[page];
                 string oldPath = old != null ? AssetDatabase.GetAssetPath(old) : null;
-                if (!string.IsNullOrEmpty(oldPath) && IsOwnPage(oldPath, directory, baseName, stamp, true) && !pagePaths.Contains(oldPath))
+                if (!string.IsNullOrEmpty(oldPath) && IsOwnPage(sheet, oldPath, directory, baseName, stamp) && !pagePaths.Contains(oldPath))
                 {
                     AssetDatabase.DeleteAsset(oldPath);
                 }
@@ -1904,9 +1930,10 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             return pages;
         }
 
-        //== 이 시트가 구운 텍스처인지. 표시(stamp)가 같으면 그렇고, 다른 표시가 있으면 아닙니다.
-        //== 표시가 없을 때는 예전에 구운 텍스처일 수 있어 inSheetList(시트 목록에서 온 경로)이고 시트와 같은 폴더의 "시트이름_숫자" 일 때만 인정합니다(다음 굽기에서 표시를 남김).
-        private static bool IsOwnPage(string path, string directory, string baseName, string stamp, bool inSheetList)
+        //== 이 시트가 구운 텍스처인지(시트 목록에서 온 경로만 부름). 표시(stamp)가 같으면 그렇고, 다른 표시가 있으면 아닙니다.
+        //== 표시가 없을 때는 예전에 구운 텍스처일 수 있어 시트와 같은 폴더의 "시트이름_숫자" 일 때만 인정합니다(다음 굽기에서 표시를 남김).
+        //== 다만 사용자 JSON 텍스처일 수 있는 것(IsUserTexture)은 이름이 맞아도 인정하지 않아, 덮어쓰거나 지우거나 압축을 바꾸지 않습니다.
+        private static bool IsOwnPage(SpriteSheetAsset sheet, string path, string directory, string baseName, string stamp)
         {
             string userData = AssetImporter.GetAtPath(path) is TextureImporter importer ? importer.userData : null;
             if (!string.IsNullOrEmpty(userData))
@@ -1914,9 +1941,67 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return userData == stamp;
             }
 
-            return inSheetList
-                && Path.GetDirectoryName(path)?.Replace('\\', '/') == directory
-                && Regex.IsMatch(Path.GetFileNameWithoutExtension(path), "^" + Regex.Escape(baseName) + @"_\d+$");
+            return Path.GetDirectoryName(path)?.Replace('\\', '/') == directory
+                && Regex.IsMatch(Path.GetFileNameWithoutExtension(path), "^" + Regex.Escape(baseName) + @"_\d+$")
+                && !IsUserTexture(sheet, path);
+        }
+
+        /// <summary>
+        /// 표시 없는 텍스처가 사용자 파일(JSON 텍스처)일 수 있는지. 예전 이름 규칙("시트이름_숫자")으로 시트 페이지라고 인정하면 안 되는 경우입니다.
+        /// 시트가 여러 원본·Multipack 으로 구운 적이 있거나(원본별 프레임 수·Multipack 기록, 추가 원본 항목), 같은 이름의 .json 이 옆에 있거나,
+        /// 시트 설정의 어떤 JSON(첫 원본, 추가 원본, Multipack)과 같은 폴더에 있으면 그렇습니다.
+        /// </summary>
+        internal static bool IsUserTexture(SpriteSheetAsset sheet, string path)
+        {
+            if (string.IsNullOrEmpty(path))
+            {
+                return false;
+            }
+
+            SpriteSheetBakeSettings settings = sheet.BakeSettings;
+            if ((settings.sourceFrameCounts != null && settings.sourceFrameCounts.Count > 0)
+                || (settings.relatedJsons != null && settings.relatedJsons.Count > 0)
+                || (settings.extraSources != null && settings.extraSources.Count > 0))
+            {
+                return true;
+            }
+
+            if (File.Exists(FileUtil.GetPhysicalPath(Path.ChangeExtension(path, ".json"))))
+            {
+                return true;
+            }
+
+            string directory = Path.GetDirectoryName(path)?.Replace('\\', '/');
+            return IsJsonFolder(settings.importSource, directory);
+        }
+
+        //== JSON 경로가 이 폴더에 있는지.
+        private static bool IsJsonFolder(string jsonPath, string directory)
+        {
+            return !string.IsNullOrEmpty(jsonPath) && Path.GetDirectoryName(jsonPath)?.Replace('\\', '/') == directory;
+        }
+
+        /// <summary>
+        /// 시트 페이지 목록에서 표시 없는 사용자 텍스처(IsUserTexture)를 뺍니다. 파일은 건드리지 않습니다.
+        /// 텍스처를 굽는 한 원본 경로(폴더·파일·GIF·격자)에 들어갈 때 불러, 여러 원본·Multipack 으로 가져왔던 JSON 텍스처를 덮어쓰거나 지우지 않게 합니다.
+        /// </summary>
+        internal static void RemoveUserTexturesFromPages(SpriteSheetAsset sheet)
+        {
+            for (int i = sheet.Pages.Count - 1; i >= 0; i--)
+            {
+                Texture2D page = sheet.Pages[i];
+                string pagePath = page != null ? AssetDatabase.GetAssetPath(page) : null;
+                if (string.IsNullOrEmpty(pagePath))
+                {
+                    continue;
+                }
+
+                string userData = AssetImporter.GetAtPath(pagePath) is TextureImporter importer ? importer.userData : null;
+                if (string.IsNullOrEmpty(userData) && IsUserTexture(sheet, pagePath))
+                {
+                    sheet.Pages.RemoveAt(i);
+                }
+            }
         }
 
         //== 프레임을 칸에 복사하고, 가장자리 픽셀을 extrude 만큼 바깥으로 늘립니다.
@@ -2212,7 +2297,25 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return true;
             }
 
-            return GetSourceKind(sheet) == SpriteSheetSourceKind.Sliced && spritePath == sheet.BakeSettings.slicedTexture;
+            if (GetSourceKind(sheet) == SpriteSheetSourceKind.Sliced && spritePath == sheet.BakeSettings.slicedTexture)
+            {
+                return true;
+            }
+
+            //== 추가 원본의 나눈 텍스처 스프라이트도 이 시트의 프레임입니다.
+            List<SpriteSheetSource> extras = sheet.BakeSettings.extraSources;
+            if (extras != null)
+            {
+                foreach (SpriteSheetSource extra in extras)
+                {
+                    if (extra != null && !string.IsNullOrEmpty(extra.slicedTexture) && extra.slicedTexture == spritePath)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -2293,6 +2396,10 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             AppendExternalFrames(frames, external, report);
             sheet.Frames.Clear();
             sheet.Frames.AddRange(frames);
+
+            //== 여러 원본으로 굽던 시트면 그때 구운 이 시트의 텍스처(표시 있는 것만)를 지웁니다. 프레임이 그 텍스처를 더는 쓰지 않습니다.
+            DeleteOwnPages(sheet);
+            CleanupSingleSourceRecords(sheet, report);
             sheet.BakedSignature = ComputeSignature(sheet, new List<string> { texturePath });
             sheet.MarkDirty();
             EditorUtility.SetDirty(sheet);

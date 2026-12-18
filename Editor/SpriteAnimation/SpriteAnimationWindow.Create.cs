@@ -54,6 +54,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private List<string> _pendingChoice;
         private string _pendingChoiceText;
 
+        //== 고르는 중인 경로를 "이 시트의 원본으로 추가" 할지(폴더·JSON·나눈 텍스처 등). false 면 예전처럼 GIF·이미지를 첫 원본에 더하는 선택입니다.
+        private bool _pendingChoiceAsSource;
+
         //== 끄는 동안 보여 줄 안내(놓을 수 없는 이유 등).
         private string _dropHint;
 
@@ -407,15 +410,19 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             bool allAddable = !SpriteSheetBaker.IsImported(_sheet) && SpriteSheetBaker.GetSourceKind(_sheet) != SpriteSheetSourceKind.Sliced && paths.TrueForAll(SpriteSheetCreator.IsAddablePath);
 
-            //== 이미 나눈 텍스처 한 장은 나눈 그대로 새 시트로 만드는 것이 기본이라 더하기를 묻지 않습니다.
+            //== 이미 나눈 텍스처 한 장은 격자 GIF·이미지로 첫 원본에 더하지 않습니다(나눈 그대로 쓰는 것이 기본). 시트를 열어 두었으면 아래에서 "이 시트의 원본으로 추가"(나눈 텍스처 원본)와 새 시트 만들기 중에서 고릅니다.
             if (paths.Count == 1 && SpriteSheetCreator.TryToAssetPath(paths[0], out string onlyPath) && SpriteSheetBaker.IsSlicedTexture(onlyPath))
             {
                 allAddable = false;
             }
-            if (askAddToSheet && allAddable)
+            //== GIF·이미지를 더할 수 없는 경우(폴더, JSON, 나눈 텍스처, 또는 JSON·나눈 텍스처 시트)에는 이 시트의 추가 원본으로 더할지 묻습니다. 프로젝트 안 경로만입니다.
+            bool canAddSource = !allAddable && _sheet != null && SpriteSheetBaker.GetSourceKind(_sheet) != SpriteSheetSourceKind.None
+                && paths.TrueForAll(path => SpriteSheetCreator.TryToAssetPath(path, out _));
+            if (askAddToSheet && (allAddable || canAddSource))
             {
                 _pendingChoice = paths;
-                _pendingChoiceText = Summarize(paths.ConvertAll(path => Path.GetFileName(path)));
+                _pendingChoiceAsSource = !allAddable;
+                _pendingChoiceText = Summarize(paths.ConvertAll(path => Path.GetFileName(path.TrimEnd('/', '\\'))));
                 Repaint();
                 return;
             }
@@ -469,14 +476,31 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private void DrawAddOrCreateChoice(Rect area)
         {
             GUILayout.BeginArea(new Rect(area.x + 16f, area.y + 16f, Mathf.Min(560f, area.width - 32f), area.height - 32f));
-            GUILayout.Label("GIF·이미지를 어디에 넣을까요?", EditorStyles.boldLabel);
+            GUILayout.Label(_pendingChoiceAsSource ? "이 원본을 어디에 넣을까요?" : "GIF·이미지를 어디에 넣을까요?", EditorStyles.boldLabel);
             EditorGUILayout.LabelField(_pendingChoiceText, EditorStyles.wordWrappedLabel);
             EditorGUILayout.Space(4f);
-            EditorGUILayout.LabelField($"이 시트('{_sheet.name}')에 더하면 파일마다 애니메이션 하나가 생기고, 타임라인에서 이 시트의 다른 애니메이션과 겹칠 수 있습니다.", EditorStyles.wordWrappedMiniLabel);
+            EditorGUILayout.LabelField(_pendingChoiceAsSource
+                ? $"이 시트('{_sheet.name}')의 원본으로 더하면 지금 원본 뒤에 프레임과 애니메이션이 합쳐집니다. 프레임·애니메이션 이름이 지금 원본과 겹치면 더하지 않습니다."
+                : $"이 시트('{_sheet.name}')에 더하면 파일마다 애니메이션 하나가 생기고, 타임라인에서 이 시트의 다른 애니메이션과 겹칠 수 있습니다.", EditorStyles.wordWrappedMiniLabel);
             EditorGUILayout.Space(6f);
             using (new EditorGUILayout.HorizontalScope())
             {
-                if (GUILayout.Button("이 시트에 추가", GUILayout.Height(28f)))
+                if (_pendingChoiceAsSource && GUILayout.Button("이 시트의 원본으로 추가", GUILayout.Height(28f)))
+                {
+                    List<string> assetPaths = _pendingChoice.ConvertAll(path => SpriteSheetCreator.TryToAssetPath(path, out string assetPath) ? assetPath : path);
+                    _pendingChoice = null;
+                    _serialized?.ApplyModifiedProperties();
+                    bool added = _settingsGui.AddSourceAndBake(assetPaths, out _);
+                    _serialized?.Update();
+                    _clipFrameList = null;
+                    _selectedClipFrame = -1;
+                    _showSettings = true;
+                    ScheduleRefreshSheetList();
+                    ShowNotification(new GUIContent(added ? $"'{_sheet.name}' 에 원본을 더했습니다. 프레임 {_sheet.Frames.Count} 개" : "더하지 못했습니다. 시트 설정에서 이유를 확인하세요."));
+                    GUIUtility.ExitGUI();
+                }
+
+                if (!_pendingChoiceAsSource && GUILayout.Button("이 시트에 추가", GUILayout.Height(28f)))
                 {
                     List<string> paths = _pendingChoice;
                     _pendingChoice = null;

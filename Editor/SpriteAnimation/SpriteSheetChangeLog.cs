@@ -79,7 +79,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         }
 
         /// <summary>
-        /// 이 시트의 다시 굽기 필요 여부가 changed 의 경로 때문에 바뀌었을 수 있는지. 시트 에셋 자체, 원본 폴더 안, 파일 목록, GIF·격자 이미지, 나눈 텍스처, JSON 이 있는 폴더를 봅니다.
+        /// 이 시트의 다시 굽기 필요 여부가 changed 의 경로 때문에 바뀌었을 수 있는지. 시트 에셋 자체, 페이지, 그리고 원본마다(첫 원본과 추가 원본) 원본 폴더 안, 파일 목록, GIF·격자 이미지, 나눈 텍스처, JSON 이 있는 폴더, Multipack JSON 을 봅니다.
         /// </summary>
         public static bool MayAffect(SpriteSheetAsset sheet, string sheetPath, HashSet<string> changed)
         {
@@ -94,21 +94,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             SpriteSheetBakeSettings settings = sheet.BakeSettings;
-            if (!string.IsNullOrEmpty(settings.slicedTexture) && changed.Contains(settings.slicedTexture))
-            {
-                return true;
-            }
-
-            if (settings.sourceFiles != null)
-            {
-                foreach (string file in settings.sourceFiles)
-                {
-                    if (!string.IsNullOrEmpty(file) && changed.Contains(file.Replace('\\', '/')))
-                    {
-                        return true;
-                    }
-                }
-            }
 
             //== JSON 시트는 텍스처(Pages)의 의존 해시도 요약에 넣습니다.
             foreach (UnityEngine.Texture2D page in sheet.Pages)
@@ -119,9 +104,52 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
             }
 
-            if (settings.images != null)
+            if (MayAffectSource(settings.sourceFolder, settings.sourceFiles, settings.images, settings.slicedTexture, settings.importSource, settings.relatedJsons, changed))
             {
-                foreach (SpriteSheetImageSource image in settings.images)
+                return true;
+            }
+
+            //== 추가 원본도 같은 규칙으로 봅니다.
+            if (settings.extraSources != null)
+            {
+                foreach (SpriteSheetSource source in settings.extraSources)
+                {
+                    if (source != null && MayAffectSource(source.sourceFolder, source.sourceFiles, source.images, source.slicedTexture, source.importSource, source.relatedJsons, changed))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        #endregion
+
+        #region Private Helpers
+
+        //== 원본 하나(첫 원본 또는 추가 원본)의 칸: 원본 폴더 안, 파일 목록, GIF·격자 이미지, 나눈 텍스처, JSON 이 있는 폴더(텍스처 포함), Multipack JSON.
+        private static bool MayAffectSource(string sourceFolder, List<string> sourceFiles, List<SpriteSheetImageSource> images, string slicedTexture, string importSource, List<string> relatedJsons, HashSet<string> changed)
+        {
+            if (!string.IsNullOrEmpty(slicedTexture) && changed.Contains(slicedTexture))
+            {
+                return true;
+            }
+
+            if (sourceFiles != null)
+            {
+                foreach (string file in sourceFiles)
+                {
+                    if (!string.IsNullOrEmpty(file) && changed.Contains(file.Replace('\\', '/')))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            if (images != null)
+            {
+                foreach (SpriteSheetImageSource image in images)
                 {
                     if (image != null && !string.IsNullOrEmpty(image.path) && changed.Contains(image.path))
                     {
@@ -130,9 +158,20 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
             }
 
+            if (relatedJsons != null)
+            {
+                foreach (string related in relatedJsons)
+                {
+                    if (!string.IsNullOrEmpty(related) && changed.Contains(related))
+                    {
+                        return true;
+                    }
+                }
+            }
+
             //== 폴더 시트는 폴더 안 모든 파일, JSON 시트는 JSON 과 같은 폴더(텍스처)의 파일을 봅니다.
-            string folder = !string.IsNullOrEmpty(settings.sourceFolder) ? settings.sourceFolder.Replace('\\', '/').TrimEnd('/') : null;
-            string jsonFolder = !string.IsNullOrEmpty(settings.importSource) ? System.IO.Path.GetDirectoryName(settings.importSource)?.Replace('\\', '/') : null;
+            string folder = !string.IsNullOrEmpty(sourceFolder) ? sourceFolder.Replace('\\', '/').TrimEnd('/') : null;
+            string jsonFolder = !string.IsNullOrEmpty(importSource) ? System.IO.Path.GetDirectoryName(importSource)?.Replace('\\', '/') : null;
             foreach (string path in changed)
             {
                 if (folder != null && (path == folder || path.StartsWith(folder + "/", StringComparison.Ordinal)))
@@ -140,7 +179,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     return true;
                 }
 
-                if (jsonFolder != null && (path == settings.importSource || path.StartsWith(jsonFolder + "/", StringComparison.Ordinal)))
+                if (jsonFolder != null && (path == importSource || path.StartsWith(jsonFolder + "/", StringComparison.Ordinal)))
                 {
                     return true;
                 }

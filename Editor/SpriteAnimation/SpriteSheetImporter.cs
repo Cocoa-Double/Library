@@ -31,14 +31,14 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
     /// </para>
     /// <para>
     /// Aseprite 의 태그와 슬라이스는 프레임 번호로 가리키므로, 내보낼 때 Split Layers, Split Tags, Ignore Empty 를 켜면 번호가 어긋납니다. 끄고 내보내세요.
-    /// 슬라이스 피벗은 그 픽셀의 위쪽 모서리를 가리킵니다. TexturePacker 는 Multipack 의 첫 장만 가져옵니다.
+    /// 슬라이스 피벗은 그 픽셀의 위쪽 모서리를 가리킵니다. TexturePacker Multipack(meta.related_multi_packs)은 함께 내보낸 JSON 을 따라가 모든 장을 가져옵니다(여러 원본 굽기 경로).
     /// </para>
     /// </remarks>
-    public static class SpriteSheetImporter
+    public static partial class SpriteSheetImporter
     {
         #region Nested Types
 
-        private sealed class Frame
+        internal sealed class Frame
         {
             public string Name;
             public RectInt Rect;
@@ -47,9 +47,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             public Vector2Int Source;
             public Vector2? Pivot;
             public int DurationMs = -1;
+
+            //== 이 프레임이 든 텍스처. 여러 원본·Multipack 가져오기(ReadJsonSource)만 채웁니다.
+            public Texture2D Texture;
         }
 
-        private sealed class Tag
+        internal sealed class Tag
         {
             public string Name;
             public int From;
@@ -58,22 +61,25 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             public bool HasRepeat;
         }
 
-        private sealed class SliceKey
+        internal sealed class SliceKey
         {
             public int Frame;
             public RectInt Bounds;
             public Vector2? Pivot;
         }
 
-        private sealed class Slice
+        internal sealed class Slice
         {
             public string Name;
             public readonly List<SliceKey> Keys = new List<SliceKey>();
         }
 
-        private sealed class Document
+        internal sealed class Document
         {
             public string ImagePath;
+
+            //== TexturePacker Multipack 의 meta.related_multi_packs(함께 내보낸 다른 JSON 이름).
+            public readonly List<string> RelatedPacks = new List<string>();
             public Vector2Int Size;
             public readonly List<Frame> Frames = new List<Frame>();
             public readonly List<Tag> Tags = new List<Tag>();
@@ -126,9 +132,17 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             return sheet;
         }
 
-        /// <summary>시트의 importSource JSON 에서 프레임과 애니메이션을 가져옵니다.</summary>
+        /// <summary>
+        /// 시트의 importSource JSON 에서 프레임과 애니메이션을 가져옵니다.
+        /// 추가 원본이 있거나 JSON 이 TexturePacker Multipack 이면 여러 원본 굽기(SpriteSheetBaker.BakeSources)로 넘깁니다.
+        /// </summary>
         public static SpriteSheetBaker.Report Import(SpriteSheetAsset sheet)
         {
+            if (sheet != null && SpriteSheetBaker.ShouldBakeAsSources(sheet))
+            {
+                return SpriteSheetBaker.BakeSources(sheet);
+            }
+
             SpriteSheetBaker.Report report = new SpriteSheetBaker.Report();
             try
             {
@@ -141,7 +155,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 Debug.LogException(exception, sheet);
             }
 
-            //== 이 시트에 결과를 넣는 타임라인과, 이 시트를 원본으로 쓰는 변형 에셋(과 그 결과 시트의 타임라인 스킨 쌍)을 차례로 다시 굽습니다. 실패해도 가져오기는 성공으로 둡니다.
+            //== 이 시트에 결과를 넣는 타임라인과, 이 시트를 원본으로 쓰는 변형 에셋(스킨 시트)을 차례로 다시 굽습니다. 실패해도 가져오기는 성공으로 둡니다.
             if (report.Success)
             {
                 SpriteSheetRebakeChain.RebakeAfter(sheet, report, true);
@@ -232,12 +246,17 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 RemoveLegacyEmptyClips(sheet, document, imported, emptyBefore, timelineOwners, report);
             }
 
+            //== 여러 원본으로 굽던 시트면 그때 구운 이 시트의 텍스처(표시 있는 것만)를 지웁니다. 예전 JSON 시트에는 없습니다.
+            SpriteSheetBaker.DeleteOwnPages(sheet);
             sheet.Pages.Clear();
             sheet.Pages.Add(texture);
 
             //== 이름 기록은 가져오기가 끝까지 성공할 때만 바꿉니다. 요약 값에는 들어가지 않습니다.
             settings.importedClips = imported;
             settings.importedClipsTracked = true;
+
+            //== 한 장 가져오기이므로 Multipack 기록, 원본별 프레임 수, 빈 추가 원본의 기록을 정리합니다(요약 계산이 한 장 규칙을 쓰게).
+            SpriteSheetBaker.CleanupSingleSourceRecords(sheet, report);
             sheet.BakedSignature = ComputeSignature(sheet);
             sheet.MarkDirty();
             EditorUtility.SetDirty(sheet);
@@ -956,6 +975,17 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
                 ReadTags(meta, document);
                 ReadSlices(meta, document);
+                List<object> related = meta.GetArray("related_multi_packs");
+                if (related != null)
+                {
+                    foreach (object item in related)
+                    {
+                        if (item is string relatedName && relatedName.Length > 0)
+                        {
+                            document.RelatedPacks.Add(relatedName);
+                        }
+                    }
+                }
             }
 
             return document;

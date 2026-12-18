@@ -82,12 +82,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             SpriteSheetAsset sheet = _asset != null ? _asset.Sheet : null;
             _sheetEvaluatedFor = sheet;
             SpriteSheetSourceKind kind = SpriteSheetBaker.GetSourceKind(sheet);
-            _sheetSourceMissing = sheet == null ? "먼저 시트를 지정하세요." : FindMissingSource(sheet, kind);
+            _sheetSourceMissing = sheet == null ? "먼저 시트를 지정하세요." : FindMissingSource(sheet, kind) ?? SpriteSheetBaker.FindMissingExtraSource(sheet);
             _isSheetSourceStale = _sheetSourceMissing == null && SpriteSheetBaker.IsStale(sheet);
 
             string label;
             string tooltip;
-            switch (kind)
+            int extraCount = sheet != null ? sheet.BakeSettings.extraSources?.FindAll(source => source != null && !source.IsEmpty).Count ?? 0 : 0;
+            switch (extraCount > 0 ? SpriteSheetSourceKind.Folder : kind)
             {
                 case SpriteSheetSourceKind.Json:
                     label = "시트 다시 가져오기";
@@ -109,6 +110,11 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
             else
             {
+                if (extraCount > 0)
+                {
+                    tooltip = $"시트의 원본 {extraCount + 1} 개(첫 원본과 추가 원본)를 합쳐 다시 굽습니다.";
+                }
+
                 tooltip += " 한 번 이상 구운 타임라인은 이어서 다시 굽습니다.";
                 if (_isSheetSourceStale)
                 {

@@ -711,6 +711,103 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         }
 
         /// <summary>
+        /// 열린 시트에 추가 원본 하나를 더합니다(Undo 가능). 경로로 종류를 알아내며(새 시트 만들기와 같은 규칙), GIF·격자 애니메이션 이름은 시트의 애니메이션·다른 원본과 겹치면 번호를 붙입니다.
+        /// 굽지는 않습니다. 더한 원본의 목록 위치를 돌려주고, 더할 수 없으면 -1 과 사유를 돌려줍니다.
+        /// </summary>
+        public static int AddSource(SpriteSheetAsset sheet, IList<string> assetPaths, out string error)
+        {
+            error = null;
+            if (sheet == null)
+            {
+                error = "시트가 없습니다.";
+                return -1;
+            }
+
+            if (SpriteSheetBaker.GetSourceKind(sheet) == SpriteSheetSourceKind.None)
+            {
+                error = "시트에 첫 원본이 없습니다. 먼저 시트 설정에서 첫 원본을 정하세요.";
+                return -1;
+            }
+
+            SpriteSheetCreateRequest request = CreateRequest(assetPaths, out error);
+            if (request == null)
+            {
+                return -1;
+            }
+
+            SpriteSheetBakeSettings settings = sheet.BakeSettings;
+            SpriteSheetSource source = new SpriteSheetSource();
+            switch (request.Kind)
+            {
+                case SpriteSheetSourceKind.Folder:
+                    source.sourceFolder = request.Paths[0];
+                    break;
+
+                case SpriteSheetSourceKind.Files:
+                    source.sourceFiles = new List<string>(request.Paths);
+                    break;
+
+                case SpriteSheetSourceKind.Json:
+                    source.importSource = request.Paths[0];
+                    break;
+
+                case SpriteSheetSourceKind.Sliced:
+                    source.slicedTexture = request.Paths[0];
+                    break;
+
+                case SpriteSheetSourceKind.Images:
+                {
+                    HashSet<string> used = new HashSet<string>(SpriteEditorGui.GetClipNames(sheet), StringComparer.Ordinal);
+                    foreach (SpriteSheetImageSource image in settings.images)
+                    {
+                        if (image != null)
+                        {
+                            used.Add(SpriteSheetBaker.GetClipName(image));
+                        }
+                    }
+
+                    foreach (SpriteSheetSource other in settings.extraSources)
+                    {
+                        foreach (SpriteSheetImageSource image in other?.images ?? new List<SpriteSheetImageSource>())
+                        {
+                            if (image != null)
+                            {
+                                used.Add(SpriteSheetBaker.GetClipName(image));
+                            }
+                        }
+                    }
+
+                    foreach (string path in request.Paths)
+                    {
+                        source.images.Add(CreateImageSource(path, used));
+                    }
+
+                    break;
+                }
+
+                default:
+                    error = "이 원본은 시트에 더할 수 없습니다.";
+                    return -1;
+            }
+
+            //== 같은 원본을 두 번 더하면 프레임 이름이 모두 겹치므로 미리 막습니다.
+            string described = SpriteSheetBaker.DescribeSource(source);
+            foreach (SpriteSheetSource other in settings.extraSources)
+            {
+                if (other != null && SameSource(other, source))
+                {
+                    error = $"이미 이 시트의 원본입니다({described}).";
+                    return -1;
+                }
+            }
+
+            Undo.RecordObject(sheet, "원본 추가");
+            settings.extraSources.Add(source);
+            EditorUtility.SetDirty(sheet);
+            return settings.extraSources.Count - 1;
+        }
+
+        /// <summary>
         /// 이름 끝의 숫자를 뗀 앞부분이 같은 프레임끼리 애니메이션으로 묶습니다(run_01, run_02 → run). 두 장 이상인 묶음만 만들고,
         /// 그런 묶음이 없으면 모든 프레임으로 시트 이름의 애니메이션 하나를 만듭니다. 이미 같은 이름의 애니메이션이 있으면 건너뜁니다. 만든 수를 돌려줍니다.
         /// </summary>
@@ -1017,6 +1114,42 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             return null;
+        }
+
+        //== 두 원본 칸이 같은 원본을 가리키는지(폴더·JSON·나눈 텍스처 경로, 파일 목록, GIF·격자 경로 목록).
+        private static bool SameSource(SpriteSheetSource a, SpriteSheetSource b)
+        {
+            if (a.sourceFolder != b.sourceFolder || a.importSource != b.importSource || a.slicedTexture != b.slicedTexture)
+            {
+                return false;
+            }
+
+            List<string> filesA = a.sourceFiles ?? new List<string>();
+            List<string> filesB = b.sourceFiles ?? new List<string>();
+            List<SpriteSheetImageSource> imagesA = a.images ?? new List<SpriteSheetImageSource>();
+            List<SpriteSheetImageSource> imagesB = b.images ?? new List<SpriteSheetImageSource>();
+            if (filesA.Count != filesB.Count || imagesA.Count != imagesB.Count)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < filesA.Count; i++)
+            {
+                if (filesA[i] != filesB[i])
+                {
+                    return false;
+                }
+            }
+
+            for (int i = 0; i < imagesA.Count; i++)
+            {
+                if (imagesA[i]?.path != imagesB[i]?.path)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private static SpriteSheetImageSource CopyImageSource(SpriteSheetImageSource image)

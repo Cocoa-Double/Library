@@ -102,8 +102,63 @@ namespace Cocoa.Lib.SpriteAnimation
     }
 
     /// <summary>
+    /// 시트의 추가 원본 하나입니다. 시트 설정의 원본 칸(폴더, 파일 목록, GIF·격자, 나눈 텍스처, JSON)과 같은 칸을 가지며, 정해지는 종류도 같은 규칙(JSON, 나눈 텍스처, 파일 목록, 폴더, GIF·격자 순)입니다.
+    /// </summary>
+    /// <remarks>
+    /// 피벗, PPU, 배치, 도트 같은 시트 공통 설정은 시트 설정의 것을 그대로 쓰고, 원본마다 다른 것(격자 크기, 나눈 텍스처, JSON)만 이 항목에 둡니다.
+    /// 아래 기록 칸은 굽기 도구가 채우며 다시 굽기 필요 판단(요약 값)에는 들어가지 않습니다.
+    /// </remarks>
+    [Serializable]
+    public sealed class SpriteSheetSource
+    {
+        [Tooltip("프레임 이미지가 들어 있는 폴더(Assets/ 로 시작하는 경로).")]
+        public string sourceFolder;
+
+        [Tooltip("하위 폴더의 이미지도 넣을지. 켜면 프레임 이름에 하위 폴더 경로가 붙습니다.")]
+        public bool includeSubfolders;
+
+        [Tooltip("이미지 파일 목록(Assets/ 로 시작하는 경로). 비어 있지 않으면 폴더 대신 이 파일들을 씁니다. 프레임 이름은 파일 이름입니다.")]
+        public List<string> sourceFiles = new List<string>();
+
+        [Tooltip("GIF·격자 시트 이미지 목록. 파일마다 애니메이션 하나를 만듭니다.")]
+        public List<SpriteSheetImageSource> images = new List<SpriteSheetImageSource>();
+
+        [Tooltip("Sprite Editor 에서 이미 나눈(Sprite Mode = Multiple) 텍스처 경로. 그 스프라이트를 그대로 프레임으로 씁니다.")]
+        public string slicedTexture;
+
+        [Tooltip("Aseprite 나 TexturePacker 에서 내보낸 JSON 경로. TexturePacker Multipack 이면 meta.related_multi_packs 의 JSON 도 함께 가져옵니다.")]
+        public string importSource;
+
+        [Tooltip("이 원본의 GIF·격자가 만든 애니메이션 이름 기록. 굽기 도구가 채웁니다.")]
+        public List<string> generatedClips = new List<string>();
+
+        [Tooltip("이 원본의 JSON 태그(또는 이름 묶음)가 만든 애니메이션 이름 기록. JSON 에서 사라진 이름만 다음 굽기에서 지웁니다. 굽기 도구가 채웁니다.")]
+        public List<string> importedClips = new List<string>();
+
+        [Tooltip("이 원본의 JSON 과 함께 가져온 TexturePacker Multipack JSON 경로. 굽기 도구가 채웁니다.")]
+        public List<string> relatedJsons = new List<string>();
+
+        /// <summary>원본 칸이 하나도 정해지지 않았는지.</summary>
+        public bool IsEmpty
+        {
+            get
+            {
+                return string.IsNullOrEmpty(sourceFolder)
+                    && string.IsNullOrEmpty(importSource)
+                    && string.IsNullOrEmpty(slicedTexture)
+                    && (sourceFiles == null || sourceFiles.Count == 0)
+                    && (images == null || images.Count == 0);
+            }
+        }
+    }
+
+    /// <summary>
     /// 시트를 구울 때의 설정입니다. 시트 에셋에 함께 저장되어 다시 구울 때 같은 설정을 씁니다. 실행 중에는 쓰이지 않습니다.
     /// </summary>
+    /// <remarks>
+    /// 원본 칸(sourceFolder, sourceFiles, images, slicedTexture, importSource)은 첫 원본이고, extraSources 에 원본을 더 둘 수 있습니다.
+    /// 추가 원본이 없으면 예전과 똑같이 굽고 요약 값도 글자까지 같습니다.
+    /// </remarks>
     [Serializable]
     public sealed class SpriteSheetBakeSettings
     {
@@ -163,6 +218,9 @@ namespace Cocoa.Lib.SpriteAnimation
         [Tooltip("도트(픽셀 아트) 시트. 켜면 Point 필터로 두고, 새로 만드는 텍스처(와 이 칸을 켤 때 지금 텍스처)를 압축하지 않습니다.")]
         public bool pixelArt;
 
+        [Tooltip("추가 원본 목록. 첫 원본(위의 원본 칸) 뒤에 이 순서로 프레임을 이어 붙여 한 시트에 합칩니다. 프레임·애니메이션 이름이 원본끼리 겹치면 굽지 않습니다.")]
+        public List<SpriteSheetSource> extraSources = new List<SpriteSheetSource>();
+
         //== 아래는 굽기 도구가 채우는 기록입니다. 다시 굽기 필요 판단(요약 값)에는 들어가지 않습니다.
 
         [Tooltip("GIF·격자 원본으로 만든 애니메이션 이름 기록. 원본을 빼면 다음 굽기에서 이 목록의 애니메이션만 지웁니다. 굽기 도구가 채웁니다.")]
@@ -188,5 +246,11 @@ namespace Cocoa.Lib.SpriteAnimation
 
         [Tooltip("도트를 적용하기 전 원본 텍스처의 밉맵 사용 여부. 굽기 도구가 채웁니다.")]
         public bool savedMipmaps;
+
+        [Tooltip("첫 원본 JSON 과 함께 가져온 TexturePacker Multipack JSON 경로. 굽기 도구가 채웁니다.")]
+        public List<string> relatedJsons = new List<string>();
+
+        [Tooltip("마지막 굽기에서 원본마다 만든 프레임 수(첫 원본부터). 시트 설정 화면이 보여 줍니다. 굽기 도구가 채웁니다.")]
+        public List<int> sourceFrameCounts = new List<int>();
     }
 }
