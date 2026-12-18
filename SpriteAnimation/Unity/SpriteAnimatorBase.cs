@@ -104,7 +104,10 @@ namespace Cocoa.Lib.SpriteAnimation
             }
         }
 
-        /// <summary>재생할 시트. 바꾸면 모든 재생이 Interrupted 로 끝나고 트랙이 비워집니다.</summary>
+        /// <summary>
+        /// 재생할 시트. 바꾸면 모든 재생이 Interrupted 로 끝나고 트랙이 비워집니다. 대입하면 보류 중인 SwapSheet 는 취소됩니다(지금 시트를 다시 대입해도).
+        /// SwapSheet 를 미루는 동안에는 이전 시트를 돌려주고, State 가 실제로 바꿀 때 함께 바뀝니다.
+        /// </summary>
         public SpriteSheetAsset Sheet
         {
             get { return _sheet; }
@@ -116,6 +119,33 @@ namespace Cocoa.Lib.SpriteAnimation
                 //== 같은 프레임 번호라도 시트가 다르면 스프라이트가 다르므로 모든 트랙을 다시 그립니다.
                 RefreshFrames();
             }
+        }
+
+        /// <summary>
+        /// 재생을 끊지 않고 시트를 바꿉니다. 스킨처럼 애니메이션 이름이 같은 시트로 갈아입힐 때 씁니다. 끊긴 트랙 수를 돌려줍니다
+        /// (모두 이어지면 0, Update 도중(이벤트·시작·반복·종료 콜백 안)이라 그 Update 가 끝날 때로 미뤘으면 -1).
+        /// </summary>
+        /// <remarks>
+        /// Sheet 를 바꾸는 것과 달리 트랙마다 지금 애니메이션과 경과 시간, 핸들과 콜백을 그대로 두고 새 시트의 같은 이름으로 이어 그립니다.
+        /// 바꾼 시각까지 이미 보낸 이벤트는 다시 보내지 않습니다. 새 시트에 그 이름이 없는 트랙만 Interrupted 로 끝납니다.
+        /// 미루는 동안 Sheet 와 HasClip 은 이전 시트 기준이고, State 가 바꿀 때(SheetSwapped) 함께 바뀌어 다음 그리기에서 새 그림이 나옵니다.
+        /// 같은 콜백에서 Sheet 에 대입하면 미룬 교체는 취소됩니다.
+        /// 자세한 규칙은 SpriteAnimationState.SwapSheet 를 보세요. 교체 순간의 스파이크를 피하려면 로딩 때 새 시트의 Prewarm 을 부르세요.
+        /// <code>
+        /// _animator.SwapSheet(_pinkYukataSheet); // idle 2.3 초 지점이면 새 시트의 2.3 초 그림부터 이어집니다.
+        /// </code>
+        /// </remarks>
+        public int SwapSheet(SpriteSheetAsset sheet)
+        {
+            //== _sheet 는 State 가 실제로 바꿀 때 OnStateSheetSwapped 가 맞춥니다. 미뤘으면(-1) 그때까지 이전 시트를 유지해 OnValidate 가 강제로 교체하지 않게 합니다.
+            int interrupted = State.SwapSheet(sheet);
+            if (interrupted >= 0)
+            {
+                //== 같은 프레임 번호라도 시트가 다르면 스프라이트가 다르므로 모든 트랙을 다시 그립니다.
+                RefreshFrames();
+            }
+
+            return interrupted;
         }
 
         /// <summary>재생 속도 배율. 0 이면 멈춥니다.</summary>
@@ -460,6 +490,14 @@ namespace Cocoa.Lib.SpriteAnimation
 
             _state = new SpriteAnimationState(_sheet);
             _state.TimeScale = _timeScale;
+            _state.SheetSwapped += OnStateSheetSwapped;
+        }
+
+        //== State 가 SwapSheet 를 적용한 순간(미뤘다가 Update 끝에 적용한 경우 포함) Sheet 를 맞춥니다.
+        //== 그리기는 ApplyFrames 가 시트가 바뀐 것을 보고 모든 트랙을 다시 그리므로 여기서는 하지 않습니다(콜백 안에서 꺼졌거나 파괴됐을 수 있음).
+        private void OnStateSheetSwapped(SpriteSheetAsset sheet)
+        {
+            _sheet = sheet;
         }
 
         private void PlayInitial()

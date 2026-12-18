@@ -136,6 +136,23 @@ namespace Cocoa.Lib.SpriteAnimation
             _eventNamesByClip = null;
         }
 
+        /// <summary>
+        /// 모든 애니메이션의 재생용 시간표와 프레임 이름 색인을 미리 만듭니다. 처음 Play 하거나 SwapSheet 로 갈아입는 순간의 할당·계산 스파이크를 피하고 싶을 때
+        /// 로딩 중에 부르세요. 이미 만들어 둔 것은 다시 만들지 않습니다.
+        /// </summary>
+        public void Prewarm()
+        {
+            EnsureFrameIndex();
+            for (int i = 0; i < _clips.Count; i++)
+            {
+                SpriteClip clip = _clips[i];
+                if (clip != null && !string.IsNullOrEmpty(clip.name))
+                {
+                    GetCompiled(clip.name);
+                }
+            }
+        }
+
         /// <summary>이름이 같은 프레임의 번호. 없으면 -1.</summary>
         public int FindFrameIndex(string frameName)
         {
