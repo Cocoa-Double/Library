@@ -11,8 +11,8 @@ using Cocoa.Lib.SpriteAnimation;
 namespace Cocoa.Lib.Editor.Tests
 {
     /// <summary>
-    /// 변형 에셋 굽기(색 바꾸기)와 타임라인 스킨 쌍을 실제 에셋으로 확인합니다.
-    /// 결과 시트가 원본과 같은 이름·크기·피벗을 갖고 지정한 색만 바뀌는지, 기본 쌍과 스킨 쌍이 서로의 결과를 건드리지 않는지, 원본을 다시 가져오면 변형이 자동으로 다시 구워지는지 봅니다.
+    /// 변형 에셋 굽기(색 바꾸기)와 스킨 흐름(타임라인을 구운 시트 → 변형)을 실제 에셋으로 확인합니다.
+    /// 결과 시트가 원본과 같은 이름·크기·피벗을 갖고 지정한 색만 바뀌는지, 타임라인 결과도 옮기는지, 타임라인을 다시 굽거나 원본을 다시 가져오면 변형이 자동으로 다시 구워지는지 봅니다.
     /// </summary>
     /// <remarks>
     /// Assets 아래 임시 폴더에 8x8 칸 4 개 PNG 와 Aseprite JSON(태그 idle = 0~1, walk = 2~3)을 만들고, 끝나면 폴더를 지웁니다.
@@ -97,87 +97,71 @@ namespace Cocoa.Lib.Editor.Tests
         }
 
         [Test]
-        public void SkinPair_BakesSameTimeline_AndRebakingOneKeepsTheOther()
+        public void Variant_CarriesTimelineOutputs_AndFollowsTimelineRebake()
         {
+            //== 스킨 흐름: 타임라인을 기본 시트에 굽고, 그 시트를 원본으로 하는 변형이 타임라인 결과까지 색만 바꿔 옮깁니다.
             SpriteSheetAsset sheet = SpriteSheetImporter.CreateFromJson(_jsonPath);
+            SpriteTimelineAsset asset = CreateTimeline(sheet);
+            Assert.IsTrue(SpriteTimelineBaker.Bake(asset).Success);
             SpriteSheetVariantAsset variant = CreateVariant(sheet);
+            Assert.IsTrue(variant.IncludeTimelineOutputs, "새 변형 에셋은 타임라인 결과 포함이 기본입니다.");
             Assert.IsTrue(SpriteSheetVariantBaker.Bake(variant).Success);
-            SpriteSheetAsset skinSheet = variant.Output;
 
-            SpriteTimelineAsset asset = ScriptableObject.CreateInstance<SpriteTimelineAsset>();
-            asset.Sheet = sheet;
-            asset.Timelines.Add(MakeTimeline());
-            AssetDatabase.CreateAsset(asset, _folder + "/timeline.asset");
-            SpriteTimelineSkin skin = SpriteTimelineBaker.AddSkin(asset, skinSheet);
-
-            foreach (var pair in SpriteTimelineBaker.BakeAll(asset))
+            SpriteSheetAsset output = variant.Output;
+            Assert.IsNotNull(output.FindClip("mix"));
+            Assert.AreEqual(sheet.FindClip("mix").frames.Count, output.FindClip("mix").frames.Count);
+            foreach (string frameName in asset.OwnedFrames)
             {
-                Assert.IsTrue(pair.Value.Success, pair.Key.Label + ": " + pair.Value.Error);
+                SpriteFrame source = sheet.GetFrame(sheet.FindFrameIndex(frameName));
+                SpriteFrame result = output.GetFrame(output.FindFrameIndex(frameName));
+                Assert.IsNotNull(result?.sprite, frameName);
+                Assert.AreEqual(source.sprite.rect.size, result.sprite.rect.size);
+                Assert.AreEqual(source.sprite.pivot, result.sprite.pivot);
+                Assert.AreEqual(AssetDatabase.GetAssetPath(variant), AssetDatabase.GetAssetPath(result.sprite));
             }
 
-            Assert.IsNotNull(sheet.FindClip("mix"));
-            Assert.IsNotNull(skinSheet.FindClip("mix"));
-            Assert.IsTrue(asset.OwnsClip("mix"));
-            Assert.IsTrue(skin.OwnsClip("mix"));
-            Assert.AreNotSame(asset.Pages[0], skin.pages[0]);
-            string[] skinFrames = new string[skin.OwnedFrames.Count];
-            for (int i = 0; i < skinFrames.Length; i++)
-            {
-                skinFrames[i] = skin.OwnedFrames[i];
-            }
-
-            //== 기본 쌍만 다시 구워도 스킨 쌍의 기록과 결과는 그대로입니다.
+            //== 타임라인을 고쳐 다시 구우면 변형도 이어서 다시 구워져 최신이 됩니다.
+            string variantSignature = variant.BakedSignature;
             asset.Timelines[0].layers[1].blocks[0].offset = new Vector2Int(3, 0);
             Assert.IsTrue(SpriteTimelineBaker.Bake(asset).Success);
-            CollectionAssert.AreEqual(skinFrames, new System.Collections.Generic.List<string>(skin.OwnedFrames));
-            foreach (string frameName in skin.OwnedFrames)
-            {
-                SpriteFrame frame = skinSheet.GetFrame(skinSheet.FindFrameIndex(frameName));
-                Assert.IsNotNull(frame?.sprite, frameName);
-                StringAssert.StartsWith("@" + skin.id + ":", frame.sprite.name);
-            }
-
-            Assert.IsTrue(SpriteTimelineBaker.IsStale(new SpriteTimelineBakeTarget(asset, skin)));
-            Assert.IsFalse(SpriteTimelineBaker.IsStale(asset));
-
-            //== 스킨 쌍을 다시 구워도 기본 쌍은 그대로입니다.
-            string defaultSignature = asset.BakedSignature;
-            Assert.IsTrue(SpriteTimelineBaker.BakeSkin(asset, skin).Success);
-            Assert.AreEqual(defaultSignature, asset.BakedSignature);
-            Assert.IsFalse(SpriteTimelineBaker.IsStale(asset));
-            Assert.IsFalse(SpriteTimelineBaker.IsStale(new SpriteTimelineBakeTarget(asset, skin)));
-
-            //== 변형을 다시 구워도 결과 시트의 스킨 쌍 결과는 남습니다(변형 소유가 아님).
-            variant.ColorRules[0].colors[0].to = new Color32(10, 250, 10, 255);
-            Assert.IsTrue(SpriteSheetVariantBaker.Bake(variant).Success);
-            Assert.IsNotNull(skinSheet.FindClip("mix"));
-            Assert.IsTrue(skin.OwnsClip("mix"));
+            Assert.AreNotEqual(variantSignature, variant.BakedSignature);
+            Assert.IsFalse(SpriteSheetVariantBaker.IsStale(variant));
+            Assert.IsNotNull(output.FindClip("mix"));
         }
 
         [Test]
-        public void ReimportingSource_RebakesVariantAndSkinPairAutomatically()
+        public void Variant_WithoutTimelineOutputs_SkipsTimelineResults()
         {
             SpriteSheetAsset sheet = SpriteSheetImporter.CreateFromJson(_jsonPath);
+            SpriteTimelineAsset asset = CreateTimeline(sheet);
+            Assert.IsTrue(SpriteTimelineBaker.Bake(asset).Success);
+            SpriteSheetVariantAsset variant = CreateVariant(sheet);
+            variant.IncludeTimelineOutputs = false;
+            Assert.IsTrue(SpriteSheetVariantBaker.Bake(variant).Success);
+            Assert.IsNull(variant.Output.FindClip("mix"));
+            Assert.IsNotNull(variant.Output.FindClip("idle"));
+        }
+
+        [Test]
+        public void ReimportingSource_RebakesTimelineThenVariantAutomatically()
+        {
+            SpriteSheetAsset sheet = SpriteSheetImporter.CreateFromJson(_jsonPath);
+            SpriteTimelineAsset asset = CreateTimeline(sheet);
+            Assert.IsTrue(SpriteTimelineBaker.Bake(asset).Success);
             SpriteSheetVariantAsset variant = CreateVariant(sheet);
             Assert.IsTrue(SpriteSheetVariantBaker.Bake(variant).Success);
-            SpriteTimelineAsset asset = ScriptableObject.CreateInstance<SpriteTimelineAsset>();
-            asset.Sheet = sheet;
-            asset.Timelines.Add(MakeTimeline());
-            AssetDatabase.CreateAsset(asset, _folder + "/timeline.asset");
-            SpriteTimelineSkin skin = SpriteTimelineBaker.AddSkin(asset, variant.Output);
-            SpriteTimelineBaker.BakeAll(asset);
             string variantSignature = variant.BakedSignature;
-            string skinSignature = skin.BakedSignature;
+            string timelineSignature = asset.BakedSignature;
 
-            //== 원본 텍스처를 다시 그리고 가져오면 변형 → 스킨 쌍 순서로 다시 구워져 모두 최신이 됩니다.
+            //== 원본 텍스처를 다시 그리고 가져오면 타임라인 → 변형 순서로 다시 구워져 모두 최신이 됩니다.
             WriteTexture(_texturePath, 45);
             SpriteSheetBaker.Report report = SpriteSheetImporter.Import(sheet);
             Assert.IsTrue(report.Success, report.Error);
+            Assert.AreNotEqual(timelineSignature, asset.BakedSignature);
+            Assert.IsFalse(SpriteTimelineBaker.IsStale(asset));
             Assert.AreNotEqual(variantSignature, variant.BakedSignature);
             Assert.IsFalse(SpriteSheetVariantBaker.IsStale(variant));
-            Assert.AreNotEqual(skinSignature, skin.BakedSignature);
-            Assert.IsFalse(SpriteTimelineBaker.IsStale(new SpriteTimelineBakeTarget(asset, skin)));
-            Assert.IsFalse(SpriteTimelineBaker.IsStale(asset));
+            Assert.IsNotNull(variant.Output.FindClip("mix"));
         }
 
         #endregion
@@ -199,7 +183,16 @@ namespace Cocoa.Lib.Editor.Tests
             return variant;
         }
 
-        //== 프레임 f 1 위에 프레임 f 2 를 2 픽셀 옮겨 겹친 100 ms 타임라인. f 1 이 스킨에서 빨강이라 기본·스킨 결과 그림이 다릅니다.
+        private SpriteTimelineAsset CreateTimeline(SpriteSheetAsset sheet)
+        {
+            SpriteTimelineAsset asset = ScriptableObject.CreateInstance<SpriteTimelineAsset>();
+            asset.Sheet = sheet;
+            asset.Timelines.Add(MakeTimeline());
+            AssetDatabase.CreateAsset(asset, _folder + "/timeline.asset");
+            return asset;
+        }
+
+        //== 프레임 f 1 위에 프레임 f 2 를 2 픽셀 옮겨 겹친 100 ms 타임라인. f 1 이 스킨에서 빨강이라 변형 결과에서 색이 바뀝니다.
         private static SpriteTimeline MakeTimeline()
         {
             SpriteTimeline timeline = new SpriteTimeline { name = "mix", loop = true };

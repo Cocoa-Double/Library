@@ -177,10 +177,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         {
             public SpriteTimelineAsset Asset;
             public SpriteSheetAsset Sheet;
-
-            //== 재료 시트에서 이 굽기 대상이 만든 것이라 재료로 쓰면 안 되는 이름인지.
-            public Func<string, bool> OwnsFrame;
-            public Func<string, bool> OwnsClip;
             public Result Result;
             public readonly Dictionary<string, ClipSchedule> Schedules = new Dictionary<string, ClipSchedule>(StringComparer.Ordinal);
             public readonly HashSet<string> WarningKeys = new HashSet<string>(StringComparer.Ordinal);
@@ -208,18 +204,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// <summary>타임라인을 구간으로 나눕니다. 실패하면 Error 가 채워집니다.</summary>
         public static Result Resolve(SpriteTimelineAsset asset, SpriteTimeline timeline)
         {
-            return asset != null
-                ? Resolve(asset, timeline, asset.Sheet, asset.OwnsFrame, asset.OwnsClip)
-                : Resolve(null, timeline, null, null, null);
-        }
-
-        /// <summary>
-        /// 재료 시트를 따로 주고 타임라인을 구간으로 나눕니다. 스킨 쌍 굽기가 씁니다.
-        /// ownsFrame, ownsClip 은 재료 시트에서 굽는 대상 자신이 만든 이름이라 재료로 쓰면 안 되는지 알려 주며, null 이면 모두 쓸 수 있습니다.
-        /// </summary>
-        public static Result Resolve(SpriteTimelineAsset asset, SpriteTimeline timeline, SpriteSheetAsset sheet, Func<string, bool> ownsFrame, Func<string, bool> ownsClip)
-        {
             Result result = new Result();
+            SpriteSheetAsset sheet = asset != null ? asset.Sheet : null;
             if (sheet == null)
             {
                 result.Error = "시트가 지정되지 않았습니다.";
@@ -232,7 +218,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return result;
             }
 
-            Context context = new Context { Asset = asset, Sheet = sheet, Result = result, OwnsFrame = ownsFrame, OwnsClip = ownsClip };
+            Context context = new Context { Asset = asset, Sheet = sheet, Result = result };
             List<SpriteTimelineLayer> layers = timeline.layers ?? new List<SpriteTimelineLayer>();
 
             //== 1. 블록마다 재료(애니메이션 시간표나 프레임)를 찾고, 레이어 안에서 겹치는 블록을 알립니다.
@@ -578,7 +564,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             if (block.kind == SpriteTimelineBlockKind.Frame)
             {
-                if (context.OwnsFrame != null && context.OwnsFrame(name))
+                if (context.Asset.OwnsFrame(name))
                 {
                     context.Warn("own-frame:" + name, $"프레임 '{name}' 은 이 타임라인 에셋이 만든 것이라 재료로 쓸 수 없습니다.");
                     return source;
@@ -593,7 +579,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return source;
             }
 
-            if (context.OwnsClip != null && context.OwnsClip(name))
+            if (context.Asset.OwnsClip(name))
             {
                 context.Warn("own-clip:" + name, $"애니메이션 '{name}' 은 이 타임라인 에셋이 만든 것이라 재료로 쓸 수 없습니다.");
                 return source;
@@ -612,7 +598,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     for (int step = 0; step < schedule.StepCount; step++)
                     {
                         SpriteFrame frame = schedule.Frames[step];
-                        if (frame != null && context.OwnsFrame != null && context.OwnsFrame(frame.name))
+                        if (frame != null && context.Asset.OwnsFrame(frame.name))
                         {
                             context.Warn("own-frame:" + frame.name, $"애니메이션 '{name}' 의 프레임 '{frame.name}' 은 이 타임라인 에셋이 만든 것이라 재료로 쓸 수 없습니다.");
                             schedule.Frames[step] = null;

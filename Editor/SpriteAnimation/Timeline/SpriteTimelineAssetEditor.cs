@@ -32,7 +32,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private bool _showLargeData;
         private int _lastDirtyCount = -1;
         private SpriteSheetBaker.Report _lastReport;
-        private readonly SpriteTimelineSkinsGui _skinsGui = new SpriteTimelineSkinsGui();
 
         #endregion
 
@@ -131,13 +130,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
             }
 
-            EditorGUILayout.Space();
-            if (_skinsGui.Draw(asset))
-            {
-                serializedObject.Update();
-                RefreshStatus();
-            }
-
             //== 원본 데이터는 접어 두고, 필요할 때만 봅니다. 구운 결과 목록은 고치지 않습니다.
             _showData = EditorGUILayout.Foldout(_showData, "원본 데이터 (타임라인, 구운 결과)", true);
             if (_showData)
@@ -212,7 +204,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             _isStale = SpriteTimelineBaker.IsStale((SpriteTimelineAsset)target);
             _emptyTimelineCount = SpriteTimelineBaker.CountEmptyTimelines((SpriteTimelineAsset)target);
-            _skinsGui.Refresh((SpriteTimelineAsset)target);
             Repaint();
         }
 

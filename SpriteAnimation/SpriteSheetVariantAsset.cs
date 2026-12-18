@@ -17,8 +17,9 @@ namespace Cocoa.Lib.SpriteAnimation
     /// 원본 시트를 다시 굽거나 가져오면 이 에셋도 자동으로 다시 굽습니다(한 번이라도 구운 뒤).
     /// </para>
     /// <para>
-    /// 결과 시트에는 이 에셋이 넣은 프레임과 애니메이션 말고 다른 것(예: 타임라인 스킨 쌍의 결과)도 함께 들어갈 수 있으며, 다시 구울 때 그것들은 건드리지 않습니다.
-    /// 원본 시트에 타임라인 에셋이 넣은 결과는 기본으로 옮기지 않습니다. 같은 타임라인을 스킨 시트에도 구우려면 타임라인 에셋의 스킨 목록에 "이 결과 시트" 를 더하세요.
+    /// 원본 시트에 타임라인 에셋이 구워 넣은 프레임과 애니메이션도 기본으로 함께 옮깁니다(IncludeTimelineOutputs). 그래서 스킨 흐름은
+    /// "타임라인을 기본 시트에 굽기 → 그 시트를 원본으로 하는 변형 에셋이 색만 바꿔 스킨 시트 만들기" 이고, 타임라인을 다시 구우면 변형도 이어서 다시 굽습니다.
+    /// 결과 시트에는 이 에셋이 넣은 프레임과 애니메이션 말고 다른 것도 함께 들어갈 수 있으며, 다시 구울 때 그것들은 건드리지 않습니다.
     /// </para>
     /// <para>실행 중에는 데이터만 담고 아무 일도 하지 않습니다.</para>
     /// </remarks>
@@ -33,8 +34,9 @@ namespace Cocoa.Lib.SpriteAnimation
         [Tooltip("결과를 넣을 시트. 원본과 달라야 합니다. 인스펙터의 '결과 시트 만들기' 로 만들 수 있습니다.")]
         [SerializeField] private SpriteSheetAsset _output;
 
-        [Tooltip("원본 시트에 타임라인 에셋이 넣은 프레임과 애니메이션도 색을 바꿔 옮깁니다. 타임라인의 스킨 목록으로 다시 굽는 대신 결과만 옮기고 싶을 때 켭니다. 켜면 그 타임라인 이름은 스킨 쌍과 겹쳐 굽기가 실패합니다.")]
-        [SerializeField] private bool _includeTimelineOutputs;
+        //== 새 에셋은 켠 상태로 만듭니다. 이미 저장된 에셋의 값(false 포함)은 그대로 읽습니다.
+        [Tooltip("원본 시트에 타임라인 에셋이 구워 넣은 프레임과 애니메이션도 색을 바꿔 옮깁니다(기본 켬). 끄면 원본 시트의 타임라인 결과와, 그 결과 프레임을 쓰는 애니메이션을 옮기지 않습니다.")]
+        [SerializeField] private bool _includeTimelineOutputs = true;
 
         [Tooltip("색 바꾸기 규칙. 위에서부터 보고, 한 픽셀에는 처음 맞는 규칙 하나만 적용합니다.")]
         [SerializeField] private List<SpriteColorSwapRule> _colorRules = new List<SpriteColorSwapRule>();
@@ -81,7 +83,7 @@ namespace Cocoa.Lib.SpriteAnimation
             set { _output = value; }
         }
 
-        /// <summary>원본 시트의 타임라인 결과도 옮길지.</summary>
+        /// <summary>원본 시트의 타임라인 결과도 옮길지. 새 에셋의 기본값은 true 입니다.</summary>
         public bool IncludeTimelineOutputs
         {
             get { return _includeTimelineOutputs; }

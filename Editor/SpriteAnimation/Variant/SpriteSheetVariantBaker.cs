@@ -20,14 +20,15 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
     /// </para>
     /// <para>
     /// 소유: 결과 프레임의 스프라이트는 이 변형 에셋의 하위 에셋이고, 결과 애니메이션은 소유 목록(이름)으로 확인합니다. 다시 구울 때 이 변형이 넣은 것만 바꾸고,
-    /// 결과 시트의 다른 프레임·애니메이션(타임라인 스킨 쌍의 결과 등)은 그대로 둡니다. 텍스처는 임포터 userData 의 "cocoalib.variant:에셋GUID" 표시가 있어야 이 에셋의 것입니다.
+    /// 결과 시트의 다른 프레임·애니메이션(손으로 더한 것 등)은 그대로 둡니다. 텍스처는 임포터 userData 의 "cocoalib.variant:에셋GUID" 표시가 있어야 이 에셋의 것입니다.
     /// 에셋을 복제하면 GUID 가 달라 물려받은 소유 기록을 버립니다.
     /// </para>
     /// <para>
     /// 결과 텍스처의 임포트 설정(필터, 압축, sRGB, 알파 투명, 플랫폼별 형식)은 원본 텍스처와 같게 맞추며, 굽을 때마다 다시 맞춥니다. 결과 시트에는 원본 시트의 그리기 설정(필터, PPU, 도트)만 옮깁니다(원본 경로는 옮기지 않음).
     /// </para>
     /// <para>
-    /// 자동 다시 굽기: 원본 시트가 구워지거나 가져와지면(SpriteSheetRebakeChain) 한 번이라도 구운 변형 에셋 중 낡은 것을 다시 굽고, 이어서 결과 시트를 재료로 쓰는 타임라인 스킨 쌍을 굽습니다.
+    /// 자동 다시 굽기: 원본 시트가 구워지거나 가져와지면(SpriteSheetRebakeChain) 한 번이라도 구운 변형 에셋 중 낡은 것을 다시 굽습니다.
+    /// 원본 시트의 타임라인을 다시 구워도(SpriteTimelineBaker.Bake) 같은 연쇄로 이어서 다시 굽습니다. 결과 시트를 원본으로 쓰는 변형이 또 있으면 그것도 차례로 굽습니다.
     /// 요약에는 원본 텍스처의 의존 해시(파일 내용과 임포트 설정)가 들어가므로 텍스처만 바뀌어도 낡은 것으로 봅니다.
     /// </para>
     /// <para>
@@ -245,10 +246,10 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             builder.Append("|draw:").Append(settings.filterMode).Append(',').Append(FormatFloat(settings.pixelsPerUnit)).Append(',').Append(settings.pixelArt ? '1' : '0');
 
             //== 요약은 목록을 직접 훑으므로 시트의 이름 캐시(재생용 시간표 포함)를 비우지 않습니다. 플레이 중 인스펙터가 불러도 재생에 영향이 없습니다.
-            List<SpriteTimelineBakeTarget> timelineTargets = variant.IncludeTimelineOutputs ? null : SpriteTimelineBaker.FindTargetsForOutput(source);
+            List<SpriteTimelineAsset> timelineOwners = variant.IncludeTimelineOutputs ? null : SpriteTimelineBaker.FindAssetsFor(source);
             List<string> texturePaths = new List<string>();
             HashSet<string> excludedFrames = new HashSet<string>(StringComparer.Ordinal);
-            foreach (SpriteFrame frame in CollectFrames(source, timelineTargets, excludedFrames))
+            foreach (SpriteFrame frame in CollectFrames(source, timelineOwners, excludedFrames))
             {
                 builder.Append("|F").Append(frame.name).Append(':');
                 Sprite sprite = frame.sprite;
@@ -283,7 +284,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
             }
 
-            foreach (SpriteClip clip in CollectClips(source, timelineTargets, excludedFrames, null))
+            foreach (SpriteClip clip in CollectClips(source, timelineOwners, excludedFrames, null))
             {
                 builder.Append("|C").Append(JsonUtility.ToJson(clip));
             }
@@ -359,7 +360,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         #region Public API - Bake
 
-        /// <summary>변형 에셋을 굽습니다. 성공하면 결과 시트를 재료로 쓰는 타임라인 스킨 쌍(과 이어지는 변형)도 다시 굽습니다.</summary>
+        /// <summary>변형 에셋을 굽습니다. 성공하면 결과 시트에 기대는 것(결과 시트를 대상으로 하는 타임라인, 결과 시트를 원본으로 쓰는 변형)도 이어서 다시 굽습니다.</summary>
         public static SpriteSheetBaker.Report Bake(SpriteSheetVariantAsset variant)
         {
             SpriteSheetBaker.Report report = new SpriteSheetBaker.Report();
@@ -537,10 +538,10 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return counts;
             }
 
-            List<SpriteTimelineBakeTarget> timelineTargets = variant.IncludeTimelineOutputs ? null : SpriteTimelineBaker.FindTargetsForOutput(source);
+            List<SpriteTimelineAsset> timelineOwners = variant.IncludeTimelineOutputs ? null : SpriteTimelineBaker.FindAssetsFor(source);
             Dictionary<Texture2D, TexturePixels> textures = new Dictionary<Texture2D, TexturePixels>();
             HashSet<(Texture2D, int, int, int, int)> seen = new HashSet<(Texture2D, int, int, int, int)>();
-            foreach (SpriteFrame frame in CollectFrames(source, timelineTargets))
+            foreach (SpriteFrame frame in CollectFrames(source, timelineOwners))
             {
                 Sprite sprite = frame.sprite;
                 if (sprite == null || sprite.texture == null || !SpriteColorSwap.MatchesFrame(frameFilter, frame.name))
@@ -589,14 +590,14 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             PreviewCache.Clear();
         }
 
-        /// <summary>원본에서 옮길 프레임. 이름이 없는 프레임과, 설정에 따라 타임라인 결과 프레임을 뺍니다. timelineTargets 가 null 이면 타임라인 결과도 옮깁니다.</summary>
-        internal static List<SpriteFrame> CollectFrames(SpriteSheetAsset source, List<SpriteTimelineBakeTarget> timelineTargets)
+        /// <summary>원본에서 옮길 프레임. 이름이 없는 프레임과, 설정에 따라 타임라인 결과 프레임을 뺍니다. timelineOwners 가 null 이면 타임라인 결과도 옮깁니다.</summary>
+        internal static List<SpriteFrame> CollectFrames(SpriteSheetAsset source, List<SpriteTimelineAsset> timelineOwners)
         {
-            return CollectFrames(source, timelineTargets, null);
+            return CollectFrames(source, timelineOwners, null);
         }
 
         /// <summary>CollectFrames 와 같고, 타임라인 결과라 뺀 프레임 이름을 excluded 에 모읍니다(null 이면 모으지 않음).</summary>
-        internal static List<SpriteFrame> CollectFrames(SpriteSheetAsset source, List<SpriteTimelineBakeTarget> timelineTargets, HashSet<string> excluded)
+        internal static List<SpriteFrame> CollectFrames(SpriteSheetAsset source, List<SpriteTimelineAsset> timelineOwners, HashSet<string> excluded)
         {
             List<SpriteFrame> frames = new List<SpriteFrame>();
             HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
@@ -607,7 +608,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     continue;
                 }
 
-                if (timelineTargets != null && SpriteTimelineBaker.IsTimelineOutputFrame(timelineTargets, frame))
+                if (timelineOwners != null && SpriteTimelineBaker.IsTimelineOutputFrame(timelineOwners, frame))
                 {
                     excluded?.Add(frame.name);
                     continue;
@@ -620,16 +621,16 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         }
 
         /// <summary>원본에서 옮길 애니메이션. 이름이 없거나 겹치는 것과, 설정에 따라 타임라인 결과 애니메이션을 뺍니다.</summary>
-        internal static List<SpriteClip> CollectClips(SpriteSheetAsset source, List<SpriteTimelineBakeTarget> timelineTargets)
+        internal static List<SpriteClip> CollectClips(SpriteSheetAsset source, List<SpriteTimelineAsset> timelineOwners)
         {
-            return CollectClips(source, timelineTargets, null, null);
+            return CollectClips(source, timelineOwners, null, null);
         }
 
         /// <summary>
         /// CollectClips 와 같고, 뺀 프레임(excludedFrames, 타임라인 결과 프레임)을 칸에 쓰는 애니메이션도 뺍니다. 옮기면 결과 시트에서 빈 칸이 되기 때문입니다.
         /// 뺄 때마다 warnings 에 이유를 더합니다(null 이면 더하지 않음).
         /// </summary>
-        internal static List<SpriteClip> CollectClips(SpriteSheetAsset source, List<SpriteTimelineBakeTarget> timelineTargets, HashSet<string> excludedFrames, List<string> warnings)
+        internal static List<SpriteClip> CollectClips(SpriteSheetAsset source, List<SpriteTimelineAsset> timelineOwners, HashSet<string> excludedFrames, List<string> warnings)
         {
             List<SpriteClip> clips = new List<SpriteClip>();
             HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
@@ -640,7 +641,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     continue;
                 }
 
-                if (timelineTargets != null && SpriteTimelineBaker.IsTimelineOutputClip(timelineTargets, clip.name))
+                if (timelineOwners != null && SpriteTimelineBaker.IsTimelineOutputClip(timelineOwners, clip.name))
                 {
                     continue;
                 }
@@ -648,7 +649,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 string excludedFrame = FindExcludedFrame(clip, excludedFrames);
                 if (excludedFrame != null)
                 {
-                    warnings?.Add($"애니메이션 '{clip.name}' 이 타임라인 결과 프레임 '{excludedFrame}' 을 써서 옮기지 않았습니다. 옮기려면 '타임라인 결과 포함' 을 켜세요.");
+                    warnings?.Add($"애니메이션 '{clip.name}' 이 타임라인 결과 프레임 '{excludedFrame}' 을 써서 옮기지 않았습니다. 옮기려면 'Include Timeline Outputs' 를 켜세요.");
                     continue;
                 }
 
@@ -697,10 +698,10 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             source.MarkDirty();
             output.MarkDirty();
 
-            List<SpriteTimelineBakeTarget> timelineTargets = variant.IncludeTimelineOutputs ? null : SpriteTimelineBaker.FindTargetsForOutput(source);
+            List<SpriteTimelineAsset> timelineOwners = variant.IncludeTimelineOutputs ? null : SpriteTimelineBaker.FindAssetsFor(source);
             HashSet<string> excludedFrames = new HashSet<string>(StringComparer.Ordinal);
-            List<SpriteFrame> frames = CollectFrames(source, timelineTargets, excludedFrames);
-            List<SpriteClip> clips = CollectClips(source, timelineTargets, excludedFrames, report.Warnings);
+            List<SpriteFrame> frames = CollectFrames(source, timelineOwners, excludedFrames);
+            List<SpriteClip> clips = CollectClips(source, timelineOwners, excludedFrames, report.Warnings);
 
             //== 1. 원본 텍스처마다 결과 텍스처를 만들고, 프레임마다 규칙을 적용해 같은 자리에 씁니다.
             Dictionary<Texture2D, int> pageByTexture = new Dictionary<Texture2D, int>();
@@ -841,7 +842,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
         }
 
-        //== 결과 시트에서 이 변형이 넣은 프레임·애니메이션을 빼고, 원본 순서대로 새 결과를 앞에 넣습니다. 다른 것(타임라인 스킨 쌍 결과 등)은 뒤에 그대로 둡니다.
+        //== 결과 시트에서 이 변형이 넣은 프레임·애니메이션을 빼고, 원본 순서대로 새 결과를 앞에 넣습니다. 다른 것(손으로 더한 것 등)은 뒤에 그대로 둡니다.
         //== 남의 것과 이름이 겹치는 프레임·애니메이션은 덮어쓰지 않고 알립니다.
         private static void UpdateOutput(SpriteSheetVariantAsset variant, string variantPath, SpriteSheetAsset source, SpriteSheetAsset output, List<SpriteFrame> frames, List<SpriteClip> clips,
             Dictionary<SpriteFrame, Slot> slotByFrame, SpriteSheetBaker.Report report)

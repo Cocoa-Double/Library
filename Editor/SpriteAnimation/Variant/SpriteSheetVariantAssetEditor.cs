@@ -301,7 +301,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             if (_previewFrames == null || framesKey != _previewFramesKey)
             {
                 _previewFramesKey = framesKey;
-                _previewFrames = SpriteSheetVariantBaker.CollectFrames(source, variant.IncludeTimelineOutputs ? null : SpriteTimelineBaker.FindTargetsForOutput(source));
+                _previewFrames = SpriteSheetVariantBaker.CollectFrames(source, variant.IncludeTimelineOutputs ? null : SpriteTimelineBaker.FindAssetsFor(source));
                 _previewNames = new GUIContent[_previewFrames.Count];
                 for (int i = 0; i < _previewNames.Length; i++)
                 {

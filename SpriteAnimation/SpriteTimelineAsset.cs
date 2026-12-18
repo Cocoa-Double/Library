@@ -19,11 +19,6 @@ namespace Cocoa.Lib.SpriteAnimation
     /// 소유는 이름과 함께 "결과를 넣은 시트(Baked Sheet)" 와 "이 에셋의 GUID" 로 확인하므로, 에셋을 복제하거나 대상 시트를 바꿔도 다른 시트의 이름을 자기 것으로 여기지 않습니다.
     /// 시트를 다시 굽거나 가져오면 이 에셋이 만든 프레임은 그대로 남고, 타임라인도 자동으로 다시 굽습니다.
     /// </para>
-    /// <para>
-    /// 스킨: Skins 에 "재료 시트 → 결과 시트" 쌍을 더하면 같은 타임라인 정의를 쌍마다 따로 굽습니다. 스킨 시트(SpriteSheetVariantAsset 의 결과)마다 타임라인 에셋을 복제하지 않아도 되므로
-    /// 타임라인을 고치면 모든 스킨에 함께 반영됩니다. 쌍마다 소유 기록과 텍스처를 따로 가져 한쪽을 다시 구워도 다른 쪽은 그대로입니다.
-    /// 위의 Sheet 와 기록은 기본 쌍(재료 = 결과 = Sheet)이며 예전과 똑같이 동작합니다. 스킨 목록이 비어 있으면 예전과 같습니다.
-    /// </para>
     /// </remarks>
     [CreateAssetMenu(fileName = "SpriteTimeline", menuName = "Cocoa/Lib/Sprite Timeline", order = 213)]
     public sealed class SpriteTimelineAsset : ScriptableObject
@@ -53,9 +48,6 @@ namespace Cocoa.Lib.SpriteAnimation
         [SerializeField] private List<string> _ownedFrames = new List<string>();
 
         [SerializeField] private List<string> _ownedClips = new List<string>();
-
-        [Tooltip("같은 타임라인을 다른 시트(스킨)에도 굽는 쌍 목록. 비우면 위의 Sheet 에만 굽습니다.")]
-        [SerializeField] private List<SpriteTimelineSkin> _skins = new List<SpriteTimelineSkin>();
 
         #endregion
 
@@ -134,32 +126,18 @@ namespace Cocoa.Lib.SpriteAnimation
             get { return _ownedClips; }
         }
 
-        /// <summary>스킨 쌍 목록. 기본 쌍(Sheet)은 들어 있지 않습니다.</summary>
-        public List<SpriteTimelineSkin> Skins
-        {
-            get
-            {
-                if (_skins == null)
-                {
-                    _skins = new List<SpriteTimelineSkin>();
-                }
-
-                return _skins;
-            }
-        }
-
         #endregion
 
         #region Unity Messages
 
         private void OnEnable()
         {
-            InvalidateCaches();
+            InvalidateOwnedCache();
         }
 
         private void OnValidate()
         {
-            InvalidateCaches();
+            InvalidateOwnedCache();
         }
 
         #endregion
@@ -239,39 +217,10 @@ namespace Cocoa.Lib.SpriteAnimation
             return removed;
         }
 
-        /// <summary>소유 이름 캐시를 비웁니다(스킨 쌍 포함). Undo 나 에디터 도구가 목록을 직접 바꾼 뒤 부릅니다.</summary>
+        /// <summary>소유 이름 캐시를 비웁니다. Undo 나 에디터 도구가 목록을 직접 바꾼 뒤 부릅니다.</summary>
         public void InvalidateCaches()
         {
             InvalidateOwnedCache();
-            if (_skins == null)
-            {
-                return;
-            }
-
-            for (int i = 0; i < _skins.Count; i++)
-            {
-                _skins[i]?.InvalidateCaches();
-            }
-        }
-
-        /// <summary>id 가 같은 스킨 쌍. 없으면 null.</summary>
-        public SpriteTimelineSkin FindSkin(string skinId)
-        {
-            if (string.IsNullOrEmpty(skinId) || _skins == null)
-            {
-                return null;
-            }
-
-            for (int i = 0; i < _skins.Count; i++)
-            {
-                SpriteTimelineSkin skin = _skins[i];
-                if (skin != null && string.Equals(skin.id, skinId, StringComparison.Ordinal))
-                {
-                    return skin;
-                }
-            }
-
-            return null;
         }
 
         #endregion
@@ -286,186 +235,6 @@ namespace Cocoa.Lib.SpriteAnimation
 
         private void EnsureOwnedCache()
         {
-            if (_ownedFrameSet == null)
-            {
-                _ownedFrameSet = new HashSet<string>(_ownedFrames, StringComparer.Ordinal);
-            }
-
-            if (_ownedClipSet == null)
-            {
-                _ownedClipSet = new HashSet<string>(_ownedClips, StringComparer.Ordinal);
-            }
-        }
-
-        #endregion
-    }
-
-    /// <summary>
-    /// 타임라인 에셋의 스킨 쌍 하나입니다. 재료 시트에서 블록의 애니메이션·프레임을 찾아 겹치고, 결과를 결과 시트에 넣습니다.
-    /// 소유 기록(결과 시트, 소유 이름, 요약, 텍스처)은 쌍마다 따로라 다른 쌍이나 기본 쌍과 섞이지 않습니다.
-    /// </summary>
-    /// <remarks>
-    /// 보통 재료 시트와 결과 시트는 같은 스킨 시트입니다(변형 에셋이 옮긴 원본 애니메이션을 재료로, 겹친 결과도 같은 시트에). 재료 시트를 비우면 결과 시트를 재료로 씁니다.
-    /// 결과 시트는 기본 Sheet 나 다른 쌍의 결과 시트와 달라야 합니다. id 는 텍스처 표시와 스프라이트 이름에 쓰이므로 만든 뒤 바꾸지 마세요.
-    /// </remarks>
-    [Serializable]
-    public sealed class SpriteTimelineSkin
-    {
-        #region Fields
-
-        [Tooltip("쌍을 구분하는 고유 값. 에디터가 만들며 바꾸지 마세요.")]
-        public string id;
-
-        [Tooltip("표시용 이름. 구운 텍스처 파일 이름에도 쓰입니다. 비우면 결과 시트 이름.")]
-        public string name;
-
-        [Tooltip("재료 시트. 비우면 결과 시트를 재료로 씁니다.")]
-        public SpriteSheetAsset materialSheet;
-
-        [Tooltip("결과를 넣을 시트(보통 스킨 시트).")]
-        public SpriteSheetAsset outputSheet;
-
-        [Tooltip("이 쌍이 구운 텍스처. 에디터 굽기 도구가 채웁니다.")]
-        public List<Texture2D> pages = new List<Texture2D>();
-
-        //== 마지막으로 구웠을 때의 요약, 결과를 넣은 시트, 소유 이름. 기본 쌍의 같은 이름 필드와 뜻이 같습니다.
-        [SerializeField] private string _bakedSignature;
-        [SerializeField] private SpriteSheetAsset _bakedSheet;
-        [SerializeField] private List<string> _ownedFrames = new List<string>();
-        [SerializeField] private List<string> _ownedClips = new List<string>();
-
-        [NonSerialized] private HashSet<string> _ownedFrameSet;
-        [NonSerialized] private HashSet<string> _ownedClipSet;
-
-        #endregion
-
-        #region Properties
-
-        /// <summary>실제로 재료를 읽을 시트. 재료 시트가 비어 있으면 결과 시트입니다.</summary>
-        public SpriteSheetAsset MaterialSheet
-        {
-            get { return materialSheet != null ? materialSheet : outputSheet; }
-        }
-
-        /// <summary>표시 이름. 비어 있으면 결과 시트 이름, 그것도 없으면 id.</summary>
-        public string DisplayName
-        {
-            get
-            {
-                if (!string.IsNullOrEmpty(name))
-                {
-                    return name;
-                }
-
-                return outputSheet != null ? outputSheet.name : id;
-            }
-        }
-
-        /// <summary>마지막으로 구웠을 때의 요약. 에디터 굽기 도구가 씁니다.</summary>
-        public string BakedSignature
-        {
-            get { return _bakedSignature; }
-            set { _bakedSignature = value; }
-        }
-
-        /// <summary>결과를 마지막으로 넣은 시트. 없으면 null.</summary>
-        public SpriteSheetAsset BakedSheet
-        {
-            get { return _bakedSheet; }
-        }
-
-        /// <summary>이 쌍이 결과 시트에 넣은 프레임 이름.</summary>
-        public IReadOnlyList<string> OwnedFrames
-        {
-            get { return _ownedFrames; }
-        }
-
-        /// <summary>이 쌍이 결과 시트에 넣은 애니메이션 이름.</summary>
-        public IReadOnlyList<string> OwnedClips
-        {
-            get { return _ownedClips; }
-        }
-
-        #endregion
-
-        #region Public API
-
-        /// <summary>지금 결과 시트에서 이 이름의 애니메이션을 이 쌍이 만들었는지. 결과를 넣은 시트와 지금 결과 시트가 다르면 false.</summary>
-        public bool OwnsClip(string clipName)
-        {
-            if (clipName == null || _bakedSheet == null || _bakedSheet != outputSheet)
-            {
-                return false;
-            }
-
-            EnsureOwnedCache();
-            return _ownedClipSet.Contains(clipName);
-        }
-
-        /// <summary>지금 결과 시트에서 이 이름의 프레임을 이 쌍이 만들었는지(이름 기준).</summary>
-        public bool OwnsFrame(string frameName)
-        {
-            if (frameName == null || _bakedSheet == null || _bakedSheet != outputSheet)
-            {
-                return false;
-            }
-
-            EnsureOwnedCache();
-            return _ownedFrameSet.Contains(frameName);
-        }
-
-        /// <summary>굽기 결과를 기록합니다. 에디터 굽기 도구가 씁니다.</summary>
-        public void SetOwnedOutput(SpriteSheetAsset bakedSheet, IEnumerable<string> frames, IEnumerable<string> clips)
-        {
-            _bakedSheet = bakedSheet;
-            _ownedFrames.Clear();
-            _ownedFrames.AddRange(frames);
-            _ownedClips.Clear();
-            _ownedClips.AddRange(clips);
-            InvalidateCaches();
-        }
-
-        /// <summary>소유 기록(결과 시트, 소유 이름, 요약)을 지웁니다. 텍스처 목록은 지우지 않습니다.</summary>
-        public void ClearOwnedOutput()
-        {
-            _bakedSheet = null;
-            _bakedSignature = null;
-            _ownedFrames.Clear();
-            _ownedClips.Clear();
-            InvalidateCaches();
-        }
-
-        /// <summary>이 이름의 애니메이션을 소유 목록에서 뺍니다.</summary>
-        public bool ReleaseClip(string clipName)
-        {
-            bool removed = _ownedClips.Remove(clipName);
-            InvalidateCaches();
-            return removed;
-        }
-
-        /// <summary>소유 이름 캐시를 비웁니다.</summary>
-        public void InvalidateCaches()
-        {
-            _ownedFrameSet = null;
-            _ownedClipSet = null;
-        }
-
-        #endregion
-
-        #region Private Helpers
-
-        private void EnsureOwnedCache()
-        {
-            if (_ownedFrames == null)
-            {
-                _ownedFrames = new List<string>();
-            }
-
-            if (_ownedClips == null)
-            {
-                _ownedClips = new List<string>();
-            }
-
             if (_ownedFrameSet == null)
             {
                 _ownedFrameSet = new HashSet<string>(_ownedFrames, StringComparer.Ordinal);

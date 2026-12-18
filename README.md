@@ -49,7 +49,7 @@ https://github.com/Cocoa-Double/Library.git#v0.12.0
 | Network | `Cocoa.Lib.Network` | `CocoaLib.Network` | `NetworkClient`, `NetworkRequest`, `RetryPolicy`, `JwtAuthProvider`, `ReachabilityMonitor` |
 | Push | `Cocoa.Lib.Push` | `CocoaLib.Push` + SDK 별 | `PushManager`, `FirebaseMessagingProvider`, `UnityLocalNotifier`, `NetworkClientTokenSink` |
 | Animation (공통) | `Cocoa.Lib.Common` | `CocoaLib` | `IAnimationPlayer`, `AnimationHandle`, `AnimationEndReason` |
-| SpriteAnimation | `Cocoa.Lib.SpriteAnimation` | `CocoaLib`, `CocoaLib.SpriteAnimation.UI`, `CocoaLib.Editor` | `SpriteSheetAsset`, `SpriteSheetAnimator`, `SpriteSheetGraphic`, `SpriteAnimHandle`, `SpriteSheetVariantAsset`, `SpriteTimelineAsset`, Sprite Animation 창 |
+| SpriteAnimation | `Cocoa.Lib.SpriteAnimation` | `CocoaLib`, `CocoaLib.SpriteAnimation.UI`, `CocoaLib.Editor` | `SpriteSheetAsset`, `SpriteSheetAnimator`, `SpriteSheetGraphic`, `SpriteAnimHandle`, `SpriteSheetVariantAsset`, Sprite Animation 창 |
 | Spine | `Cocoa.Lib.Spine` | `CocoaLib.Spine` | `SpineAnimator`, `SpineHandle`, `SpineAdapter`, `SpineDiagnostics` |
 | Diagnostics | `Cocoa.Lib.Diagnostics` | `CocoaLib` (+ `CocoaLib.Diagnostics.Network`) | `CrashReporter`, `CrashReport`, `NetworkCrashLogSender` |
 | Reddot | `Cocoa.Lib.Reddot` | `CocoaLib`, `CocoaLib.Reddot.Unity`, `CocoaLib.Editor` | `ReddotManager`, `ReddotRegistry`, `ReddotBadge`, `ReddotAction`, Reddot Debugger 창 |
@@ -307,20 +307,19 @@ _animator.SwapSheet(_pinkSkin);   //== idle 2.3 초 지점이면 새 시트의 2
 - 규칙: 색 대응표(from → to, RGB 만 비교하고 알파는 원본 유지, 허용 오차 기본 0), 프레임 이름 패턴(쉼표로 여럿, `*` `?`, `!` 로 빼기), 영역(피벗 기준 픽셀 사각형, 포함·제외, 영역마다 프레임 패턴). 포함 영역이 하나라도 있는 규칙은 포함 영역 안만 바꾸며, 그 프레임에 맞는 포함 영역이 없으면 그 프레임은 바꾸지 않습니다(프레임 전체로 넓히지 않음. 프레임마다 다른 영역을 줄 때 빠진 프레임이 통째로 바뀌는 일을 막음). 한 픽셀에는 위에서부터 처음 맞는 규칙 하나만 적용하고, 판단은 언제나 원본 색으로 합니다. 머리카락처럼 같은 색을 쓰는 다른 부위는 제외 영역으로 뺍니다.
 - 인스펙터에서 원본 시트에 쓰인 색을 많이 쓰인 순으로 보고 눌러서 대응표에 더하거나, `7cb4d2>f2a0c0, 77a4ce>e890b8` 처럼 16 진수 쌍을 한꺼번에 넣을 수 있습니다. 미리보기는 원본과 결과를 나란히 보여 주고 고른 규칙의 영역을 겹쳐 그립니다.
 - 원본 시트를 다시 굽거나 가져오면 변형도 자동으로 다시 굽습니다(원본 텍스처 내용이 바뀐 것도 알아챔). 결과 시트의 굽기 버튼을 눌러도 변형 에셋을 굽습니다.
-- 원본에 타임라인이 넣은 결과는 기본으로 옮기지 않습니다. 같은 타임라인을 스킨 시트에도 구우려면 타임라인 에셋의 스킨 쌍에 결과 시트를 더하세요. 타임라인 결과 프레임을 칸에 쓰는 다른 애니메이션도 옮기지 않고 경고합니다.
 - 결과 시트를 바꿀 때 이전 결과를 남겨 두면 더는 관리하지 않으며, 그 스프라이트는 변형 에셋의 하위 에셋이라 다음 굽기에서 바뀌거나 사라질 수 있습니다.
 
-**타임라인을 여러 스킨에 굽기**
+**타임라인과 함께 쓰는 스킨 흐름**
 
-타임라인 에셋 하나에 "재료 시트 → 결과 시트" 스킨 쌍을 더하면 같은 타임라인 정의를 쌍마다 굽습니다(인스펙터나 타임라인 창의 `스킨 쌍`, `모두 굽기`). 스킨마다 타임라인 에셋을 복제하지 않아도 되므로 타임라인을 고치면 모든 스킨에 반영됩니다.
+타임라인(Sprite Timeline)으로 만든 애니메이션도 스킨 시트에 들어가게 하려면, 타임라인을 기본 시트에 굽고 그 시트를 원본으로 하는 변형 에셋을 둡니다.
 
-- 기본 쌍(에셋의 Sheet)은 예전과 똑같이 동작하고, 스킨 쌍 목록이 비면 예전과 같습니다. 기존 에셋은 열기만 해서는 다시 굽기 필요로 바뀌지 않습니다.
-- 쌍마다 소유 기록(결과 시트, 프레임·애니메이션 이름, 요약)과 텍스처("에셋이름_스킨이름_0.png", 표시 `cocoalib.timeline:에셋GUID#쌍id`), 스프라이트(이름 앞 `@쌍id:`)가 따로라 한쪽을 다시 구워도 다른 쪽은 그대로입니다.
-- 재료 시트를 비우면 결과 시트를 재료로 씁니다(변형 에셋의 결과 시트에 원본 애니메이션이 옮겨져 있으므로 보통 이렇게 씁니다). 결과 시트는 기본 Sheet 나 다른 쌍과 달라야 합니다.
-- 순서: 원본 시트 → 기본 쌍 → 변형 에셋 → 변형 결과 시트를 재료로 쓰는 스킨 쌍. 원본을 다시 가져오면 이 순서로 한 번에 다시 굽습니다(한 번이라도 구운 것만). 같은 시트는 줄에 한 번만 들어가고, 한 연쇄에서 같은 시트를 4 번 넘게 처리하면 순환으로 보고 멈춥니다.
-- `모두 굽기` 는 기본 쌍을 먼저 굽고, 스킨 쌍은 그 연쇄로 이미 최신이 되었으면 다시 굽지 않습니다.
-- 재료 시트가 같은 에셋의 다른 쌍(기본 쌍 포함)의 결과 시트이면 그 쌍이 넣은 결과는 재료로 쓰지 않습니다. 타임라인 이름은 `@` 로 시작할 수 없습니다(스킨 쌍 스프라이트 표시).
-- 타임라인 에셋을 복제하면 물려받은 기록을 버리고 자동으로 굽지 않습니다. 복제본의 스킨 쌍이 원본과 같은 결과 시트를 가리키면 굽기가 이유를 알리고 실패하니 결과 시트를 새로 지정하세요.
+1. 재료 시트(예: `Neko_parts`)에 타임라인 에셋을 굽습니다. 타임라인 결과(`idle`, `groom_paw` 등)가 재료 시트에 들어갑니다.
+2. 같은 시트를 `Source` 로 하는 변형 에셋을 만들고 색 규칙을 넣어 굽습니다. 변형은 원본 시트의 타임라인 결과 프레임·애니메이션까지 색만 바꿔 결과 시트에 옮깁니다(`Include Timeline Outputs`, 새 에셋은 기본 켬. 이미 저장된 에셋의 값은 그대로).
+3. 실행 중에는 `animator.SwapSheet(스킨 시트)` 로 갈아입힙니다.
+
+- 타임라인을 다시 구우면 그 시트를 원본으로 쓰는 변형도 이어서 다시 굽고, 원본 시트를 다시 가져오면 "시트 → 타임라인 → 변형" 순서로 한 번에 다시 굽습니다(`SpriteSheetRebakeChain`, 한 번이라도 구운 것만). 같은 시트는 줄에 한 번만 들어가고, 한 연쇄에서 같은 시트를 4 번 넘게 처리하면 순환으로 보고 멈춥니다.
+- `Include Timeline Outputs` 를 끄면 원본 시트의 타임라인 결과와, 그 결과 프레임을 칸에 쓰는 애니메이션을 옮기지 않고 경고합니다.
+- 타임라인 에셋을 복제하면 물려받은 기록을 버리고 자동으로 굽지 않습니다(원본과 같은 시트에서 이름이 충돌하므로). 시트나 타임라인 이름을 바꾼 뒤 구우세요.
 
 **Spine 과 같은 코드로 재생하기**
 
