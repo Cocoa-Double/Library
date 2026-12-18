@@ -379,6 +379,7 @@ player.Play("attack").OnEvent("hit", Hit).OnComplete(ReturnToIdle);
   - 끌기 계산(커서 이동 → 가장자리 붙이기 → 영역 안으로)은 두 모드가 같고, 결과를 창 위치에 쓰는지 Transform 에 쓰는지만 다릅니다.
 - 끌기: `DesktopDragHandle` 을 캐릭터에 붙이면, 클릭을 받는 상태에서 캐릭터를 누르고 4 픽셀(배율 반영) 넘게 움직일 때 끌기가 시작됩니다. 그보다 적게 움직이고 놓으면 `Clicked`. 코드로는 `DesktopWindow.Current.BeginDrag(target)`. 버튼과 커서는 운영체제에서 직접 읽어 입력 설정과 무관합니다. 놓을 때 화면 가장자리와 작업 영역(작업 표시줄 위쪽)에 배율에 맞춘 거리 안이면 붙습니다. CharacterWindow 에서 창보다 캐릭터가 작으면 `Content Bounds` 에 캐릭터 Transform 을 넣어, 투명한 창 여백이 아니라 캐릭터 렌더러 경계가 붙게 하세요. 화면 밖이나 모니터 사이 빈 곳에 놓으면 가장 가까운 모니터 작업 영역 안으로 밀어 넣습니다.
 - 위치 기억: 모니터 배치(사각형과 DPI)마다 위치를 따로 기억합니다. 노트북을 외부 모니터에서 떼었다 다시 붙이면 그 배치의 위치로 돌아갑니다. 기억한 위치가 보이지 않으면 보이는 모니터 안으로, 그것도 없으면 주 모니터 아래 가운데로 옮깁니다. Overlay 위치는 대상 하나(`RememberedOverlayTarget`)만 기억합니다. 대상은 `Overlay Drag Target`, 없으면 마지막으로 끈 대상, 그것도 없으면 씬의 첫 `DesktopDragHandle` 대상입니다. 시작할 때 확실히 복원하려면 `Overlay Drag Target` 을 지정하세요. 트레이의 `위치 초기화`(또는 `ResetPosition()`)는 주 모니터 기본 자리로 되돌립니다.
+- 배치 완료: 창 배치(크기·위치 적용, 스타일 재적용, Overlay 기억 대상 복원)가 끝날 때마다 `LayoutCompleted` 가 옵니다. 처음 적용, 모니터 배치 변경, 모드·영역·창 크기 같은 설정 변경 모두입니다. 배치가 끝나기 전에 다른 배치가 시작되면 마지막 배치만 알립니다. 늦게 구독했다면 `IsLayoutReady`(처음 배치가 끝났고 지금 배치 중이 아님)로 확인하세요. 에디터 모의와 다른 플랫폼에서도 같은 순서로 오며, 이때는 배치가 바로 끝나므로 설정을 바꾼 호출 안에서 옵니다. 캐릭터를 작업 영역 기준으로 세우는 코드는 여기서 부르면 됩니다.
 - 트레이: 전용 백그라운드 스레드의 메시지 루프가 아이콘과 메뉴를 띄웁니다(메뉴가 떠 있어도 게임이 멈추지 않음). 메인 스레드는 0.25 초마다 항목의 체크·활성 함수를 평가해 바뀌었을 때만 메뉴 사본을 넘기고, 클릭은 다음 프레임 메인 스레드에서 실행합니다. 탐색기가 다시 시작되면 아이콘을 다시 등록하고, 종료 때 아이콘을 지웁니다.
 - 자동 실행: `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 에 따옴표로 감싼 실행 파일 경로를 씁니다(관리자 권한 불필요). 시작할 때 저장본을 실제로 읽었으면 설정에 맞춰 다시 써서 앱을 옮겨도 경로가 맞습니다. 저장을 켠 상태에서 저장본이 전혀 없는 진짜 첫 실행이면 인스펙터 기본값이 켬일 때만 등록합니다(끔이면 설치 프로그램이 등록한 값을 지우지 않도록 레지스트리를 따름). 저장을 껐거나 저장본이 손상됐으면 레지스트리를 지우지 않고 그 상태를 설정으로 읽어 옵니다. 제품 이름(값 이름)이 바뀌면 예전 이름의 값을 지웁니다. 레지스트리에 쓰지 못하면 설정을 바꾸지 않고 경고합니다. `DesktopStartup.Arguments` 는 따옴표 없이 그대로 붙습니다.
 - 설정 저장: `DesktopWindowSettings` 는 전용 `SaveManager` + `PlayerPrefsSaveStorage("Cocoa.Lib.Desktop.")` 에 저장됩니다. 에디터에서는 기본으로 저장본을 쓰지 않아(`Persist In Editor`) 인스펙터 값으로 시작합니다.
@@ -390,6 +391,10 @@ window.SetOpacity(0.8f);
 window.SetMode(DesktopWindowMode.Overlay);
 window.SettingsChanged += settings => Debug.Log(settings.opacity);
 window.ClickThroughChanged += clickThrough => { };
+
+// 배치가 끝난 뒤 캐릭터 위치 잡기 (이미 끝났으면 바로)
+if (window.IsLayoutReady) PlaceCharacter();
+window.LayoutCompleted += PlaceCharacter;
 
 // 트레이 메뉴 (내장 항목: 항상 위, 작업 표시줄에 표시, 클릭 통과, 불투명도, 위치 초기화, Windows 시작 시 실행, 종료)
 DesktopTray.AddItem("인사하기", () => character.Play("Wave"));

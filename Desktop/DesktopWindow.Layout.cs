@@ -1,6 +1,8 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using Cocoa.Lib.Util;
 
 namespace Cocoa.Lib.Desktop
 {
@@ -15,6 +17,37 @@ namespace Cocoa.Lib.Desktop
         #region Fields
 
         private bool _hasLaidOut;
+
+        //== 배치 완료 알림 상태. 번호는 ApplyLayout 이 루틴을 시작할 때마다 하나씩 늘고, 루틴은 자기 번호가 마지막일 때만 알립니다.
+        private bool _isLayoutReady;
+        private int _layoutGeneration;
+        private int _finishedLayoutGeneration;
+
+        #endregion
+
+        #region Events - Layout
+
+        /// <summary>창 배치(크기·위치 적용, 스타일 재적용, Overlay 기억 대상 복원)가 끝났을 때. 처음 적용, 모니터 변경, 설정 변경 모두.</summary>
+        /// <remarks>
+        /// 배치가 끝나기 전에 다른 배치가 시작되면(설정을 연달아 바꾸는 등) 끊긴 쪽은 알리지 않고 마지막 배치만 알립니다.
+        /// 에디터 모의와 Windows 가 아닌 플랫폼에서도 같은 시점에 옵니다. 이때는 배치가 바로 끝나므로 설정을 바꾼 호출(Set 메서드 등) 안에서 옵니다.
+        /// 늦게 구독했다면 IsLayoutReady 로 이미 끝났는지 확인하세요.
+        /// <code>
+        /// if (window.IsLayoutReady) PlaceCharacter();
+        /// window.LayoutCompleted += PlaceCharacter;
+        /// </code>
+        /// </remarks>
+        public event Action LayoutCompleted;
+
+        #endregion
+
+        #region Properties - Layout
+
+        /// <summary>처음 배치가 끝났고 지금 배치 중이 아닌지. 이벤트보다 늦게 구독한 쪽이 확인합니다.</summary>
+        public bool IsLayoutReady
+        {
+            get { return _isLayoutReady; }
+        }
 
         #endregion
 
@@ -136,10 +169,19 @@ namespace Cocoa.Lib.Desktop
             bool overlay = Settings.mode == DesktopWindowMode.Overlay;
             RectInt rect = overlay ? ComputeOverlayRect() : ComputeCharacterRect(restore);
             _hasLaidOut = true;
-            _layoutRoutine = StartCoroutine(LayoutRoutine(rect, overlay));
+            _isLayoutReady = false;
+
+            int generation = ++_layoutGeneration;
+            Coroutine routine = StartCoroutine(LayoutRoutine(rect, overlay, generation));
+
+            //== 실제 창이 아니면 루틴이 기다리지 않아 StartCoroutine 안에서 끝까지 돕니다. 이미 끝난(또는 알림 안에서 새 배치가 시작된) 루틴을 진행 중으로 남기지 않습니다.
+            if (_finishedLayoutGeneration < generation && _layoutGeneration == generation)
+            {
+                _layoutRoutine = routine;
+            }
         }
 
-        private IEnumerator LayoutRoutine(RectInt rect, bool overlay)
+        private IEnumerator LayoutRoutine(RectInt rect, bool overlay, int generation)
         {
             _host.SetWindowRect(rect, true);
 
@@ -166,7 +208,30 @@ namespace Cocoa.Lib.Desktop
             }
 
             _clickThrough.Invalidate();
+            _finishedLayoutGeneration = Mathf.Max(_finishedLayoutGeneration, generation);
+
+            //== StopCoroutine 으로 끊긴 루틴은 여기까지 오지 않습니다. 그래도 위 처리 도중 새 배치가 시작됐다면(재진입) 마지막 배치만 알리도록 번호를 한 번 더 확인합니다.
+            if (generation != _layoutGeneration)
+            {
+                yield break;
+            }
+
             _layoutRoutine = null;
+            _isLayoutReady = true;
+            NotifyLayoutCompleted();
+        }
+
+        //== 구독자 예외가 배치 흐름(첫 적용 뒤의 클릭 통과 설정, DisplayChanged 알림 등)을 끊지 않게 감쌉니다.
+        private void NotifyLayoutCompleted()
+        {
+            try
+            {
+                LayoutCompleted?.Invoke();
+            }
+            catch (Exception exception)
+            {
+                Log.Error($"[DesktopWindow] LayoutCompleted 처리 중 예외.\n{exception}");
+            }
         }
 
         private RectInt ComputeCharacterRect(bool restore)
