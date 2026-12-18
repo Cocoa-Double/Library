@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.12.1] - 2026-12-18
 
 ### Added
 - SpriteAnimation: 재생을 끊지 않는 시트 교체 `SwapSheet(sheet)`(`SpriteAnimatorBase`, `SpriteAnimationState`). 트랙마다 지금 애니메이션, 경과 시간, 핸들과 콜백, 큐를 유지하고 새 시트의 같은 이름으로 이어 그리며, 바꾼 시각까지 보낸 이벤트는 다시 보내지 않는다. 새 시트에 없는 이름의 트랙만 Interrupted 로 끝나고(큐는 그 항목만), 마지막 프레임을 보여 주던 트랙은 같은 이름의 프레임을 찾는다. 길이가 다르면 `FoldSwapTime`(반복은 바퀴 수 유지·바퀴 안 위치를 나머지로, 아니면 자름)으로 접는다. 기존 `Sheet` 교체 동작은 그대로다.
