@@ -303,12 +303,14 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             return sprites;
         }
 
-        /// <summary>시트나 타임라인이 구운 텍스처인지(임포터 userData 표시로 확인). 이런 텍스처는 원본으로 쓰지 않습니다.</summary>
+        /// <summary>시트, 타임라인, 변형 에셋이 구운 텍스처인지(임포터 userData 표시로 확인). 이런 텍스처는 원본으로 쓰지 않습니다.</summary>
         public static bool IsGeneratedPage(string texturePath)
         {
             return AssetImporter.GetAtPath(texturePath) is TextureImporter importer
                 && importer.userData != null
-                && (importer.userData.StartsWith(PageStampPrefix, StringComparison.Ordinal) || importer.userData.StartsWith(SpriteTimelineBaker.PageStampPrefix, StringComparison.Ordinal));
+                && (importer.userData.StartsWith(PageStampPrefix, StringComparison.Ordinal)
+                    || importer.userData.StartsWith(SpriteTimelineBaker.PageStampPrefix, StringComparison.Ordinal)
+                    || importer.userData.StartsWith(SpriteSheetVariantBaker.PageStampPrefix, StringComparison.Ordinal));
         }
 
         //== IsGeneratedPage 와 같지만 의존 해시(임포트 설정 포함)가 그대로면 지난 결과를 씁니다. 폴더를 훑는 곳(다시 굽기 필요 계산)에서 씁니다.
@@ -722,6 +724,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// <summary>시트를 굽습니다. 진행 표시줄을 띄우고, 결과를 돌려줍니다.</summary>
         public static Report Bake(SpriteSheetAsset sheet)
         {
+            //== 변형 에셋의 결과 시트는 자기 원본이 없으므로 그 변형 에셋을 굽습니다.
+            if (GetSourceKind(sheet) == SpriteSheetSourceKind.None && SpriteSheetVariantBaker.FindProducer(sheet) is SpriteSheetVariantAsset producer)
+            {
+                return SpriteSheetVariantBaker.Bake(producer);
+            }
+
             //== JSON 에서 가져온 시트는 다시 가져옵니다.
             if (IsImported(sheet))
             {
@@ -753,10 +761,10 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 EditorUtility.ClearProgressBar();
             }
 
-            //== 이 시트에 결과를 넣는 타임라인을 다시 굽습니다. 실패해도 시트 굽기는 성공으로 둡니다.
+            //== 이 시트에 결과를 넣는 타임라인과, 이 시트를 원본으로 쓰는 변형 에셋(과 그 결과 시트의 타임라인 스킨 쌍)을 차례로 다시 굽습니다. 실패해도 시트 굽기는 성공으로 둡니다.
             if (report.Success)
             {
-                SpriteTimelineBaker.RebakeTimelinesFor(sheet, report);
+                SpriteSheetRebakeChain.RebakeAfter(sheet, report, true);
             }
 
             return report;

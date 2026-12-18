@@ -49,7 +49,7 @@ https://github.com/Cocoa-Double/Library.git#v0.12.0
 | Network | `Cocoa.Lib.Network` | `CocoaLib.Network` | `NetworkClient`, `NetworkRequest`, `RetryPolicy`, `JwtAuthProvider`, `ReachabilityMonitor` |
 | Push | `Cocoa.Lib.Push` | `CocoaLib.Push` + SDK 별 | `PushManager`, `FirebaseMessagingProvider`, `UnityLocalNotifier`, `NetworkClientTokenSink` |
 | Animation (공통) | `Cocoa.Lib.Common` | `CocoaLib` | `IAnimationPlayer`, `AnimationHandle`, `AnimationEndReason` |
-| SpriteAnimation | `Cocoa.Lib.SpriteAnimation` | `CocoaLib`, `CocoaLib.SpriteAnimation.UI`, `CocoaLib.Editor` | `SpriteSheetAsset`, `SpriteSheetAnimator`, `SpriteSheetGraphic`, `SpriteAnimHandle`, Sprite Animation 창 |
+| SpriteAnimation | `Cocoa.Lib.SpriteAnimation` | `CocoaLib`, `CocoaLib.SpriteAnimation.UI`, `CocoaLib.Editor` | `SpriteSheetAsset`, `SpriteSheetAnimator`, `SpriteSheetGraphic`, `SpriteAnimHandle`, `SpriteSheetVariantAsset`, `SpriteTimelineAsset`, Sprite Animation 창 |
 | Spine | `Cocoa.Lib.Spine` | `CocoaLib.Spine` | `SpineAnimator`, `SpineHandle`, `SpineAdapter`, `SpineDiagnostics` |
 | Diagnostics | `Cocoa.Lib.Diagnostics` | `CocoaLib` (+ `CocoaLib.Diagnostics.Network`) | `CrashReporter`, `CrashReport`, `NetworkCrashLogSender` |
 | Reddot | `Cocoa.Lib.Reddot` | `CocoaLib`, `CocoaLib.Reddot.Unity`, `CocoaLib.Editor` | `ReddotManager`, `ReddotRegistry`, `ReddotBadge`, `ReddotAction`, Reddot Debugger 창 |
@@ -289,6 +289,38 @@ if (_animator.TryGetSocketPosition("muzzle", out Vector3 muzzle))   //== 프레�
 - 콜백 등록과 호출에 힙 할당이 없습니다. 매 프레임 거는 콜백은 델리게이트를 필드에 담아 두고 넘기면 호출하는 쪽 할당도 없습니다.
 - 시트를 다시 굽거나 가져와도 같은 이름의 프레임, 스프라이트 참조, 기준점, 이벤트가 유지됩니다.
 - `[SpriteAnimationName]` 칸은 시트의 애니메이션 드롭다운으로 표시되고, 이름 상수 생성도 지원합니다.
+
+**스킨: 같은 애니메이션을 다른 그림으로 갈아입히기**
+
+애니메이션 이름과 재생 코드는 그대로 두고 그림만 바꿉니다(색 바꾸기, 부품 덧씌우기, 통째 다른 그림).
+
+```csharp
+_animator.SwapSheet(_pinkSkin);   //== idle 2.3 초 지점이면 새 시트의 2.3 초 그림부터 이어집니다. 핸들과 콜백도 그대로.
+```
+
+- `SwapSheet(sheet)`(`SpriteAnimatorBase`, `SpriteAnimationState`): 트랙마다 지금 애니메이션과 경과 시간을 유지하고 새 시트의 같은 이름으로 이어 그립니다. 바꾼 시각까지 보낸 이벤트는 다시 보내지 않습니다. 새 시트에 그 이름이 없는 트랙만 Interrupted 로 끝나고(큐의 없는 이름은 그 항목만), 끝나서 마지막 프레임만 보이던 트랙은 같은 이름의 프레임을 보여 줍니다. 끊긴 트랙 수를 돌려줍니다. 기존 `Sheet` 교체(모두 끊고 비우기)는 그대로입니다.
+- 길이가 다르면 `SpriteAnimationState.FoldSwapTime` 규칙으로 접습니다: 반복이면 돈 바퀴 수는 유지하고 바퀴 안 위치를 새 길이로 나눈 나머지로, 반복이 아니면 새 길이로 자릅니다. 스킨 시트끼리는 길이가 같다는 전제이며, 다르면 접힌 지점 뒤의 이벤트가 한 번 더 나올 수 있습니다.
+- Update 도중(이벤트·시작·반복·종료 콜백 안)에 부르면 그 자리에서 바꾸지 않고 -1 을 돌려준 뒤(`State.HasPendingSwap`), 그 Update 가 끝날 때 바꿉니다. 여러 번 부르면 마지막 것만 적용하고, 그 사이 `Sheet` 에 대입하면(지금 시트를 다시 대입해도) 미룬 교체는 취소됩니다. 미루는 동안 애니메이터의 `Sheet`·`HasClip` 은 이전 시트 기준이며, 실제로 바뀔 때(`SpriteAnimationState.SheetSwapped`) 함께 바뀝니다.
+- 반복 애니메이션 뒤에 지연을 둔 대기열이 있어 넘어갈 시각이 정해져 있으면, 그 시각을 바퀴 수 기준으로 새 길이에 옮깁니다(길이가 같으면 그대로).
+- 새 시트를 처음 그릴 때 이름 찾기·재생용 시간표를 만드는 비용이 한 번 듭니다. 눈에 띄면 로딩 때 `sheet.Prewarm()` 을 불러 미리 만들어 두세요.
+- 색 바꾸기 스킨은 `Create > Cocoa > Lib > Sprite Sheet Variant` 로 만든 변형 에셋이 굽습니다. 원본 시트와 `결과 시트 만들기` 로 만든 빈 시트를 지정하고 색 바꾸기 규칙을 넣은 뒤 `굽기` 합니다. 결과 시트의 프레임·애니메이션 이름, 피벗, 기준점, 길이, 이벤트는 원본과 같고, 텍스처는 원본과 같은 크기·같은 자리라 크기와 피벗이 픽셀 단위로 같습니다. 결과 텍스처의 임포트 설정(필터, 압축 등)은 원본을 따릅니다.
+- 규칙: 색 대응표(from → to, RGB 만 비교하고 알파는 원본 유지, 허용 오차 기본 0), 프레임 이름 패턴(쉼표로 여럿, `*` `?`, `!` 로 빼기), 영역(피벗 기준 픽셀 사각형, 포함·제외, 영역마다 프레임 패턴). 포함 영역이 하나라도 있는 규칙은 포함 영역 안만 바꾸며, 그 프레임에 맞는 포함 영역이 없으면 그 프레임은 바꾸지 않습니다(프레임 전체로 넓히지 않음. 프레임마다 다른 영역을 줄 때 빠진 프레임이 통째로 바뀌는 일을 막음). 한 픽셀에는 위에서부터 처음 맞는 규칙 하나만 적용하고, 판단은 언제나 원본 색으로 합니다. 머리카락처럼 같은 색을 쓰는 다른 부위는 제외 영역으로 뺍니다.
+- 인스펙터에서 원본 시트에 쓰인 색을 많이 쓰인 순으로 보고 눌러서 대응표에 더하거나, `7cb4d2>f2a0c0, 77a4ce>e890b8` 처럼 16 진수 쌍을 한꺼번에 넣을 수 있습니다. 미리보기는 원본과 결과를 나란히 보여 주고 고른 규칙의 영역을 겹쳐 그립니다.
+- 원본 시트를 다시 굽거나 가져오면 변형도 자동으로 다시 굽습니다(원본 텍스처 내용이 바뀐 것도 알아챔). 결과 시트의 굽기 버튼을 눌러도 변형 에셋을 굽습니다.
+- 원본에 타임라인이 넣은 결과는 기본으로 옮기지 않습니다. 같은 타임라인을 스킨 시트에도 구우려면 타임라인 에셋의 스킨 쌍에 결과 시트를 더하세요. 타임라인 결과 프레임을 칸에 쓰는 다른 애니메이션도 옮기지 않고 경고합니다.
+- 결과 시트를 바꿀 때 이전 결과를 남겨 두면 더는 관리하지 않으며, 그 스프라이트는 변형 에셋의 하위 에셋이라 다음 굽기에서 바뀌거나 사라질 수 있습니다.
+
+**타임라인을 여러 스킨에 굽기**
+
+타임라인 에셋 하나에 "재료 시트 → 결과 시트" 스킨 쌍을 더하면 같은 타임라인 정의를 쌍마다 굽습니다(인스펙터나 타임라인 창의 `스킨 쌍`, `모두 굽기`). 스킨마다 타임라인 에셋을 복제하지 않아도 되므로 타임라인을 고치면 모든 스킨에 반영됩니다.
+
+- 기본 쌍(에셋의 Sheet)은 예전과 똑같이 동작하고, 스킨 쌍 목록이 비면 예전과 같습니다. 기존 에셋은 열기만 해서는 다시 굽기 필요로 바뀌지 않습니다.
+- 쌍마다 소유 기록(결과 시트, 프레임·애니메이션 이름, 요약)과 텍스처("에셋이름_스킨이름_0.png", 표시 `cocoalib.timeline:에셋GUID#쌍id`), 스프라이트(이름 앞 `@쌍id:`)가 따로라 한쪽을 다시 구워도 다른 쪽은 그대로입니다.
+- 재료 시트를 비우면 결과 시트를 재료로 씁니다(변형 에셋의 결과 시트에 원본 애니메이션이 옮겨져 있으므로 보통 이렇게 씁니다). 결과 시트는 기본 Sheet 나 다른 쌍과 달라야 합니다.
+- 순서: 원본 시트 → 기본 쌍 → 변형 에셋 → 변형 결과 시트를 재료로 쓰는 스킨 쌍. 원본을 다시 가져오면 이 순서로 한 번에 다시 굽습니다(한 번이라도 구운 것만). 같은 시트는 줄에 한 번만 들어가고, 한 연쇄에서 같은 시트를 4 번 넘게 처리하면 순환으로 보고 멈춥니다.
+- `모두 굽기` 는 기본 쌍을 먼저 굽고, 스킨 쌍은 그 연쇄로 이미 최신이 되었으면 다시 굽지 않습니다.
+- 재료 시트가 같은 에셋의 다른 쌍(기본 쌍 포함)의 결과 시트이면 그 쌍이 넣은 결과는 재료로 쓰지 않습니다. 타임라인 이름은 `@` 로 시작할 수 없습니다(스킨 쌍 스프라이트 표시).
+- 타임라인 에셋을 복제하면 물려받은 기록을 버리고 자동으로 굽지 않습니다. 복제본의 스킨 쌍이 원본과 같은 결과 시트를 가리키면 굽기가 이유를 알리고 실패하니 결과 시트를 새로 지정하세요.
 
 **Spine 과 같은 코드로 재생하기**
 

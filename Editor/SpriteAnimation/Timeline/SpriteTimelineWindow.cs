@@ -72,6 +72,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         private bool _isStaleDirty = true;
         private bool _isStale;
+
+        //== 스킨 쌍 목록(굽기 패널 아래). 상태는 다시 굽기 필요 여부와 같은 때 다시 계산합니다.
+        private readonly SpriteTimelineSkinsGui _skinsGui = new SpriteTimelineSkinsGui();
         private int _emptyTimelineCount;
 
         //== 편집할 때마다 늘어나는 번호. 기준점 맞춤 제안처럼 편집 뒤에만 다시 계산하는 캐시가 씁니다.
@@ -542,6 +545,11 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             DrawOutputSettings();
             EditorGUILayout.Space(6f);
             DrawBakeStatus();
+            EditorGUILayout.Space(6f);
+            if (_asset != null && _skinsGui.Draw(_asset))
+            {
+                _isStaleDirty = true;
+            }
 
             EditorGUILayout.EndScrollView();
             GUILayout.EndArea();
@@ -986,6 +994,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 _isStaleDirty = false;
                 _isStale = _asset != null && SpriteTimelineBaker.IsStale(_asset);
                 _emptyTimelineCount = SpriteTimelineBaker.CountEmptyTimelines(_asset);
+                _skinsGui.Refresh(_asset);
             }
 
             //== 시트 원본 상태(다시 굽기 버튼의 ● 와 글자)도 끌기 중에는 미루고, 표시가 켜졌을 때만 다시 계산합니다.

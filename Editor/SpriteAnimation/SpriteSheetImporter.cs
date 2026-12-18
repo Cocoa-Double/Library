@@ -141,10 +141,10 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 Debug.LogException(exception, sheet);
             }
 
-            //== 이 시트에 결과를 넣는 타임라인을 다시 굽습니다. 실패해도 가져오기는 성공으로 둡니다.
+            //== 이 시트에 결과를 넣는 타임라인과, 이 시트를 원본으로 쓰는 변형 에셋(과 그 결과 시트의 타임라인 스킨 쌍)을 차례로 다시 굽습니다. 실패해도 가져오기는 성공으로 둡니다.
             if (report.Success)
             {
-                SpriteTimelineBaker.RebakeTimelinesFor(sheet, report);
+                SpriteSheetRebakeChain.RebakeAfter(sheet, report, true);
             }
 
             return report;

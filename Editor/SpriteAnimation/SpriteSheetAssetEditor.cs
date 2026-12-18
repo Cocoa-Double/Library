@@ -24,6 +24,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private SpriteSheetSettingsGui _settingsGui;
         private bool _showFrames;
         private List<SpriteTimelineAsset> _timelineAssets = new List<SpriteTimelineAsset>();
+        private List<SpriteSheetVariantAsset> _variants = new List<SpriteSheetVariantAsset>();
+        private SpriteSheetVariantAsset _producer;
 
         #endregion
 
@@ -60,6 +62,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             EditorGUILayout.HelpBox($"애니메이션 {sheet.Clips.Count} 개, 프레임 {sheet.Frames.Count} 개. 애니메이션과 이벤트, 기준점, 굽기 설정은 편집 창에서도 다룹니다(메뉴 Cocoa > Lib > Sprite Animation, 또는 시트 더블클릭).", MessageType.None);
             DrawTimelineOwners(sheet);
+            DrawVariants(sheet);
             EditorGUILayout.Space();
 
             EditorGUILayout.LabelField("시트 굽기", EditorStyles.boldLabel);
@@ -125,6 +128,41 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
         }
 
+        //== 이 시트를 만든 변형 에셋(결과 시트일 때)과, 이 시트를 원본으로 쓰는 변형 에셋을 알립니다.
+        private void DrawVariants(SpriteSheetAsset sheet)
+        {
+            if (_producer != null)
+            {
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUILayout.HelpBox($"변형 에셋 '{_producer.name}' 이 원본 '{(_producer.Source != null ? _producer.Source.name : "(없음)")}' 에서 만든 스킨 시트입니다. 아래 시트 굽기 대신 변형 에셋을 구우세요(여기서 굽기를 누르면 변형 에셋을 굽습니다).", MessageType.Info);
+                    if (GUILayout.Button(new GUIContent("열기", "변형 에셋을 선택합니다."), GUILayout.Width(44f), GUILayout.Height(38f)))
+                    {
+                        Selection.activeObject = _producer;
+                        GUIUtility.ExitGUI();
+                    }
+                }
+            }
+
+            foreach (SpriteSheetVariantAsset variant in _variants)
+            {
+                if (variant == null)
+                {
+                    continue;
+                }
+
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUILayout.HelpBox($"변형 에셋 '{variant.name}' 이 이 시트로 스킨 시트 '{(variant.Output != null ? variant.Output.name : "(결과 없음)")}' 를 만듭니다. 이 시트를 다시 굽거나 가져오면 함께 다시 굽습니다.", MessageType.None);
+                    if (GUILayout.Button(new GUIContent("열기", "변형 에셋을 선택합니다."), GUILayout.Width(44f), GUILayout.Height(38f)))
+                    {
+                        Selection.activeObject = variant;
+                        GUIUtility.ExitGUI();
+                    }
+                }
+            }
+        }
+
         //== 굽기와 저장처럼 프로젝트 변경이 몰려도 한 번만 다시 계산합니다.
         private void ScheduleRefresh()
         {
@@ -142,6 +180,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             SpriteSheetAsset sheet = (SpriteSheetAsset)target;
             _timelineAssets = SpriteTimelineBaker.FindAssetsFor(sheet);
+            _variants = SpriteSheetVariantBaker.FindVariantsOf(sheet);
+            _producer = SpriteSheetVariantBaker.FindProducer(sheet);
             _settingsGui.Bind(sheet);
         }
 
