@@ -1,0 +1,17 @@
+{
+    "name": "CocoaLib.Hotfix",
+    "rootNamespace": "Cocoa.Lib.Hotfix",
+    "references": [
+        "CocoaLib",
+        "CocoaLib.Patch"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

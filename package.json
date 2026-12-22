@@ -2,7 +2,7 @@
   "name": "com.cocoa.lib",
   "version": "0.12.1",
   "displayName": "CocoaLib",
-  "description": "Unity 공용 라이브러리: 컬렉션, 이벤트 버스, 저장(Save), 사운드, Addressables 에셋 로딩, HTTP 네트워크, 푸시 알림, Spine 재생 추적, 스프라이트 시트 애니메이션(Spine 과 같은 재생 계약, GIF·나눈 텍스처·여러 원본 가져오기, 레이어 타임라인 합성, 색 바꾸기 스킨과 재생을 끊지 않는 시트 교체), 치트 방지(메모리 변조·속도·시각 조작 감지), 비정상 종료·멈춤 보고, 광고 미디에이션, 레드닷, 현지화(Unity Localization 위의 동기·비동기 조회, 언어별 폰트, 마스터 테이블 → String Table 동기화), 데스크톱 펫 창(Windows 투명 창·클릭 통과·트레이·자동 실행), 원격 패치(서명된 매니페스트, 원격 설정, 킬 스위치, 테이블·카탈로그 갱신), UI 스택, 마스터 테이블, 트윈 추상화, 유틸리티.",
+  "description": "Unity 공용 라이브러리: 컬렉션, 이벤트 버스, 저장(Save), 사운드, Addressables 에셋 로딩, HTTP 네트워크, 푸시 알림, Spine 재생 추적, 스프라이트 시트 애니메이션(Spine 과 같은 재생 계약, GIF·나눈 텍스처·여러 원본 가져오기, 레이어 타임라인 합성, 색 바꾸기 스킨과 재생을 끊지 않는 시트 교체), 치트 방지(메모리 변조·속도·시각 조작 감지), 비정상 종료·멈춤 보고, 광고 미디에이션, 레드닷, 현지화(Unity Localization 위의 동기·비동기 조회, 언어별 폰트, 마스터 테이블 → String Table 동기화), 데스크톱 펫 창(Windows 투명 창·클릭 통과·트레이·자동 실행), 원격 패치(서명된 매니페스트, 원격 설정, 킬 스위치, 테이블·카탈로그 갱신)와 코드 핫픽스(IL 주입, Mono), UI 스택, 마스터 테이블, 트윈 추상화, 유틸리티.",
   "unity": "6000.0",
   "author": {
     "name": "Cocoa-Double",
@@ -12,7 +12,7 @@
     "type": "git",
     "url": "https://github.com/Cocoa-Double/Library.git"
   },
-  "keywords": ["utility", "save", "sound", "ui", "eventbus", "collection", "addressables", "network", "push", "spine", "sprite-animation", "animation", "aseprite", "security", "anticheat", "crash", "diagnostics", "ads", "applovin", "reddot", "localization", "gif", "timeline", "skin", "desktop", "desktop-pet", "windows", "patch", "remote-config", "kill-switch"],
+  "keywords": ["utility", "save", "sound", "ui", "eventbus", "collection", "addressables", "network", "push", "spine", "sprite-animation", "animation", "aseprite", "security", "anticheat", "crash", "diagnostics", "ads", "applovin", "reddot", "localization", "gif", "timeline", "skin", "desktop", "desktop-pet", "windows", "patch", "remote-config", "kill-switch", "hotfix"],
   "samples": [
     {
       "displayName": "Patch (원격 설정·킬 스위치)",

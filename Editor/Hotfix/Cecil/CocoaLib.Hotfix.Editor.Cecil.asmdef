@@ -1,0 +1,31 @@
+{
+    "name": "CocoaLib.Hotfix.Editor.Cecil",
+    "rootNamespace": "Cocoa.Lib.Editor.Hotfix",
+    "references": [
+        "CocoaLib",
+        "CocoaLib.Patch",
+        "CocoaLib.Hotfix",
+        "CocoaLib.Hotfix.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "Mono.Cecil.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "COCOALIB_CECIL"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.nuget.mono-cecil",
+            "expression": "1.11.4",
+            "define": "COCOALIB_CECIL"
+        }
+    ],
+    "noEngineReferences": false
+}
