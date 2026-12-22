@@ -1,0 +1,6 @@
+{
+    "items": [
+        { "key": "welcome_text", "value": "원격 설정에서 온 인사말" },
+        { "key": "gold_rate", "value": "1.5" }
+    ]
+}

@@ -1,0 +1,17 @@
+{
+    "channel": "live",
+    "appId": "",
+    "sequence": 0,
+    "expiresInDays": 7,
+    "killSwitch": {
+        "disableCodeHotfix": false,
+        "disableDataPatch": false,
+        "disabledFeatures": []
+    },
+    "config": [
+        { "key": "event_name", "value": "겨울 축제" }
+    ],
+    "files": [
+        { "kind": "config", "id": "main", "path": "config/main.json" }
+    ]
+}
