@@ -1,0 +1,38 @@
+{
+    "name": "CocoaLib.Hotfix.Editor.Tests",
+    "rootNamespace": "Cocoa.Lib.Editor.Tests",
+    "references": [
+        "CocoaLib",
+        "CocoaLib.Patch",
+        "CocoaLib.Hotfix",
+        "CocoaLib.Hotfix.Editor",
+        "CocoaLib.Hotfix.Editor.Cecil",
+        "HotfixTestFixture",
+        "UniTask",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll",
+        "Mono.Cecil.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS",
+        "COCOALIB_CECIL"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.nuget.mono-cecil",
+            "expression": "1.11.4",
+            "define": "COCOALIB_CECIL"
+        }
+    ],
+    "noEngineReferences": false
+}

@@ -5,6 +5,10 @@
         "CocoaLib",
         "CocoaLib.Editor",
         "CocoaLib.Desktop",
+        "CocoaLib.Patch",
+        "CocoaLib.Hotfix",
+        "CocoaLib.Hotfix.Editor",
+        "UniTask",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],
