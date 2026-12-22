@@ -1,0 +1,23 @@
+{
+    "name": "CocoaLib.Patch",
+    "rootNamespace": "Cocoa.Lib.Patch",
+    "references": [
+        "CocoaLib",
+        "UniTask"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [
+        {
+            "name": "com.cysharp.unitask",
+            "expression": "2.3.0",
+            "define": "COCOALIB_UNITASK"
+        }
+    ],
+    "noEngineReferences": false
+}

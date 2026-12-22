@@ -56,6 +56,7 @@ https://github.com/Cocoa-Double/Library.git#v0.12.1
 | Ads | `Cocoa.Lib.Ads` | `CocoaLib.Ads` + SDK 별 | `AdManager`, `AdResult`, `AppLovinMaxProvider`, `SimulatedAdProvider` |
 | Localization | `Cocoa.Lib.Localization` | `CocoaLib.Localization`, `CocoaLib.Localization.UI`, `CocoaLib.Localization.Editor` | `Localizer`, `AutoLocalizedText`, `AutoLocalizedDropdown`, `LanguageDropdown`, `LocalizedFonts`, `AutoLocalizedFont` |
 | Desktop | `Cocoa.Lib.Desktop` | `CocoaLib.Desktop`, `CocoaLib.Desktop.UI`, `CocoaLib.Editor` | `DesktopWindow`, `DesktopDragHandle`, `DesktopTray`, `DesktopStartup`, `DesktopSpace`, `PixelAlphaHitTester`, 프로젝트 설정 점검 |
+| Patch | `Cocoa.Lib.Patch` | `CocoaLib.Patch`, `CocoaLib.Hotfix.Editor` | `PatchClient`, `PatchKillSwitch`, `RemoteConfig`, `PatchTrustStore`, `PatchSigner` |
 
 ## 모듈 소개
 
@@ -572,6 +573,57 @@ Table Generator 설정의 Localization Sheets 에 시트와 컬렉션 이름을 
 - 데이터를 읽지 못했거나, 빈 키·중복 키가 있거나, 시트를 바꾼 뒤 아직 컴파일 전이라 enum 이 옛것이면(키 이름 지문으로 확인) 그 컬렉션을 바꾸지 않습니다.
 - 시트에서 사라진 키는 지우되(`RemoveMissingKeys`), 지울 수가 많으면 자동 동기화는 삭제를 멈추고 메뉴 실행은 확인을 받습니다.
 - 메뉴: `Cocoa > Lib > Localization > 테이블 → String Table 동기화 (전체)`, 테이블 인스펙터와 Assets 메뉴의 `String Table 동기화`.
+
+### Patch (원격 패치)
+
+정적 서버(CDN)에 올린 서명된 매니페스트 하나로 원격 설정, 킬 스위치, 종류별 파일(handler)을 내려보냅니다. 외부 패키지 없이 동작하며, UniTask 가 있으면 `UniTask`, 없으면 `Task` 를 반환합니다.
+
+```csharp
+var client = new PatchClient(new PatchClientOptions { BaseUrl = "https://cdn.example.com/patch/live/", Channel = "live" });
+client.AddHandler(myHandler);                               //== 종류(kind)별 IPatchHandler
+
+PatchPlan plan = await client.CheckAsync();                  //== 서명·만료·sequence 검증, 킬 스위치·인라인 설정은 여기서 바로 반영
+if (plan.HasUpdates)
+{
+    PatchApplyResult result = await client.ApplyAsync(plan);  //== 종류별로 받기 → 해시 확인 → 검증 → 적용, 실패하면 그 종류만 되돌림
+}
+
+float rate = RemoteConfig.GetFloat("gold_rate", 1f);
+if (PatchKillSwitch.IsFeatureEnabled("event")) { /* … */ }
+```
+
+**서버 구조와 매니페스트**
+
+```
+live/
+  patch-manifest.json         //== 매니페스트(JsonUtility 형식)
+  patch-manifest.json.sig     //== 매니페스트 바이트 전체의 RSA 서명(원시 바이트)
+  config/12/main              //== 항목 파일: {kind}/{sequence}/{id}
+```
+
+```json
+{
+  "schema": 1, "channel": "live", "appId": "com.company.game", "sequence": 12,
+  "issuedAt": "2026-12-22T00:00:00Z", "expiresAt": "2026-12-29T00:00:00Z",
+  "appVersion": "", "buildId": "", "keyId": "live-2027",
+  "killSwitch": { "disableCodeHotfix": false, "disableDataPatch": false, "disabledFeatures": ["event"] },
+  "config": [ { "key": "event_name", "value": "겨울 축제" } ],
+  "entries": [ { "kind": "config", "id": "main", "url": "config/12/main", "sha256": "…", "size": 120, "buildId": "", "minAppVersion": "" } ]
+}
+```
+
+- 검증 순서: 서명 → 스키마·채널·appId → 만료 → sequence(채널마다 마지막으로 받아들인 값보다 작으면 거부, 같으면 그 채널에서 마지막으로 받아들인 매니페스트의 SHA-256 — 채널별로 state.json 에 기록 — 과 같을 때만 허용. 같은 번호로 다른 내용이 서명돼도 둘 사이를 오가며 되돌아가지 않고, 채널을 바꿨다 돌아와도 같은 서버 매니페스트는 받음. 해시 기록이 없는 이전 형식의 state 면 같은 번호를 받음) → appVersion·buildId → 항목 형식(안전한 id, sha256, code 항목의 buildId, 같은 (kind, id) 중복 거부) → 파일마다 크기·SHA-256. 서명이 맞기 전에는 keyId 말고는 해석하지 않습니다. 실패는 `PatchStatus`(BadSignature, AppIdMismatch, Expired, OldSequence, HashMismatch …)로 돌려줍니다.
+- 앱 식별자: 매니페스트의 `appId` 는 필수이고 클라이언트의 `PatchClientOptions.AppId`(기본 `Application.identifier`)와 같아야 합니다. 같은 서명 키·채널을 쓰는 다른 게임의 매니페스트를 끼워 넣지 못하게 합니다. 그래도 서명 키는 앱마다 따로 두는 것을 권장합니다. Android·iOS 처럼 플랫폼마다 식별자가 다르면 공용 AppId 를 정해 `PatchClientOptions.AppId` 와 `PatchBootOptions.AppId`(부팅 재검증 — `[RuntimeInitializeOnLoadMethod(AfterAssembliesLoaded)]` 에서 설정)에 같은 값을 넣거나, 플랫폼별 채널로 따로 게시하세요. 쓰는 AppId 가 비어 있으면 한 번 경고합니다. 기본값(`Application.identifier`·`version`)은 메인 스레드에서 처음 읽은 값을 저장해 씁니다(SubsystemRegistration 에서 비운 뒤 미리 읽음 — 도메인 리로드 없는 Play 에서도 새 값).
+- 서명: RSA 3072 비트, PKCS#1 v1.5, SHA-256(`RsaSignatureVerifier`, `RSA.Create() ?? new RSACryptoServiceProvider()`). 클라이언트에는 공개키만 들어가고, 대칭 HMAC 은 서명에 쓰지 않습니다(앱에서 키를 꺼내면 누구나 서명할 수 있기 때문). 공개키는 keyId 별로 여러 개를 두며(`PatchTrustStore` 에셋을 `Resources/CocoaPatchTrustStore` 에 두거나 `PatchKeyRing.Default.RegisterRsa`), 원격으로 키를 바꾸는 기능은 일부러 없습니다.
+- `dev-` 로 시작하는 개발용 키의 서명은 에디터와 Development Build 에서만 받아들이고, 릴리스 빌드는 거부합니다. 서명 확인 끄기(`SkipSignatureInEditor`)는 `UNITY_EDITOR` 에서만 존재합니다.
+- 캐시 슬롯: `persistentDataPath/cocoalib-patch/{kind}/` 아래 staging → active → previous. 항목 파일은 `{kind}/blobs/{sha256}` 에 한 번만 두고, 슬롯 폴더에는 `slot.json` 과 `manifest.pack`(매니페스트 원본과 서명을 한 파일로 묶어 한 번에 바꿈 — 중간에 꺼져도 짝이 어긋나지 않음)만 둡니다. 바뀐 파일만 받아 검증이 끝나면 폴더 이름만 바꿔 올리며(바뀌지 않은 파일은 복사하지 않되, 다시 올릴 때 blob 의 크기·해시를 다시 확인하고 틀리면 지워 다음에 다시 받음 — 읽기 자체가 실패하면 지우지 않고 `DownloadFailed` 로 두되 다음 확인에서 그 항목을 다시 받음), 실패하면 previous 로 되돌립니다. 두 이름 바꾸기 사이에서 앱이 꺼져도 다음에 마저 올리거나 되돌리고, 어느 슬롯도 가리키지 않는 blob 은 지웁니다.
+- 크기 상한: 매니페스트 256KB, 서명 4KB(최대값이기도 함 — 캐시의 매니페스트·서명 묶음 파일과 같은 `PatchFiles.MaxSignatureBytes`), 항목 64MB(`PatchClientOptions.Max*Bytes`)와 handler 의 상한(`IPatchHandler.CheckEntry`). 항목은 매니페스트의 size 를 상한으로 받고 Content-Length 를 먼저 보며, 넘으면 받기 전에 `PatchStatus.TooLarge` 로 거부합니다. 256KB 가 넘는 파일의 해시는 스레드 풀에서 계산합니다(WebGL 은 스레드가 없어 그 자리에서). 크기가 다른 blob 은 다시 받고, 부팅 검증에서 해시가 맞지 않은 blob 은 지워 다음 확인에서 다시 받습니다.
+- 부팅 재검증(`PatchBootOptions`: Channel, Keys, ExpiryGraceDays, CacheRoot, AppId, AppVersion — 클라이언트 옵션과 같은 값으로): 앱을 켤 때 디스크의 슬롯(handler 가 부팅 때 읽는 것)은 함께 남긴 매니페스트 원본과 서명을 다시 확인하고 그 매니페스트의 해시로 파일을 대조한 뒤에만 씁니다. 채널, appId, appVersion(값이 있으면 지금 앱 버전과 같아야 함 — 앱을 업데이트하면 옛 버전용 슬롯·인라인 설정을 올리지 않음), buildId, 만료(+ 유예 30 일 — 오프라인으로 며칠 켜도 받은 수정이 바로 사라지지 않게), sequence(그 종류의 슬롯 하한 — 마지막으로 올렸거나 다시 찍은 sequence — 보다 옛 슬롯은 거부)를 확인 때와 같은 비교로 보고, 항목마다 최소 앱 버전·buildId 규칙을 다시 적용해 지금 앱에 맞지 않는 항목은 올리지 않습니다. 하한은 Commit·Restamp 때만 올라가므로, 새 매니페스트를 확인만 하고 적용하지 못한 채 꺼지거나 다운로드가 실패해도 기존 슬롯이 그대로 쓰입니다. 재전송 방지용 "받아들인 sequence" 와는 따로 둡니다. 옛 슬롯 되돌리기 방지는 원격 공격(옛 매니페스트 재전송) 기준이며, 기기의 state.json·슬롯 파일을 직접 고치는 로컬 변조는 범위 밖입니다. 확인할 때마다 바뀌지 않은 슬롯의 매니페스트도 최신으로 바꿔 두므로 정상적으로 확인하는 앱은 만료에 걸리지 않습니다.
+- 킬 스위치(`PatchKillSwitch`): "로컬에서 켜짐 AND 원격에서 끄지 않음" 으로 판단해 원격에서는 끄기만 할 수 있습니다. 부팅 때는 부팅 채널(`PatchBootOptions.Channel`)의 값만 씁니다: state.json 의 채널별 값과, 서명을 다시 확인한 그 채널의 마지막 매니페스트(`latest-{채널}.pack` — 매니페스트·서명 묶음)의 값을 합쳐(끄기 우선) 오프라인으로 켜도 걸리며, 서명 없는 state 값으로는 켤 수 없습니다. 주입 대상이 아닌 어셈블리(CocoaLib.Patch)에서 판단합니다. 원격에서 끈 기능은 끄기를 뺀 새 매니페스트를 앱이 받아야 다시 켜지므로, 오프라인 기기에서는 다음 확인 전까지 꺼진 채로 남습니다.
+- 원격 설정(`RemoteConfig`): config 파일 층 → 매니페스트 인라인 → `SetDefault` 내장 기본값 순서로 찾습니다. 별도의 서명 없는 파일에 남기지 않고, 부팅 때 서명을 다시 확인한 마지막 매니페스트의 인라인 값과 해시가 맞는 config 슬롯 파일에서 다시 만듭니다(데이터 킬 스위치가 꺼져 있으면 파일 층은 생략). 조회는 층이 바뀔 때만 만드는 불변 스냅숏을 읽어 잠금·할당이 없습니다. 숫자는 InvariantCulture 로 읽습니다. 디스크에서 다시 만들지 못하면(메인 스레드가 아닌 곳에서 처음 조회, 공개키 Trust Store 를 아직 읽지 못함 등) 그 조회는 기본값으로 답하고 다음 조회에서 다시 시도합니다.
+- 항목 id 와 kind 는 영문·숫자·`-_.` 만, sha256 은 16 진수 64 자만 쓰며, 캐시가 쓰는 이름(`slot.json`, `manifest.pack`, `staging`, `active`, `previous`, `blobs`, `state.json`, `latest.pack`, `latest-` 로 시작하는 이름, `*.tmp`)과 같은 (kind, id) 중복은 거부합니다. code 항목은 buildId 가 필수입니다. 먼저 받아 둔 계획(`PatchPlan`)이 그사이 받아들인 sequence 보다 옛것이면 Apply 가 `OldSequence` 로 거부하고, 코드 항목의 철회(매니페스트에서 빠지거나 코드 킬 스위치로 꺼짐)는 킬 스위치와 상관없이 처리합니다. 같은 캐시 루트를 쓰는 `PatchClient` 가 여럿이면 루트 단위로 잠가 한 번에 하나의 Check·Apply 만 돌고, 겹치면 기다리지 않고 `Canceled` 를 돌려줍니다. 잠근 직후 state·슬롯 기록을 디스크에서 다시 읽어 다른 클라이언트가 그사이 올린 값을 덮어쓰지 않습니다.
+- 전송: `IPatchTransport` 는 바이트를 받는 계약입니다(`UnityWebRequestPatchTransport`, 테스트용 `FolderPatchTransport`). Network 모듈의 `ITransport` 는 본문을 문자열로 다루고 UniTask 가 필요해 DLL 같은 바이너리 전송과 분리했습니다. `PatchClientOptions.StallTimeoutSeconds`(기본 30)는 요청 전체 시간이 아니라 받은 바이트가 그 시간 동안 늘지 않으면 멈추는 정체 시간이라, 느린 회선에서도 큰 파일이 진행되는 동안은 끝까지 받습니다(앱이 백그라운드·일시정지로 멈춰 있던 시간은 세지 않음). https 가 아닌 주소는 한 번 경고합니다. http 는 Player Settings > Other Settings > `Allow downloads over HTTP` 가 `Not allowed`(Unity 2022 이후 기본)면 요청이 시작되지 않으며, 이때 전송은 예외 대신 실패 결과(설정 안내 포함)를 돌려주고 PatchClient 는 그 종류의 staging 을 버리고 `DownloadFailed` 로 끝냅니다. 출시 빌드는 https 를 쓰세요.
+- 게시: `PatchSigner`(에디터 어셈블리, UnityEditor API 를 쓰지 않아 에디터 도구·테스트가 같은 코드)가 키 만들기, 매니페스트 직렬화·서명, 폴더 게시를 합니다. 파일을 먼저 쓰고 매니페스트를 마지막에 써서 매니페스트만 보이고 파일이 없는 순간이 생기지 않습니다. 개인키는 프로젝트 밖(`~/.cocoalib/keys`, macOS·Linux 에서는 권한 600 으로 씀)에 둡니다. CI 의 환경변수 키(`COCOALIB_PATCH_KEY`)는 `COCOALIB_PATCH_KEY_ID` 가 요청한 keyId 와 정확히 같을 때만 쓰고, `dev-` 키 요청에는 쓰지 않습니다. 매니페스트는 `appId` 가 필수이고, 만료까지 90 일을 넘으면 경고, 365 일을 넘으면 서명하지 않습니다. 게시 명세(`publish.json`)의 sequence 가 0 이면 출력 폴더의 기존 게시본 + 1 이고, 기존 게시본이 없는 폴더(새 폴더·다른 PC)면 sequence 를 직접 적어야 하며, 게시본보다 크지 않은 sequence 는 거부합니다(같은 번호로 다른 내용을 서명하면 클라이언트가 거부). 매니페스트는 채널 전체의 스냅숏이므로 명세에는 그 채널에 계속 둘 항목·설정·킬 스위치를 모두 적습니다(빠진 것은 철회됨).
 
 ## 선택 모듈
 
