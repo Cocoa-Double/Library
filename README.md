@@ -57,7 +57,7 @@ https://github.com/Cocoa-Double/Library.git#v0.12.1
 | Localization | `Cocoa.Lib.Localization` | `CocoaLib.Localization`, `CocoaLib.Localization.UI`, `CocoaLib.Localization.Editor` | `Localizer`, `AutoLocalizedText`, `AutoLocalizedDropdown`, `LanguageDropdown`, `LocalizedFonts`, `AutoLocalizedFont` |
 | Desktop | `Cocoa.Lib.Desktop` | `CocoaLib.Desktop`, `CocoaLib.Desktop.UI`, `CocoaLib.Editor` | `DesktopWindow`, `DesktopDragHandle`, `DesktopTray`, `DesktopStartup`, `DesktopSpace`, `PixelAlphaHitTester`, 프로젝트 설정 점검 |
 | Patch | `Cocoa.Lib.Patch` | `CocoaLib.Patch` (+ `CocoaLib.Patch.Addressables`), `CocoaLib.Hotfix.Editor` | `PatchClient`, `PatchKillSwitch`, `RemoteConfig`, `RemoteConfigPatchHandler`, `MasterTablePatchHandler`, `AddressablesCatalogPatchHandler`, `PatchTrustStore`, `PatchSigner` |
-| Hotfix | `Cocoa.Lib.Hotfix` | `CocoaLib.Hotfix`, `CocoaLib.Hotfix.Editor` (+ `CocoaLib.Hotfix.Editor.Cecil`) | `[Hotfixable]`, `[NoHotfix]`, `[HotfixPatch]`, `HotfixRuntime`, `HotfixPatchHandler`, IL 주입기 |
+| Hotfix | `Cocoa.Lib.Hotfix` | `CocoaLib.Hotfix`, `CocoaLib.Hotfix.Editor` (+ `CocoaLib.Hotfix.Editor.Cecil`) | `[Hotfixable]`, `[NoHotfix]`, `[HotfixPatch]`, `HotfixRuntime`, `HotfixPatchHandler`, IL 주입기, 패치 빌더, 서명 CLI |
 
 ## 모듈 소개
 
@@ -627,7 +627,14 @@ live/
 - 원격 설정(`RemoteConfig`): config 파일 층 → 매니페스트 인라인 → `SetDefault` 내장 기본값 순서로 찾습니다. 별도의 서명 없는 파일에 남기지 않고, 부팅 때 서명을 다시 확인한 마지막 매니페스트의 인라인 값과 해시가 맞는 config 슬롯 파일에서 다시 만듭니다(데이터 킬 스위치가 꺼져 있으면 파일 층은 생략). 조회는 층이 바뀔 때만 만드는 불변 스냅숏을 읽어 잠금·할당이 없습니다. 숫자는 InvariantCulture 로 읽습니다. 디스크에서 다시 만들지 못하면(메인 스레드가 아닌 곳에서 처음 조회, 공개키 Trust Store 를 아직 읽지 못함 등) 그 조회는 기본값으로 답하고 다음 조회에서 다시 시도합니다.
 - 항목 id 와 kind 는 영문·숫자·`-_.` 만, sha256 은 16 진수 64 자만 쓰며, 캐시가 쓰는 이름(`slot.json`, `manifest.pack`, `staging`, `active`, `previous`, `blobs`, `state.json`, `latest.pack`, `latest-` 로 시작하는 이름, `*.tmp`)과 같은 (kind, id) 중복은 거부합니다. code 항목은 buildId 가 필수입니다. 먼저 받아 둔 계획(`PatchPlan`)이 그사이 받아들인 sequence 보다 옛것이면 Apply 가 `OldSequence` 로 거부하고, 코드 항목의 철회(매니페스트에서 빠지거나 코드 킬 스위치로 꺼짐)는 킬 스위치와 상관없이 처리합니다. 같은 캐시 루트를 쓰는 `PatchClient` 가 여럿이면 루트 단위로 잠가 한 번에 하나의 Check·Apply 만 돌고, 겹치면 기다리지 않고 `Canceled` 를 돌려줍니다. 잠근 직후 state·슬롯 기록을 디스크에서 다시 읽어 다른 클라이언트가 그사이 올린 값을 덮어쓰지 않습니다.
 - 전송: `IPatchTransport` 는 바이트를 받는 계약입니다(`UnityWebRequestPatchTransport`, 테스트·샘플용 `FolderPatchTransport`). Network 모듈의 `ITransport` 는 본문을 문자열로 다루고 UniTask 가 필요해 DLL 같은 바이너리 전송과 분리했습니다. `PatchClientOptions.StallTimeoutSeconds`(기본 30)는 요청 전체 시간이 아니라 받은 바이트가 그 시간 동안 늘지 않으면 멈추는 정체 시간이라, 느린 회선에서도 큰 파일이 진행되는 동안은 끝까지 받습니다(앱이 백그라운드·일시정지로 멈춰 있던 시간은 세지 않음). https 가 아닌 주소는 한 번 경고합니다. http 는 Player Settings > Other Settings > `Allow downloads over HTTP` 가 `Not allowed`(Unity 2022 이후 기본)면 요청이 시작되지 않으며, 이때 전송은 예외 대신 실패 결과(설정 안내 포함)를 돌려주고 PatchClient 는 그 종류의 staging 을 버리고 `DownloadFailed` 로 끝냅니다. 출시 빌드는 https 를 쓰세요.
-- 게시: `PatchSigner`(에디터 어셈블리, UnityEditor API 를 쓰지 않아 에디터 도구·테스트가 같은 코드)가 키 만들기, 매니페스트 직렬화·서명, 폴더 게시를 합니다. 파일을 먼저 쓰고 매니페스트를 마지막에 써서 매니페스트만 보이고 파일이 없는 순간이 생기지 않습니다. 개인키는 프로젝트 밖(`~/.cocoalib/keys`, macOS·Linux 에서는 권한 600 으로 씀)에 둡니다. CI 의 환경변수 키(`COCOALIB_PATCH_KEY`)는 `COCOALIB_PATCH_KEY_ID` 가 요청한 keyId 와 정확히 같을 때만 쓰고, `dev-` 키 요청에는 쓰지 않습니다. 매니페스트는 `appId` 가 필수이고, 만료까지 90 일을 넘으면 경고, 365 일을 넘으면 서명하지 않습니다. 게시 명세(`publish.json`)의 sequence 가 0 이면 출력 폴더의 기존 게시본 + 1 이고, 기존 게시본이 없는 폴더(새 폴더·다른 PC)면 sequence 를 직접 적어야 하며, 게시본보다 크지 않은 sequence 는 거부합니다(같은 번호로 다른 내용을 서명하면 클라이언트가 거부). 매니페스트는 채널 전체의 스냅숏이므로 명세에는 그 채널에 계속 둘 항목·설정·킬 스위치를 모두 적습니다(빠진 것은 철회됨).
+- 게시: `PatchSigner`(에디터 어셈블리, UnityEditor API 를 쓰지 않아 batchmode CLI·메뉴·테스트가 같은 코드)가 키 만들기, 매니페스트 직렬화·서명, 폴더 게시를 합니다. 파일을 먼저 쓰고 매니페스트를 마지막에 써서 매니페스트만 보이고 파일이 없는 순간이 생기지 않습니다. 개인키는 프로젝트 밖(`~/.cocoalib/keys`, macOS·Linux 에서는 권한 600 으로 씀)에 둡니다. CI 의 환경변수 키(`COCOALIB_PATCH_KEY`)는 `COCOALIB_PATCH_KEY_ID` 가 요청한 keyId 와 정확히 같을 때만 쓰고, `dev-` 키 요청에는 쓰지 않습니다. 매니페스트는 `appId` 가 필수이고, 만료까지 90 일을 넘으면 경고, 365 일을 넘으면 서명하지 않습니다. 게시 명세(`publish.json`)의 sequence 가 0 이면 출력 폴더의 기존 게시본 + 1 이고, 기존 게시본이 없는 폴더(새 폴더·다른 PC)면 sequence 를 직접 적어야 하며, 게시본보다 크지 않은 sequence 는 거부합니다(같은 번호로 다른 내용을 서명하면 클라이언트가 거부). 매니페스트는 채널 전체의 스냅숏이므로 명세에는 그 채널에 계속 둘 항목·설정·킬 스위치를 모두 적습니다(빠진 것은 철회됨).
+- 서명 도구: 에디터 메뉴 `Cocoa > Lib > Hotfix > 서명 키` 는 개발용(dev-) 키만 만들고 그 키로만 게시합니다(`게시 명세로 폴더에 게시 (dev 키)`, 명세는 `publish.json`). 출시용 키는 batchmode CLI 로만 씁니다. code 항목(.dll)은 서명 직전에 다시 검사해(패치 빌더가 만든 진입 타입, 금지 호출) 통과해야 서명하며, Mono.Cecil 이 없으면 code 항목 서명을 거부합니다.
+- `PatchKeyGuard`: 핫픽스 주입을 켰거나 프로젝트에 `PatchTrustStore` 에셋이 있을 때만, 빌드 전에 Assets, Packages(임베디드 패키지), manifest.json 의 `file:` 로컬 패키지(CocoaLib 자신과 설정 `개인키 검사 제외 경로` 는 제외)에서 개인키로 보이는 파일(`*.private.xml`, RSA XML — `.cs` 의 문자열 상수 포함, PEM 머리글, 머리글 없는 PKCS#8·PKCS#1 Base64, 바이너리 DER 개인키 PKCS#1·PKCS#8·PKCS#12 — `.der` `.key` `.p8` `.p12` `.pfx` 와 그 밖의 파일)을 찾으면 빌드를 멈춥니다. 글자 파일(`.cs` `.json` `.asset` `.unity` `.prefab` `.md` `.csv` 등 — `.cs` 도 같은 규칙)은 4MB 까지 전체를 바이트 그대로 ASCII 로 보고(UTF-16 BOM 파일은 글자로 풀어서) (경로·크기·수정 시각) 캐시를 써 다시 읽지 않으며, 그 밖의 파일은 앞 몇 바이트로 DER 머리만 봅니다. `.meta` 는 건너뛰고, 폴더·파일을 읽지 못하면 그 경로만 건너뜁니다. 일부러 둔 파일(서드파티 테스트 인증서, Android 서명용 `.keystore` 등)은 `Project Settings > Cocoa Lib > Hotfix` 의 `개인키 검사 제외 경로` 에 적으세요(Windows·macOS 는 대소문자를 가리지 않고 비교).
+
+```
+Unity -batchmode -quit -projectPath . -executeMethod Cocoa.Lib.Editor.Hotfix.PatchSignerCli.GenerateKey -keyId live-2027
+Unity -batchmode -quit -projectPath . -executeMethod Cocoa.Lib.Editor.Hotfix.PatchSignerCli.Publish -spec patch/publish.json -out build/cdn/live -keyId live-2027
+```
 
 **항목 종류(handler)**
 
@@ -650,7 +657,7 @@ live/
 
 **설치**
 
-1. `Cocoa > Lib > Hotfix > Mono.Cecil 설치` — `com.unity.nuget.mono-cecil`(1.11.4 이상, 메뉴는 1.11.4 를 설치)은 CocoaLib 의 필수 의존성이 아니라 핫픽스를 쓰는 프로젝트만 설치합니다. 설치되면 정의 기호 `COCOALIB_CECIL` 로 주입기(`CocoaLib.Hotfix.Editor.Cecil`)가 컴파일됩니다.
+1. `Cocoa > Lib > Hotfix > Mono.Cecil 설치` — `com.unity.nuget.mono-cecil`(1.11.4 이상, 메뉴는 1.11.4 를 설치)은 CocoaLib 의 필수 의존성이 아니라 핫픽스를 쓰는 프로젝트만 설치합니다. 설치되면 정의 기호 `COCOALIB_CECIL` 로 주입기·패치 빌더(`CocoaLib.Hotfix.Editor.Cecil`)가 컴파일됩니다.
 2. `Project Settings > Cocoa Lib > Hotfix` 에서 `핫픽스 주입 사용` 을 켭니다(기본 꺼짐).
 3. 공개키를 `Resources/CocoaPatchTrustStore` 에 넣습니다. 부팅 때 패치를 올리기 전에 저장된 매니페스트 서명을 다시 확인합니다.
 
@@ -670,7 +677,7 @@ public sealed class Hero
 ```
 
 - 기본은 `[Hotfixable]` 이 붙은 함수만 주입합니다. 설정의 `모든 함수 자동 주입` 을 켜면 `[assembly: Hotfixable]` 어셈블리의 모든 함수(`[NoHotfix]`·자동 제외 빼고)가 대상입니다. 켤 때 경고 다이얼로그(시스템 언어가 한국어면 한국어, 아니면 영어)에서 `켜기` 를 눌러야 켜지고, 켜진 동안 빌드마다 주입한 함수 수를 콘솔 경고로 남깁니다.
-- 하드 거부(속성으로도 못 켬): CocoaLib 의 Security 네임스페이스와 Ads 어셈블리, Patch·Hotfix 기반 코드(킬 스위치가 패치로 바뀌면 안 됨), Unity·System 어셈블리, 결제·인증으로 보이는 이름(설정 목록: Purchase, Payment, Billing, Receipt, Authenticat, Authoriz, Login, SignIn, Credential, Password). Save·Network 는 기본 제외이며 설정으로 켭니다. 이름 패턴은 부분 일치라 메서드뿐 아니라 타입·필드 이름에도 걸립니다(네임스페이스를 포함한 타입 전체 이름을 봄). `Login` 처럼 넓은 패턴은 `LoginRewardView` 같은 게임 코드도 막으므로 프로젝트에 맞게 목록을 조정하세요.
+- 하드 거부(속성으로도 못 켬): CocoaLib 의 Security 네임스페이스와 Ads 어셈블리, Patch·Hotfix 기반 코드(킬 스위치가 패치로 바뀌면 안 됨), Unity·System 어셈블리, 결제·인증으로 보이는 이름(설정 목록: Purchase, Payment, Billing, Receipt, Authenticat, Authoriz, Login, SignIn, Credential, Password). Save·Network 는 기본 제외이며 설정으로 켭니다. 이름 패턴은 부분 일치라 메서드뿐 아니라 타입·필드 이름에도 걸립니다(주입·통로는 네임스페이스를 포함한 타입 전체 이름, 패치 검사는 타입·멤버 이름만). `Login` 처럼 넓은 패턴은 `LoginRewardView` 같은 게임 코드도 막으므로 프로젝트에 맞게 목록을 조정하세요.
 - 자동 제외(Injection Report 에 이유): 생성자·정적 생성자, 제네릭 메서드와 제네릭 타입의 멤버, 컴파일러 생성 타입·메서드(람다, 상태 기계 — `[CompilerGenerated]` 또는 '<' 로 시작하는 이름. 제네릭 인터페이스의 명시적 구현 `IComparer<int>.Compare` 는 주입 대상, 프로퍼티 접근자도 허용), abstract·extern·인터페이스, `[BurstCompile]`, 포인터·fixed·stackalloc, 가변 인자, ref 반환(수식자가 붙은 virtual `ref readonly` 포함). async 와 IEnumerator 메서드는 시작 메서드만 통째로 바뀝니다. `[Hotfixable]` 을 직접 붙였는데 주입하지 못한 메서드는 빌드 콘솔 경고와 보고서에 남깁니다.
 - 자동 주입에서만 더 빼는 것: 자동 프로퍼티 접근자와 IL 이 `자동 제외 IL 바이트`(기본 16) 이하인 단순 메서드(패치할 일이 드물고 분기가 본문보다 커짐).
 - Burst: `[BurstCompile]` 타입·메서드가 부르는 같은 어셈블리의 메서드(호출을 따라 전이적으로, 그리고 도달한 본문이 제네릭 인자·생성·지역 변수로 쓰는 같은 어셈블리 구조체에서 Burst 가 제네릭으로 닿을 수 있는 인터페이스 구현·`Equals`·`GetHashCode`·`CompareTo`·연산자 — `Sort(arr, new MyComparer())` 의 명시적 인터페이스 구현 포함. 관리 클래스를 받는 메서드나 `ToString` 은 실제로 부를 때만)는 Burst 가 함께 컴파일하는데 주입한 분기는 Burst 가 컴파일할 수 없어 빌드가 실패합니다. 그래서 자동 주입과 타입에 붙인 `[Hotfixable]` 에서는 빼고 경고하며, 메서드에 직접 붙인 `[Hotfixable]` 은 그대로 주입하되 경고하므로 Burst 잡이 부르는 메서드에는 붙이지 마세요. 다른 어셈블리의 헬퍼를 거쳐 다시 이 어셈블리를 부르는 경로는 따라가지 않습니다(범위 밖).
@@ -718,12 +725,39 @@ POP: pop
 - 부팅 순서 주의: 패치는 `BeforeSceneLoad` 에 연결되므로 그보다 먼저 도는 코드(`SubsystemRegistration`·`AfterAssembliesLoaded` 의 `RuntimeInitializeOnLoadMethod`, 정적 생성자에서 부르는 코드)는 원본으로 동작합니다. `AfterAssembliesLoaded` 로 앞당기지 않은 이유는 그 시점에 `Application.persistentDataPath` 와 Resources(공개키 Trust Store) 사용이 플랫폼마다 보장되지 않기 때문입니다. PDB 는 에디터와 Development Build 에서만 읽습니다.
 - 결과는 `HotfixRuntime.Status`(Applied, NoPatch, VerifyFailed, RolledBack, BuildMismatch, Unsupported …)로 봅니다.
 
+**패치 만들기**
+
+```csharp
+//== 프로젝트 루트의 HotfixPatches/ (Assets 밖이라 게임 코드로 컴파일되지 않음)
+public static class HeroFix
+{
+    [HotfixPatch(typeof(Hero), nameof(Hero.TakeHit))]
+    private static void TakeHit(Hero self, int damage)          //== 인스턴스는 첫 인자 self(구조체는 ref self)
+    {
+        self._hp = Math.Max(0, self._hp - damage);              //== private 멤버도 평범하게 씀
+    }
+}
+```
+
+1. `Cocoa > Lib > Hotfix > 패치 빌드 (기준 빌드 선택)` → `HotfixBuilds/{빌드 ID}` 선택. 그 빌드의 DLL 을 모든 멤버를 연(publicize) 참조로 바꿔 Unity 에 들어 있는 Roslyn 으로 컴파일한 뒤(`-utf8output`), Cecil 로 다시 씁니다.
+   - private 접근을 `__HotfixAccess` 호출로 바꾸고(구조체를 지역 변수·`ref self` 에 바로 만드는 private 생성자 호출은 `call N_` 뒤 `stobj`, 구조체 필드 쓰기·`+=` 는 주소에 바로, readonly 필드가 기본 타입·readonly struct 일 때의 멤버 호출은 getter 값 복사본의 주소로), 진입 타입 `CocoaHotfixPatchEntry.Apply()` 를 만듭니다. Apply 는 대상 어셈블리의 빌드 ID 를 모두 대조한 뒤(다르면 아무것도 대입하지 않고 -1) 슬롯에 직접 대입합니다(리플렉션 없음).
+   - 거부: 원본과 다른 시그니처, 기준 빌드에 없는 멤버(제네릭 타입의 `T` 가 든 서명 — `Singleton<GameManager>.Instance` 등 — 은 정의와 위치로 맞춰 찾음), 패치 타입의 필드(상태), 패치당 메서드 수 상한(기본 50), 금지 호출 — 리플렉션(`System.Reflection.*`, 반환·인자에 리플렉션 타입이 있는 호출, `Type.GetMethod`·`get_Assembly` 같은 `System.Type`·`System.Delegate` 멤버, `System.Linq.Expressions.*`), P/Invoke·calli·엔진(UnityEngine·System) 밖의 InternalCall, `dynamic`(`Microsoft.CSharp.*`, `CallSite`, `System.Dynamic.*`), `MemoryMarshal`·`CollectionsMarshal`·`RuntimeHelpers.GetUninitializedObject`, 이름 문자열로 타입·객체를 만드는 `ScriptableObject.CreateInstance(string)`·`AddComponent(string)`, `AndroidJavaObject` 류, 직렬화(`System.Runtime.Serialization.*` — BinaryFormatter 로 델리게이트를 되살리는 우회), `TypeDescriptor`·`PropertyDescriptor`, `Unity.Collections.LowLevel.Unsafe`, 이름 문자열로 부르는 `SendMessage`·`BroadcastMessage`·`Invoke`·`InvokeRepeating`·문자열 `StartCoroutine`/`StopCoroutine`, 스레드 만들기·시작, Marshal·GCHandle 포인터 변환, 네트워크(`UnityEngine.WWW` 포함), 프로세스, 결제·광고·인증·보안 API(서드파티 SDK 기본 목록: `MaxSdk*`, `GoogleMobileAds`, `UnityEngine.Advertisements`, `IronSource*`, `Unity.Services.LevelPlay`, `Facebook.Unity`, `UnityEngine.Purchasing`, `Google.Play.Billing`, `GooglePlayGames`, `AppleAuth`, `Firebase.Auth` — 그 밖의 SDK 는 설정 `추가 금지 호출` 에 네임스페이스를 적으세요), Patch·Hotfix 기반 코드, 설정의 금지 이름이 든 멤버와 추가 금지 목록. `typeof(X)`(GetTypeFromHandle), `typeof(X).Name`, `GetCustomAttribute<T>` 계열, `Thread.Sleep`, `GCHandle.Alloc` 은 허용합니다. 금지 규칙과 금지 이름은 호출 대상만이 아니라 참조에 나오는 모든 타입(제네릭 인자 — `new Lazy<금지 타입>()` 같은 우회, 16 단계를 넘는 중첩은 거부, 필드·반환·매개변수 타입, 배열·ref 안쪽)과 패치의 지역 변수·필드·시그니처 타입에도 적용합니다. 금지 이름은 메서드·필드 이름과 선언 타입부터 바깥 타입까지의 이름 단위로 봅니다(네임스페이스는 보지 않음 — 주입 쪽보다 좁은 규칙). 직접 참조와 타입 인자는 검사하지만, 게임 코드나 Unity API(`Object.Destroy`, `enabled` 등)를 거쳐 금지 대상에 간접으로 영향을 주는 것은 막지 못합니다. InternalCall 은 엔진·런타임 어셈블리(UnityEngine*, mscorlib, netstandard, System*)의 것만 허용하고, 호출 대상을 찾지 못하면 거부합니다(닫힌 쪽).
+   - `<Module>` 의 메서드(모듈 초기화 `.cctor`)와 포인터 코드(포인터·고정 지역 변수, 포인터 인자·반환, `localloc`·`cpblk`·`initblk`)는 거부합니다.
+   - 통로로 바꿀 수 없는 접근도 거부합니다: `volatile` 필드, readonly 필드에 쓰기·주소 얻기, 슬롯·통로 필드에 직접 쓰기. 본문에 명령어를 끼우기 전에 짧은 분기를 넓히고, 끝나면 범위 안의 것을 다시 줄입니다.
+   - 빌드 전에 이전 결과(DLL, publish.json)를 지우고, 기준 빌드의 Development 여부에 맞춘 정의 기호와 기준 빌드의 API 호환 수준(hotfix-map 에 기록)에 맞는 시스템 참조로 컴파일합니다. 생성한 publish.json 은 최상위 buildId 를 비우고 code 항목에만 buildId 를 둡니다(같은 매니페스트의 데이터 항목이 다른 빌드에서 막히지 않게). publicize 한 참조는 본문을 비운 참조 전용 DLL 입니다.
+   - **명세는 채널 전체입니다.** 매니페스트는 채널의 스냅숏이라 code 항목만 든 명세를 게시하면 그 채널의 config·table·catalog 항목과 인라인 설정·킬 스위치가 철회됩니다. 그래서 그 자리에 이전 `publish.json` 이 있으면 code 항목만 이번 빌드 것으로 바꾸고 나머지(채널, appId, 다른 항목, 설정, 킬 스위치, 만료 일수)는 그대로 두며 sequence 는 0(출력 폴더의 기존 게시본 + 1)으로 둡니다. 이전 명세가 없으면 code 항목만 든 명세를 쓰고 경고하므로, 지금 게시 중인 명세와 합친 뒤 게시하세요. 빌드가 실패하면 이전 명세는 `publish.json.previous` 로 옮겨 두고 다음 성공 때 다시 합칩니다.
+2. 결과 폴더의 `publish.json` 으로 서명·게시합니다(개발: 메뉴, 출시: CLI). sequence 는 기존 게시본 기준으로 오르며, 출시용 CLI 는 이전 게시본이 없는 출력 폴더면 sequence 를 명세에 직접 적어야 합니다. 서명 직전에 항목의 buildId 로 기준 빌드 폴더를 찾아 다시 검사하므로(진입 메서드가 생성기가 만드는 순서 그대로인지, 패치 메서드와 슬롯 델리게이트 시그니처가 맞는지 포함), 서명하는 PC 에도 그 빌드의 `HotfixBuilds` 폴더와 `store/` 가 있어야 합니다.
+3. `Cocoa > Lib > Hotfix > 바뀐 함수 찾기 (Suggest Patch Targets)`: 기준 빌드 이후 소스에서 바뀐 주입 함수를 원래 IL 해시로 찾아 목록과 패치 스텁(원본 소스 본문 복사, `.cs.txt`)을 `HotfixPatches/Suggested/` 에 만듭니다. 스텁은 사람이 다듬어야 합니다. 기준 빌드는 지금과 같은 버전의 라이브러리로 만든 것이어야 합니다(IL 해시 형식이 바뀌면 모든 함수가 바뀐 것으로 보이므로 다시 빌드하세요).
+4. 에디터 시험: 설정 `에디터에서도 주입(실험적)` 을 켜고 `에디터에서 패치 시험 (서명 없음)` 을 누르면 Play 모드에서 서명 없이 바로 적용합니다(`UNITY_EDITOR` 전용 경로). 에디터 주입은 스크립트 컴파일이 모두 끝난 뒤(`compilationFinished`) Library/ScriptAssemblies 의 DLL 에 하며, Unity 가 그 뒤에 DLL 을 다시 쓰면 주입이 사라집니다(도메인을 다시 읽은 뒤 표식이 없으면 경고). 테스트 어셈블리(TestRunner·nunit 참조)와 에디터 전용 어셈블리는 주입하지 않습니다. 더 이상 주입하지 않게 된 어셈블리의 기록(`*.hotfix-map.json`)은 지우고, 읽지 못한 기록(다른 프로세스가 쓰는 중 등)은 지우지 않고 건너뜁니다.
+
+- 샘플: CocoaLib > Samples > `Hotfix (버그 → 패치 → 다음 실행에서 고쳐짐)`.
+
 **제약**
 
 - Mono 에서만 실행됩니다. IL2CPP 빌드는 기본으로 주입을 건너뜁니다(설정 `IL2CPP 에서도 주입(측정용)` 으로 크기·빌드 시간만 잴 수 있음).
 - 새 타입·메서드는 패치 DLL 안에 둘 수 있지만, 기존 타입에 필드나 멤버를 더하거나 시그니처를 바꿀 수는 없습니다. 생성자와 제네릭은 바꿀 수 없습니다.
 - private 중첩 타입은 한 단계까지만 통로가 생깁니다. 주입한 메서드가 없는 타입의 private 멤버는 패치에서 쓸 수 없습니다.
-- 보안: `InternalsVisibleTo("CocoaHotfixPatch")` 는 강력한 이름 없이 이름만으로 주어집니다. 기기를 장악한 사람(루팅·탈옥, 모드)은 이 이름의 어셈블리를 직접 올려 internal 멤버와 통로를 쓸 수 있지만, 이는 Mono 의 리플렉션으로 이미 가능한 수준입니다. 원격으로 코드가 들어오는 길은 서명된 매니페스트로만 막힙니다.
+- 보안: `InternalsVisibleTo("CocoaHotfixPatch")` 는 강력한 이름 없이 이름만으로 주어집니다. 기기를 장악한 사람(루팅·탈옥, 모드)은 이 이름의 어셈블리를 직접 올려 internal 멤버와 통로를 쓸 수 있지만, 이는 Mono 의 리플렉션으로 이미 가능한 수준입니다. 원격으로 코드가 들어오는 길은 서명된 매니페스트와 서명 직전 검사로만 막힙니다.
 
 ## 선택 모듈
 

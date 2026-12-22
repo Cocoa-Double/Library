@@ -18,6 +18,11 @@
       "displayName": "Patch (원격 설정·킬 스위치)",
       "description": "로컬 폴더에 서명해 게시한 매니페스트로 원격 설정 값을 바꾸고 기능을 원격에서 끕니다.",
       "path": "Samples~/Patch"
+    },
+    {
+      "displayName": "Hotfix (버그 → 패치 → 다음 실행에서 고쳐짐)",
+      "description": "일부러 넣은 버그를 [HotfixPatch] 패치로 고쳐 서명·게시하고, 다음 실행에서 적용되는 것을 확인합니다(Mono).",
+      "path": "Samples~/Hotfix"
     }
   ],
   "dependencies": {

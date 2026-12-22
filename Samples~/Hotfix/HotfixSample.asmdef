@@ -1,0 +1,19 @@
+{
+    "name": "HotfixSample",
+    "rootNamespace": "HotfixSample",
+    "references": [
+        "CocoaLib",
+        "CocoaLib.Patch",
+        "CocoaLib.Hotfix",
+        "UniTask"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
