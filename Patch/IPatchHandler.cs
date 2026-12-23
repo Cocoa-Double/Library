@@ -43,6 +43,16 @@ namespace Cocoa.Lib.Patch
         void Revert(PatchStageContext context);
     }
 
+    /// <summary>
+    /// 같은 종류의 다른 항목에 딸린 항목을 거르는 선택 계약입니다. PatchClient 가 항목마다 CheckEntry 를 부른 뒤, 그 종류에서 받기로 한(Ok) 항목 목록을 넘겨 한 번 더 묻습니다.
+    /// false 면 그 항목은 받지 않고(Disabled) 슬롯 기록에도 넣지 않습니다(예: 코드 패치의 AOT 메타데이터는 같은 빌드의 패치 DLL 을 받을 때만 필요).
+    /// </summary>
+    public interface IPatchEntryDependency
+    {
+        /// <summary>accepted(이 종류에서 받기로 한 항목, entry 포함)를 보고 entry 가 여전히 필요한지.</summary>
+        bool IsNeeded(PatchEntry entry, IReadOnlyList<PatchEntry> accepted);
+    }
+
     /// <summary>handler 에 넘기는 종류 하나의 적용 정보입니다.</summary>
     public sealed class PatchStageContext
     {

@@ -332,6 +332,9 @@ namespace Cocoa.Lib.Patch
                 plan.ItemList.Add(new PatchPlanItem(entry, status, needsDownload));
             }
 
+            //== 같은 종류의 다른 항목에 딸린 항목(IPatchEntryDependency)을 거릅니다. 받지 않기로 한 항목은 Disabled 로 바꾸고 유지 목록에서도 뺍니다(슬롯 기록에서 철회).
+            ApplyDependencies(plan, keptIdsByKind);
+
             //== active 슬롯에 있는데 이번 매니페스트에서 (적용 대상으로) 빠진 항목은 지웁니다. 꺼진 데이터 종류는 건드리지 않지만, 코드 철회는 꺼져 있어도 처리합니다.
             foreach (KeyValuePair<string, IPatchHandler> pair in _handlers)
             {
@@ -357,6 +360,41 @@ namespace Cocoa.Lib.Patch
                 if (removed != null)
                 {
                     plan.RemovedByKind[kind] = removed;
+                }
+            }
+        }
+
+        private void ApplyDependencies(PatchPlan plan, Dictionary<string, HashSet<string>> keptIdsByKind)
+        {
+            foreach (KeyValuePair<string, IPatchHandler> pair in _handlers)
+            {
+                if (!(pair.Value is IPatchEntryDependency dependency))
+                {
+                    continue;
+                }
+
+                List<PatchEntry> accepted = new List<PatchEntry>();
+                for (int i = 0; i < plan.ItemList.Count; i++)
+                {
+                    if (plan.ItemList[i].Status == PatchStatus.Ok && plan.ItemList[i].Entry.kind == pair.Key)
+                    {
+                        accepted.Add(plan.ItemList[i].Entry);
+                    }
+                }
+
+                for (int i = 0; i < plan.ItemList.Count; i++)
+                {
+                    PatchPlanItem item = plan.ItemList[i];
+                    if (item.Status != PatchStatus.Ok || item.Entry.kind != pair.Key || dependency.IsNeeded(item.Entry, accepted))
+                    {
+                        continue;
+                    }
+
+                    plan.ItemList[i] = new PatchPlanItem(item.Entry, PatchStatus.Disabled, false);
+                    if (keptIdsByKind.TryGetValue(pair.Key, out HashSet<string> kept))
+                    {
+                        kept.Remove(item.Entry.id);
+                    }
                 }
             }
         }

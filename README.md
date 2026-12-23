@@ -646,7 +646,7 @@ Unity -batchmode -quit -projectPath . -executeMethod Cocoa.Lib.Editor.Hotfix.Pat
 | `code` | `HotfixPatchHandler` | 다음 실행 | 코드 핫픽스 DLL(아래 Hotfix) |
 
 - handler 는 종류마다 독립이라 한 종류가 실패해도 다른 종류는 적용됩니다. 앱을 다시 켰을 때 테이블은 `MasterTablePatchHandler.ApplyActive`, 카탈로그는 Addressables 초기화 뒤 `LoadActiveAsync` 로 지난번 패치를 다시 올립니다(둘 다 부팅 재검증을 거침). 원격 설정은 자동입니다. 교체된 테이블 인스턴스는 내장 에셋을 빼고 Destroy 합니다.
-- 직접 만든 종류는 `IPatchHandler`(CheckEntry 로 받기 전 거르기 → Stage 검증 → CommitAsync 적용 → Revert)를 구현해 등록합니다. Stage 에서는 `PatchStageContext.ReadEntry` 로 방금 받은 바이트를 다시 읽지 않고 씁니다.
+- 직접 만든 종류는 `IPatchHandler`(CheckEntry 로 받기 전 거르기 → Stage 검증 → CommitAsync 적용 → Revert)를 구현해 등록합니다. Stage 에서는 `PatchStageContext.ReadEntry` 로 방금 받은 바이트를 다시 읽지 않고 씁니다. 같은 종류의 다른 항목에 딸린 항목(예: 패치 DLL 이 없으면 쓸모없는 보조 파일)은 선택 계약 `IPatchEntryDependency.IsNeeded(entry, accepted)` 도 구현합니다. `PatchClient` 가 그 종류의 CheckEntry 를 마친 뒤 받아들인 항목 목록과 함께 묻고, false 면 그 항목을 받지 않고(`PatchStatus.Disabled`) 슬롯 기록에서도 뺍니다.
 - 샘플: Package Manager 의 CocoaLib > Samples > `Patch (원격 설정·킬 스위치)`.
 
 ### Hotfix (코드 핫픽스, 선택)
