@@ -129,6 +129,13 @@ namespace Cocoa.Lib.Editor.Hotfix
 
         private static void OnAssemblyCompiled(string outputPath, CompilerMessage[] messages)
         {
+            //== 플레이어 빌드의 스크립트 컴파일(Library/Bee/PlayerScriptAssemblies)도 이 이벤트를 냅니다. 그 DLL 에 에디터 지문으로 주입하면
+            //== 빌드 훅이 "이미 주입된 DLL 이 이번 빌드와 맞지 않습니다" 로 빌드를 멈추므로, 에디터용 출력(Library/ScriptAssemblies)만 받습니다.
+            if (BuildPipeline.isBuildingPlayer || !IsEditorOutput(outputPath))
+            {
+                return;
+            }
+
             HotfixSettings settings = HotfixSettings.instance;
             if (settings.Enabled && settings.InjectInEditor && !HasErrors(messages))
             {
@@ -136,8 +143,27 @@ namespace Cocoa.Lib.Editor.Hotfix
             }
         }
 
+        private static bool IsEditorOutput(string outputPath)
+        {
+            try
+            {
+                string directory = Path.GetDirectoryName(Path.GetFullPath(outputPath));
+                return string.Equals(directory, Path.GetFullPath("Library/ScriptAssemblies"), StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
         private static void OnCompilationFinished(object context)
         {
+            if (BuildPipeline.isBuildingPlayer)
+            {
+                Compiled.Clear();
+                return;
+            }
+
             if (Compiled.Count == 0)
             {
                 return;
@@ -184,7 +210,7 @@ namespace Cocoa.Lib.Editor.Hotfix
                         continue;
                     }
 
-                    List<string> directories = new List<string> { Path.GetDirectoryName(path), Path.Combine(EditorApplication.applicationContentsPath, "Managed", "UnityEngine") };
+                    List<string> directories = HotfixBuildHook.SearchDirectories(Path.GetDirectoryName(path));
                     List<HotfixInjectionResult> results = injector.InjectFiles(new[] { path }, directories, EditorFingerprint, out string buildId);
                     if (buildId == null || results.Count == 0)
                     {
@@ -249,7 +275,9 @@ namespace Cocoa.Lib.Editor.Hotfix
             return false;
         }
 
-        //== 이름이 아니라 실제로 테스트 프레임워크를 참조하는지로 판정합니다. UNITY_INCLUDE_TESTS 는 테스트가 켜진 프로젝트의 모든 어셈블리에 정의될 수 있어 보지 않습니다.
+        //== 이름이 아니라 테스트 어셈블리로 선언됐는지로 판정합니다: 테스트 러너 어셈블리를 참조하거나, asmdef 가 UNITY_INCLUDE_TESTS 제약·TestAssemblies 참조를 적은 경우입니다.
+        //== 컴파일 참조 목록의 nunit.framework 나 정의 기호 UNITY_INCLUDE_TESTS 는 보지 않습니다. 테스트 프레임워크가 설치된 프로젝트에서는 에디터 컴파일 때
+        //== 보통 어셈블리에도 들어 있어, 그것으로 판정하면 모든 어셈블리가 테스트로 분류돼 에디터 주입이 아무 일도 하지 않습니다.
         private static bool IsTestAssembly(UnityEditor.Compilation.Assembly assembly)
         {
             for (int i = 0; assembly.assemblyReferences != null && i < assembly.assemblyReferences.Length; i++)
@@ -261,15 +289,43 @@ namespace Cocoa.Lib.Editor.Hotfix
                 }
             }
 
-            for (int i = 0; assembly.compiledAssemblyReferences != null && i < assembly.compiledAssemblyReferences.Length; i++)
+            try
             {
-                if (string.Equals(Path.GetFileNameWithoutExtension(assembly.compiledAssemblyReferences[i]), "nunit.framework", StringComparison.OrdinalIgnoreCase))
+                string asmdef = CompilationPipeline.GetAssemblyDefinitionFilePathFromAssemblyName(assembly.name);
+                if (string.IsNullOrEmpty(asmdef) || !File.Exists(asmdef))
+                {
+                    return false;
+                }
+
+                AsmdefTestInfo info = JsonUtility.FromJson<AsmdefTestInfo>(File.ReadAllText(asmdef));
+                return info != null && (Contains(info.defineConstraints, "UNITY_INCLUDE_TESTS") || Contains(info.optionalUnityReferences, "TestAssemblies"));
+            }
+            catch (Exception)
+            {
+                //== asmdef 를 읽지 못하면 보통 어셈블리로 봅니다.
+                return false;
+            }
+        }
+
+        private static bool Contains(string[] values, string value)
+        {
+            for (int i = 0; values != null && i < values.Length; i++)
+            {
+                if (string.Equals(values[i], value, StringComparison.Ordinal))
                 {
                     return true;
                 }
             }
 
             return false;
+        }
+
+        //== asmdef 에서 테스트 어셈블리 표시만 읽습니다.
+        [Serializable]
+        private sealed class AsmdefTestInfo
+        {
+            public string[] defineConstraints;
+            public string[] optionalUnityReferences;
         }
 
         #endregion
