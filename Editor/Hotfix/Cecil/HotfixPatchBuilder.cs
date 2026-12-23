@@ -423,7 +423,7 @@ namespace Cocoa.Lib.Editor.Hotfix
         //== 최상위 buildId 는 비웁니다. 채우면 같은 매니페스트의 데이터 항목(설정·테이블)까지 다른 빌드에서 통째로 거부되므로, 빌드 제한은 code 항목에만 둡니다.
         private static void WritePublishSpec(string dllPath, string buildId, PatchSigner.PublishSpec previous, List<PatchSigner.PublishSpecFile> aotMetadata)
         {
-            PatchSigner.PublishSpec spec = previous ?? new PatchSigner.PublishSpec { appId = PlayerSettings.applicationIdentifier };
+            PatchSigner.PublishSpec spec = previous ?? new PatchSigner.PublishSpec { appId = PatchBootOptions.PlatformDefaultAppId };
             spec.buildId = string.Empty;
             spec.sequence = 0;
             spec.files = spec.files ?? new List<PatchSigner.PublishSpecFile>();

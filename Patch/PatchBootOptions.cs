@@ -106,17 +106,46 @@ namespace Cocoa.Lib.Patch
             }
         }
 
-        /// <summary>Application.identifier. <see cref="DefaultAppVersion"/> 와 같이 처음 읽은 값을 저장합니다.</summary>
+        /// <summary><see cref="PlatformDefaultAppId"/>. <see cref="DefaultAppVersion"/> 와 같이 처음 읽은 값을 저장합니다.</summary>
         internal static string DefaultAppId
         {
             get
             {
                 if (_appId == null)
                 {
-                    _appId = Application.identifier ?? string.Empty;
+                    _appId = PlatformDefaultAppId;
                 }
 
                 return _appId;
+            }
+        }
+
+        /// <summary>
+        /// AppId 를 따로 정하지 않았을 때 쓰는 앱 식별자입니다. Application.identifier 를 쓰되, 그 값이 비는 플랫폼(Windows·Linux 플레이어)에서는 "회사 이름.제품 이름" 입니다.
+        /// </summary>
+        /// <remarks>
+        /// 에디터의 Application.identifier 는 Player Settings 의 값을 돌려주지만 Windows·Linux 플레이어는 빈 문자열을 돌려줍니다. 에디터에서 게시한 매니페스트를
+        /// 그 플레이어가 받을 수 있도록, 에디터에서도 활성 빌드 대상이 Windows·Linux 면 플레이어와 같은 값을 돌려줍니다. 게시 도구(개발용 기본값)도 이 값을 씁니다.
+        /// 메인 스레드에서만 읽습니다.
+        /// </remarks>
+        public static string PlatformDefaultAppId
+        {
+            get
+            {
+                string id = Application.identifier;
+#if UNITY_EDITOR
+                UnityEditor.BuildTarget target = UnityEditor.EditorUserBuildSettings.activeBuildTarget;
+                if (target == UnityEditor.BuildTarget.StandaloneWindows || target == UnityEditor.BuildTarget.StandaloneWindows64 || target == UnityEditor.BuildTarget.StandaloneLinux64)
+                {
+                    id = null;
+                }
+#endif
+                if (string.IsNullOrEmpty(id) && !(string.IsNullOrEmpty(Application.companyName) && string.IsNullOrEmpty(Application.productName)))
+                {
+                    id = Application.companyName + "." + Application.productName;
+                }
+
+                return id ?? string.Empty;
             }
         }
 

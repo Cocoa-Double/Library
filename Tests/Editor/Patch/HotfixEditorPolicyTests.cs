@@ -268,11 +268,12 @@ namespace Cocoa.Lib.Editor.Tests
                 WriteSpec(spec, "\"appId\":\"" + PatchTestSupport.AppId + "\",\"sequence\":0,\"expiresInDays\":400");
                 Assert.Throws<System.ArgumentException>(() => PatchSigner.PublishSpecToFolder(spec, output, "live-test", key, PatchTestSupport.Now));
 
-                //== 개발용 기본값: 새 폴더의 첫 sequence 는 1, appId 는 이 프로젝트의 것.
+                //== 개발용 기본값: 새 폴더의 첫 sequence 는 1, appId 는 플레이어가 기본으로 쓰는 값(Windows·Linux 대상이면 "회사 이름.제품 이름").
                 PatchSigner.PublishSpec dev = new PatchSigner.PublishSpec();
                 PatchSigner.ApplyDevDefaults(dev, Path.Combine(folder, "fresh"));
                 Assert.AreEqual(1L, dev.sequence);
-                Assert.AreEqual(UnityEngine.Application.identifier, dev.appId);
+                Assert.AreEqual(Cocoa.Lib.Patch.PatchBootOptions.PlatformDefaultAppId, dev.appId);
+                Assert.IsFalse(string.IsNullOrEmpty(dev.appId));
             }
             finally
             {

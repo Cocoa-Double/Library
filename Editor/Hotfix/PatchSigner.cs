@@ -453,7 +453,7 @@ namespace Cocoa.Lib.Editor.Hotfix
         {
             if (string.IsNullOrEmpty(spec.appId))
             {
-                spec.appId = UnityEngine.Application.identifier;
+                spec.appId = PatchBootOptions.PlatformDefaultAppId;
             }
 
             if (spec.sequence <= 0 && PublishedSequence(outFolder) < 0)
