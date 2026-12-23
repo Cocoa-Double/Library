@@ -525,12 +525,18 @@ namespace Cocoa.Lib.Editor.Tests
         }
 
         [Test]
-        public void Rewrite_PatchTypeField_Rejected()
+        public void Rewrite_PatchTypeFields_Allowed()
         {
+            //== 패치 타입의 정적 필드와, 패치 안에서 정의한 보조 구조체의 필드는 허용합니다(List<패치 안 구조체> 같은 코드를 쓸 수 있게).
             PatchBuilder builder = new PatchBuilder(_base);
             Return0(builder.AddPatch("StaticCalc", "Add", builder.Module.TypeSystem.Int32, builder.Module.TypeSystem.Int32, builder.Module.TypeSystem.Int32));
             builder.Fixes.Fields.Add(new FieldDefinition("state", FieldAttributes.Private | FieldAttributes.Static, builder.Module.TypeSystem.Int32));
-            AssertFails(Rewrite(builder, null), "필드");
+            TypeDefinition record = new TypeDefinition("Fixes", "HitRecord", TypeAttributes.NotPublic | TypeAttributes.Sealed | TypeAttributes.SequentialLayout,
+                builder.Module.ImportReference(typeof(ValueType)));
+            record.Fields.Add(new FieldDefinition("Damage", FieldAttributes.Public, builder.Module.TypeSystem.Int32));
+            builder.Module.Types.Add(record);
+            HotfixPatchRewriteResult result = Rewrite(builder, null);
+            Assert.IsTrue(result.Success, result.ToString());
         }
 
         [Test]

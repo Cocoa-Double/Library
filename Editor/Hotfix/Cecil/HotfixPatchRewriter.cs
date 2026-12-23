@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 
@@ -139,7 +140,8 @@ namespace Cocoa.Lib.Editor.Hotfix
     /// <item>어셈블리 이름을 CocoaHotfixPatch 로 바꿉니다. 대상 어셈블리가 이 이름에 InternalsVisibleTo 를 주므로 internal 멤버는 그대로 씁니다.</item>
     /// <item>[HotfixPatch] 정적 메서드마다 기준 빌드의 hotfix-map 에서 슬롯을 찾고, 시그니처가 원본과 똑같은지(인스턴스면 첫 인자 self, 구조체는 ref self) 봅니다. 시그니처 변경은 거부합니다.</item>
     /// <item>금지 호출(리플렉션, 네이티브 호출, 네트워크, 프로세스, 결제·광고·인증·보안 API, 패치·핫픽스 기반 코드)과 calli, P/Invoke 를 찾으면 실패합니다. 패치는 버그 수정용이지 기능 배포 통로가 아니기 때문입니다.</item>
-    /// <item>패치 타입에 필드(상태)를 더하면 실패합니다. 컴파일러가 만든 클로저·상태 기계의 필드는 허용합니다.</item>
+    /// <item>패치 안에서 정의한 타입(보조 구조체·클래스)과 그 필드, 패치 타입의 정적 필드는 허용합니다. 필드 타입에도 금지 규칙은 그대로 적용합니다.
+    /// 패치의 정적 상태는 패치 어셈블리에 속하므로 앱을 다시 켜거나 패치가 바뀌면 처음 값으로 돌아가고, 원본 타입에 새 필드를 더하는 것은 아닙니다.</item>
     /// <item>기준 빌드에서 private·protected 인 멤버 접근을 그 타입의 T/__HotfixAccess 통로 호출로 바꿉니다:
     /// ldfld → call ref 통로 + ldobj, stfld → 임시 지역 변수 + call ref 통로 + stobj, ldflda → call ref 통로, 메서드 호출 → call 통로(self 가 첫 인자라 스택 모양이 같음), newobj → call New_ 통로.
     /// 통로가 없는 멤버(주입 대상이 없는 타입의 private 멤버), 기준 빌드에 없는 멤버(새 멤버 추가), private 메서드를 가리키는 ldftn 은 실패입니다.</item>
@@ -152,6 +154,13 @@ namespace Cocoa.Lib.Editor.Hotfix
         #region Constants
 
         private const string PatchAttribute = "Cocoa.Lib.Hotfix.HotfixPatchAttribute";
+
+        #endregion
+
+        #region Static Fields
+
+        private static readonly object RuntimeLock = new object();
+        private static MetadataResolver _runtimeMetadata;
 
         #endregion
 
@@ -211,7 +220,6 @@ namespace Cocoa.Lib.Editor.Hotfix
                     continue;
                 }
 
-                CheckFields(type, result);
                 CheckDefinitionTypes(type, options, result.Errors);
                 for (int i = 0; i < type.Methods.Count; i++)
                 {
@@ -311,7 +319,6 @@ namespace Cocoa.Lib.Editor.Hotfix
                 HotfixPatchRewriteResult fields = new HotfixPatchRewriteResult();
                 if (type != entry)
                 {
-                    CheckFields(type, fields);
                     CheckDefinitionTypes(type, options, fields.Errors);
                     problems.AddRange(fields.Errors);
                 }
@@ -562,26 +569,6 @@ namespace Cocoa.Lib.Editor.Hotfix
         #endregion
 
         #region Private Helpers - Body
-
-        private static void CheckFields(TypeDefinition type, HotfixPatchRewriteResult result)
-        {
-            if (HotfixTargetSelector.IsCompilerGeneratedType(type))
-            {
-                return;
-            }
-
-            for (int i = 0; i < type.Fields.Count; i++)
-            {
-                FieldDefinition field = type.Fields[i];
-
-                //== 람다 캐시처럼 컴파일러가 만든 필드(이름에 '<')는 상태 추가가 아닙니다. 컴파일러마다 캐시 위치가 달라(Roslyn 은 <>c 중첩 타입, mcs 는 같은 타입) 이름으로 거릅니다.
-                if (!field.IsLiteral && field.Name.IndexOf('<') < 0
-                    && !HotfixTargetSelector.HasAttribute(field.CustomAttributes, "System.Runtime.CompilerServices.CompilerGeneratedAttribute"))
-                {
-                    result.Errors.Add($"패치 타입에 필드(상태)를 둘 수 없습니다: {field.FullName}. 패치는 원본 객체의 상태만 쓰세요.");
-                }
-            }
-        }
 
         private static void RewriteBody(MethodDefinition method, Dictionary<string, AssemblyDefinition> bases, HotfixMap map, HotfixPatchRewriteOptions options, HotfixPatchRewriteResult result)
         {
@@ -949,7 +936,7 @@ namespace Cocoa.Lib.Editor.Hotfix
 
             try
             {
-                TypeDefinition definition = type.Resolve();
+                TypeDefinition definition = ResolveType(type, null);
                 return definition != null && definition.IsValueType
                        && (definition.IsEnum || HotfixTargetSelector.HasAttribute(definition.CustomAttributes, "System.Runtime.CompilerServices.IsReadOnlyAttribute"));
             }
@@ -1729,7 +1716,20 @@ namespace Cocoa.Lib.Editor.Hotfix
 
             try
             {
-                return element.Resolve();
+                MethodDefinition resolved = element.Resolve();
+                if (resolved != null)
+                {
+                    return resolved;
+                }
+            }
+            catch (Exception)
+            {
+                //== 아래 런타임 폴더에서 다시 찾습니다.
+            }
+
+            try
+            {
+                return RuntimeMetadata().Resolve(element);
             }
             catch (Exception)
             {
@@ -1753,11 +1753,61 @@ namespace Cocoa.Lib.Editor.Hotfix
 
             try
             {
-                return element.Resolve();
+                TypeDefinition resolved = element.Resolve();
+                if (resolved != null)
+                {
+                    return resolved;
+                }
+            }
+            catch (Exception)
+            {
+                //== 아래 런타임 폴더에서 다시 찾습니다.
+            }
+
+            try
+            {
+                return RuntimeMetadata().Resolve(element);
             }
             catch (Exception)
             {
                 return null;
+            }
+        }
+
+        //== Unity 패키지의 Mono.Cecil(netstandard 빌드)은 .NET Framework 용 빌드와 달리 GAC·프레임워크 폴더를 스스로 찾지 않습니다. 그래서 검색 폴더에
+        //== 런타임 라이브러리가 없는 해석기(기준 빌드 폴더만 넣은 해석기, 메모리에서 만든 모듈의 기본 해석기)로는 mscorlib·System·netstandard 의 타입을 찾지 못해
+        //== 모든 패치가 "호출 대상을 찾지 못했습니다" 로 거부됩니다. 모듈의 해석기로 못 찾으면 에디터 런타임의 라이브러리 폴더(와 Facades)에서 한 번 더 찾습니다.
+        //== 여기서 찾는 정의는 금지 규칙·시그니처 검사에만 쓰며 패치에 넣지 않습니다.
+        private static MetadataResolver RuntimeMetadata()
+        {
+            lock (RuntimeLock)
+            {
+                if (_runtimeMetadata == null)
+                {
+                    DefaultAssemblyResolver resolver = new DefaultAssemblyResolver();
+                    HashSet<string> added = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    Type[] anchors = { typeof(object), typeof(Uri), typeof(System.Linq.Enumerable) };
+                    for (int i = 0; i < anchors.Length; i++)
+                    {
+                        string location = anchors[i].Assembly.Location;
+                        string directory = string.IsNullOrEmpty(location) ? null : Path.GetDirectoryName(location);
+                        if (string.IsNullOrEmpty(directory) || !added.Add(directory))
+                        {
+                            continue;
+                        }
+
+                        resolver.AddSearchDirectory(directory);
+                        string facades = Path.Combine(directory, "Facades");
+                        if (Directory.Exists(facades) && added.Add(facades))
+                        {
+                            resolver.AddSearchDirectory(facades);
+                        }
+                    }
+
+                    _runtimeMetadata = new MetadataResolver(resolver);
+                }
+
+                return _runtimeMetadata;
             }
         }
 
