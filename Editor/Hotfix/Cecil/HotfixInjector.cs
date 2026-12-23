@@ -1149,7 +1149,7 @@ namespace Cocoa.Lib.Editor.Hotfix
 
                     //== readonly 필드는 값을 돌려주는 getter(R_)만 엽니다. ref 를 돌려주면 패치가 readonly 를 깨고 쓸 수 있습니다.
                     bool readOnly = field.IsInitOnly;
-                    MethodDefinition accessor = NewAccessor((readOnly ? "R_" : "F_") + counter++, readOnly ? field.FieldType : new ByReferenceType(field.FieldType));
+                    MethodDefinition accessor = NewAccessor((readOnly ? "R_" : "F_") + counter++, readOnly ? field.FieldType : new ByReferenceType(StripModifiers(field.FieldType)));
                     ILProcessor il = accessor.Body.GetILProcessor();
                     if (field.IsStatic)
                     {
