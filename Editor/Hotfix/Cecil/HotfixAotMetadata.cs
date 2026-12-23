@@ -193,9 +193,23 @@ namespace Cocoa.Lib.Editor.Hotfix
             string aot = Restore(buildFolder, index, cacheRoot);
             SortedSet<string> required;
             List<string> unresolved;
-            using (ModuleDefinition module = ModuleDefinition.ReadModule(patchDll, new ReaderParameters { ReadingMode = ReadingMode.Immediate, InMemory = true }))
+            //== 모두 읽는 방식(Immediate)은 특성 인자의 열거형을 정의까지 찾아가다 실패하므로 필요한 부분만 읽습니다(Deferred). Unity 패키지의 Mono.Cecil 은 프레임워크 폴더를 스스로 찾지 않으므로,
+            //== 이 패치가 실제로 돌아갈 기준 빌드의 AOT DLL 보관본(mscorlib 등)과 facade 폴더를 참조 폴더로 넣습니다.
+            using (DefaultAssemblyResolver resolver = new DefaultAssemblyResolver())
             {
-                required = CollectRequiredAssemblies(module, aot, facadeDirectories, out unresolved);
+                resolver.AddSearchDirectory(aot);
+                for (int i = 0; facadeDirectories != null && i < facadeDirectories.Count; i++)
+                {
+                    if (Directory.Exists(facadeDirectories[i]))
+                    {
+                        resolver.AddSearchDirectory(facadeDirectories[i]);
+                    }
+                }
+
+                using (ModuleDefinition module = ModuleDefinition.ReadModule(patchDll, new ReaderParameters { ReadingMode = ReadingMode.Deferred, InMemory = true, AssemblyResolver = resolver }))
+                {
+                    required = CollectRequiredAssemblies(module, aot, facadeDirectories, out unresolved);
+                }
             }
 
             if (unresolved.Count > 0)
