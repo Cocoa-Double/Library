@@ -133,8 +133,7 @@ namespace Cocoa.Lib.Editor.Tests
         public void NoPatch_AsyncAndIterator()
         {
             object host = HotfixTestSupport.Create(_assembly, "AsyncHost");
-            Task<int> task = (Task<int>)HotfixTestSupport.Call(_assembly, "AsyncHost", "ComputeAsync", host, 1);
-            Assert.AreEqual(2, task.GetAwaiter().GetResult());
+            Assert.AreEqual(2, HotfixTestSupport.RunSync(() => (Task<int>)HotfixTestSupport.Call(_assembly, "AsyncHost", "ComputeAsync", host, 1)));
 
             IEnumerator steps = (IEnumerator)HotfixTestSupport.Call(_assembly, "AsyncHost", "Steps", host, 3);
             List<object> values = new List<object>();
@@ -289,7 +288,7 @@ namespace Cocoa.Lib.Editor.Tests
             HotfixTestSupport.Patch(_assembly, _result, "AsyncHost", "ComputeAsync", "ComputeAsync");
             HotfixTestSupport.Patch(_assembly, _result, "AsyncHost", "Steps", "Steps");
             object host = HotfixTestSupport.Create(_assembly, "AsyncHost");
-            Assert.AreEqual(-1, ((Task<int>)HotfixTestSupport.Call(_assembly, "AsyncHost", "ComputeAsync", host, 1)).GetAwaiter().GetResult());
+            Assert.AreEqual(-1, HotfixTestSupport.RunSync(() => (Task<int>)HotfixTestSupport.Call(_assembly, "AsyncHost", "ComputeAsync", host, 1)));
 
             IEnumerator steps = (IEnumerator)HotfixTestSupport.Call(_assembly, "AsyncHost", "Steps", host, 3);
             Assert.IsTrue(steps.MoveNext());
@@ -584,7 +583,7 @@ namespace Cocoa.Lib.Editor.Tests
             string folder = CopyFixture(out string path);
             try
             {
-                List<string> directories = new List<string> { folder, System.IO.Path.GetDirectoryName(typeof(HotfixableAttribute).Assembly.Location) };
+                List<string> directories = HotfixTestSupport.SearchDirectories(folder);
                 HotfixInjector injector = new HotfixInjector(new HotfixInjectionOptions());
                 List<HotfixInjectionResult> first = injector.InjectFiles(new[] { path }, directories, "fp-1", out string buildId);
                 Assert.AreEqual(1, first.Count);
@@ -617,7 +616,7 @@ namespace Cocoa.Lib.Editor.Tests
             string pristine = System.IO.Path.Combine(folder, "pristine");
             try
             {
-                List<string> directories = new List<string> { folder, System.IO.Path.GetDirectoryName(typeof(HotfixableAttribute).Assembly.Location) };
+                List<string> directories = HotfixTestSupport.SearchDirectories(folder);
                 HotfixInjector injector = new HotfixInjector(new HotfixInjectionOptions());
                 byte[] original = System.IO.File.ReadAllBytes(path);
                 injector.InjectFiles(new[] { path }, directories, "fp-1", out string first, pristine);
@@ -649,7 +648,7 @@ namespace Cocoa.Lib.Editor.Tests
                 string before = HotfixInjector.ComputeFingerprint("unity=6000.3;backend=Mono2x", new[] { path });
                 Assert.AreNotEqual(before, HotfixInjector.ComputeFingerprint("unity=6000.3;backend=IL2CPP", new[] { path }), "빌드 조건이 다르면 다른 지문");
 
-                new HotfixInjector(new HotfixInjectionOptions()).InjectFiles(new[] { path }, new[] { folder }, before, out _);
+                new HotfixInjector(new HotfixInjectionOptions()).InjectFiles(new[] { path }, HotfixTestSupport.SearchDirectories(folder), before, out _);
                 Assert.AreEqual(before, HotfixInjector.ComputeFingerprint("unity=6000.3;backend=Mono2x", new[] { path }), "Cecil 이 MVID 를 보존해 주입 뒤에도 같은 지문");
             }
             finally
@@ -705,7 +704,7 @@ namespace Cocoa.Lib.Editor.Tests
             string cache = System.IO.Path.Combine(folder, "cache");
             try
             {
-                List<HotfixInjectionResult> results = new HotfixInjector(new HotfixInjectionOptions()).InjectFiles(new[] { path }, new[] { folder }, "fp", out string buildId);
+                List<HotfixInjectionResult> results = new HotfixInjector(new HotfixInjectionOptions()).InjectFiles(new[] { path }, HotfixTestSupport.SearchDirectories(folder), "fp", out string buildId);
                 string first = HotfixBuildFolders.Archive(builds, new HotfixMap { buildId = buildId, fingerprint = "fp", development = true }, folder, results, true);
                 int stored = System.IO.Directory.GetFiles(System.IO.Path.Combine(builds, HotfixBuildFolders.StoreFolder)).Length;
                 Assert.IsTrue(stored >= 1);

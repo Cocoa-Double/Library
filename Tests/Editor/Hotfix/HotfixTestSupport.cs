@@ -43,6 +43,7 @@ namespace Cocoa.Lib.Editor.Tests
             resolver.AddSearchDirectory(Path.GetDirectoryName(FixturePath));
             resolver.AddSearchDirectory(Path.GetDirectoryName(typeof(HotfixableAttribute).Assembly.Location));
             resolver.AddSearchDirectory(Path.GetDirectoryName(typeof(object).Assembly.Location));
+            resolver.AddSearchDirectory(Path.GetDirectoryName(typeof(Uri).Assembly.Location));
             return resolver;
         }
 
@@ -108,6 +109,38 @@ namespace Cocoa.Lib.Editor.Tests
 
                 Loaded[name] = assembly;
             }
+        }
+
+        /// <summary>파일에 주입할 때 참조를 찾을 폴더: 대상 폴더, CocoaLib.Hotfix, 런타임 라이브러리(mscorlib·System).</summary>
+        /// <remarks>Unity 가 컴파일한 픽스처에는 System.dll 의 열거형을 인자로 받는 특성이 붙어 있어(생성 코드), 런타임 폴더가 없으면 Cecil 이 읽는 도중 멈춥니다.</remarks>
+        public static System.Collections.Generic.List<string> SearchDirectories(string folder)
+        {
+            System.Collections.Generic.List<string> directories = new System.Collections.Generic.List<string> { folder };
+            string[] more =
+            {
+                Path.GetDirectoryName(typeof(HotfixableAttribute).Assembly.Location),
+                Path.GetDirectoryName(typeof(object).Assembly.Location),
+                Path.GetDirectoryName(typeof(Uri).Assembly.Location)
+            };
+            for (int i = 0; i < more.Length; i++)
+            {
+                if (!directories.Contains(more[i]))
+                {
+                    directories.Add(more[i]);
+                }
+            }
+
+            return directories;
+        }
+
+        /// <summary>비동기 메서드를 스레드 풀에서 시작해 끝날 때까지 기다립니다.</summary>
+        /// <remarks>
+        /// Unity 메인 스레드에는 UnitySynchronizationContext 가 있어, 메인 스레드에서 시작한 await 의 뒷부분은 메인 스레드로 돌아오려 합니다.
+        /// 그 상태에서 메인 스레드가 GetResult 로 막고 있으면 서로 기다려 에디터가 멈춥니다. 스레드 풀에는 그 컨텍스트가 없습니다.
+        /// </remarks>
+        public static T RunSync<T>(Func<System.Threading.Tasks.Task<T>> start)
+        {
+            return System.Threading.Tasks.Task.Run(start).GetAwaiter().GetResult();
         }
 
         public static string NewName()
