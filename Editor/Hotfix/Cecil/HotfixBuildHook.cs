@@ -33,6 +33,7 @@ namespace Cocoa.Lib.Editor.Hotfix
 
         private const string LogTag = "[Hotfix]";
         private const string BeeFolder = "Library/Bee/PlayerScriptAssemblies";
+        private const string StagingFolder = "Temp/StagingArea/Data/Managed";
 
         #endregion
 
@@ -257,7 +258,14 @@ namespace Cocoa.Lib.Editor.Hotfix
 
         private static List<string> FindPlayerScriptDlls(BuildReport report)
         {
-            List<string> dlls = new List<string>();
+            //== Unity 는 스크립트 컴파일 결과(Library/Bee/PlayerScriptAssemblies)를 Temp/StagingArea/Data/Managed 로 복사한 뒤 이 콜백을 부르고, 플레이어는 그 사본으로 만듭니다.
+            //== Bee 출력 폴더의 DLL 에 주입하면 기준 빌드에는 주입본이 보관되지만 플레이어에는 주입 전 DLL 이 들어가(부팅 결과 NotInjected), 스테이징 폴더가 있으면 그쪽 DLL 에 주입합니다.
+            List<string> dlls = FindStagedScriptDlls();
+            if (dlls.Count > 0)
+            {
+                return dlls;
+            }
+
             try
             {
                 BuildFile[] files = report.GetFiles();
@@ -278,13 +286,7 @@ namespace Cocoa.Lib.Editor.Hotfix
             //== 대체 폴더(Bee 출력)는 지난 빌드의 DLL·지금은 없는 어셈블리가 남아 있을 수 있어, 이번 플레이어 빌드의 어셈블리 이름 집합에 든 DLL 만 씁니다.
             if (dlls.Count == 0 && Directory.Exists(BeeFolder))
             {
-                HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
-                UnityEditor.Compilation.Assembly[] assemblies = UnityEditor.Compilation.CompilationPipeline.GetAssemblies(UnityEditor.Compilation.AssembliesType.PlayerWithoutTestAssemblies);
-                for (int i = 0; i < assemblies.Length; i++)
-                {
-                    names.Add(assemblies[i].name);
-                }
-
+                HashSet<string> names = PlayerAssemblyNames();
                 string[] files = Directory.GetFiles(Path.GetFullPath(BeeFolder), "*.dll");
                 for (int i = 0; i < files.Length; i++)
                 {
@@ -296,6 +298,40 @@ namespace Cocoa.Lib.Editor.Hotfix
             }
 
             return dlls;
+        }
+
+        //== 스테이징 폴더에는 엔진 모듈·런타임 라이브러리도 함께 있어, 이번 플레이어 빌드의 스크립트 어셈블리 이름에 든 DLL 만 고릅니다.
+        private static List<string> FindStagedScriptDlls()
+        {
+            List<string> dlls = new List<string>();
+            if (!Directory.Exists(StagingFolder))
+            {
+                return dlls;
+            }
+
+            HashSet<string> names = PlayerAssemblyNames();
+            string[] files = Directory.GetFiles(Path.GetFullPath(StagingFolder), "*.dll");
+            for (int i = 0; i < files.Length; i++)
+            {
+                if (names.Contains(Path.GetFileNameWithoutExtension(files[i])))
+                {
+                    dlls.Add(files[i]);
+                }
+            }
+
+            return dlls;
+        }
+
+        private static HashSet<string> PlayerAssemblyNames()
+        {
+            HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
+            UnityEditor.Compilation.Assembly[] assemblies = UnityEditor.Compilation.CompilationPipeline.GetAssemblies(UnityEditor.Compilation.AssembliesType.PlayerWithoutTestAssemblies);
+            for (int i = 0; i < assemblies.Length; i++)
+            {
+                names.Add(assemblies[i].name);
+            }
+
+            return names;
         }
 
         //== 주입 전 원본 보관 폴더(빌드마다 오래된 것은 정리).
@@ -327,7 +363,8 @@ namespace Cocoa.Lib.Editor.Hotfix
         }
 
         //== 값 타입이 ref struct 인지 확인하려고 참조 어셈블리를 찾는 폴더. 못 찾으면 주입기는 안전한 쪽(생성 델리게이트)을 고릅니다.
-        private static List<string> SearchDirectories(string scriptDirectory)
+        //== 에디터 주입(HotfixEditorInjection)도 같은 목록을 씁니다. Unity 패키지의 Mono.Cecil 은 프레임워크 폴더를 스스로 찾지 않아 참조 폴더를 직접 넣어야 합니다.
+        internal static List<string> SearchDirectories(string scriptDirectory)
         {
             List<string> directories = new List<string> { scriptDirectory };
             string contents = EditorApplication.applicationContentsPath;
