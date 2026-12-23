@@ -666,6 +666,7 @@ namespace Cocoa.Lib.Editor.Tests
             StringAssert.Contains("fullname=\"" + HotfixNames.SlotsType + "\"", generated);
             StringAssert.Contains("HotfixTestFixture.Counter/" + HotfixNames.AccessType, generated);
             Assert.IsFalse(generated.Contains("fullname=\"HotfixTestFixture.Counter\""), "생성물만");
+            StringAssert.Contains("fullname=\"" + HotfixNames.SlotsType + "/Sig_", generated, "생성 델리게이트도 이름으로 보존(HybridCLR 브리지)");
 
             string owners = HotfixLinkXml.Build(results, HotfixPreserveMode.OwnerTypes);
             StringAssert.Contains("fullname=\"HotfixTestFixture.Counter\"", owners);

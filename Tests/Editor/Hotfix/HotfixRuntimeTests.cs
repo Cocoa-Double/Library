@@ -52,6 +52,36 @@ namespace Cocoa.Lib.Editor.Tests
             }
         }
 
+        //== AOT 메타데이터를 보충하는 실행기 대역(IL2CPP + HybridCLR 흉내). 부른 순서를 남기고, 실패를 흉내 낼 수 있습니다. 올리기는 Assembly.Load 로.
+        private sealed class MetadataLoader : IHotfixAssemblyLoader, IHotfixAotMetadataLoader
+        {
+            public readonly List<string> Calls = new List<string>();
+            public bool FailMetadata;
+
+            public bool IsSupported
+            {
+                get { return true; }
+            }
+
+            public string Name
+            {
+                get { return "metadata"; }
+            }
+
+            public Assembly Load(byte[] dll, byte[] pdb)
+            {
+                Calls.Add("load");
+                return Assembly.Load(dll);
+            }
+
+            public bool LoadMetadata(string assemblyName, byte[] dll, out string error)
+            {
+                Calls.Add("meta:" + assemblyName + ":" + dll.Length);
+                error = FailMetadata ? "흉내 낸 실패" : null;
+                return !FailMetadata;
+            }
+        }
+
         #endregion
 
         #region Static Fields
@@ -74,6 +104,7 @@ namespace Cocoa.Lib.Editor.Tests
         private AssemblyDefinition _baseDefinition;
         private HotfixInjectionResult _baseResult;
         private Func<byte[], string, IList<string>> _savedValidator;
+        private Func<string, byte[], string, IList<string>> _savedMetadataValidator;
 
         #endregion
 
@@ -100,6 +131,10 @@ namespace Cocoa.Lib.Editor.Tests
             //== 서명 도구가 code 항목을 서명하기 직전에 부르는 검사기(에디터에서는 HotfixCodeEntryCheck 가 등록)를 실제 규칙으로 둡니다. 끝나면 원래 값으로 되돌립니다.
             _savedValidator = PatchSigner.CodeEntryValidator;
             PatchSigner.CodeEntryValidator = (data, buildId) => HotfixCodeEntryCheck.Validate(data, new HotfixPatchRewriteOptions(), new[] { _baseDefinition }, null);
+
+            //== AOT 메타데이터 항목 검사기(에디터에서는 기준 빌드 보관본과 대조)는 이 테스트에서 통과로 둡니다. 런타임 부팅 순서만 봅니다.
+            _savedMetadataValidator = PatchSigner.AotMetadataValidator;
+            PatchSigner.AotMetadataValidator = (name, data, buildId) => new List<string>();
             HotfixRuntime.CrashThreshold = 2;
             HotfixRuntime.AutoApplyOnBoot = true;
 
@@ -117,6 +152,8 @@ namespace Cocoa.Lib.Editor.Tests
             HotfixRuntime.Loader = _savedLoader;
             PatchBootOptions.ResetForTests();
             PatchSigner.CodeEntryValidator = _savedValidator;
+            PatchSigner.AotMetadataValidator = _savedMetadataValidator;
+            HotfixRuntime.RegisterPlatformLoader(null);
             HotfixRuntime.CrashThreshold = 3;
             PatchFiles.OverrideRootForTests(null);
             PatchKillSwitch.ResetForTests();
@@ -277,6 +314,158 @@ namespace Cocoa.Lib.Editor.Tests
         }
 
         [Test]
+        public void Boot_AotMetadata_LoadedBeforePatch()
+        {
+            PublishWithMetadata(2, OpCodes.Sub);
+            MetadataLoader loader = new MetadataLoader();
+            HotfixRuntime.Loader = loader;
+            Assert.AreEqual(HotfixBootStatus.Applied, HotfixRuntime.ApplyFromCache(_cache, _buildId, out _, out int count));
+            Assert.AreEqual(1, count);
+            Assert.AreEqual(3, loader.Calls.Count, string.Join(",", loader.Calls));
+            Assert.IsTrue(loader.Calls[0].StartsWith("meta:"), "메타데이터가 먼저");
+            Assert.IsTrue(loader.Calls[1].StartsWith("meta:"));
+            Assert.AreEqual("load", loader.Calls[2]);
+            Assert.IsTrue(loader.Calls.Contains("meta:mscorlib:" + MetadataBytes(1).Length));
+            Assert.AreEqual(-1, HotfixTestSupport.Call(_runtime, "StaticCalc", "Add", null, 2, 3), "패치(a - b) 적용");
+        }
+
+        [Test]
+        public void Boot_RequiredAotMetadataFiltered_PatchNotLoaded()
+        {
+            //== 서명된 매니페스트가 요구하는 aotmeta 가 크기 초과로 걸러져 받아 두지 않았으면, 보충하는 실행기는 패치를 올리지 않습니다(실행 중 제네릭 예외 대신).
+            byte[] big = new byte[16 * 1024 * 1024 + 1];
+            big[0] = (byte)'M';
+            big[1] = (byte)'Z';
+            PatchClient client = Publish(2, CodeFile("CocoaHotfixPatch.dll", BuildAddPatch(_baseDefinition, _baseResult, OpCodes.Sub), null),
+                CodeFile(HotfixNames.AotMetadataPrefix + "mscorlib", big, null));
+            PatchPlan plan = client.CheckAsync().GetAwaiter().GetResult();
+            Assert.AreEqual(PatchStatus.TooLarge, Item(plan, HotfixNames.AotMetadataPrefix + "mscorlib").Status);
+            Assert.AreEqual(PatchStatus.Ok, client.ApplyAsync(plan).GetAwaiter().GetResult().Status);
+
+            MetadataLoader loader = new MetadataLoader();
+            HotfixRuntime.Loader = loader;
+            LogAssert.Expect(LogType.Error, new Regex("필요한 AOT 메타데이터 'aotmeta.mscorlib' 를 받아 두지 않아"));
+            Assert.AreEqual(HotfixBootStatus.LoadFailed, HotfixRuntime.ApplyFromCache(_cache, _buildId, out _, out _));
+            Assert.AreEqual(0, loader.Calls.Count, "보충도 올리기도 하지 않음");
+            Assert.AreEqual(5, HotfixTestSupport.Call(_runtime, "StaticCalc", "Add", null, 2, 3), "원본 코드");
+
+            //== Mono 실행기는 aotmeta 가 필요 없어 그대로 적용합니다.
+            HotfixRuntime.Loader = null;
+            Assert.AreEqual(HotfixBootStatus.Applied, HotfixRuntime.ApplyFromCache(_cache, _buildId, out _, out _));
+        }
+
+        [Test]
+        public void Check_AotMetadataWithoutAcceptedDll_NotDownloaded()
+        {
+            //== 같은 빌드의 패치 DLL 을 받지 않으면(여기서는 DLL 크기 초과) aotmeta 도 받지 않고 기록에서 뺍니다(꺼진 패치·걸러진 DLL 의 메타데이터를 받지 않음).
+            Publish(2, CodeFile("CocoaHotfixPatch.dll", BuildAddPatch(_baseDefinition, _baseResult, OpCodes.Sub), null), CodeFile(HotfixNames.AotMetadataPrefix + "mscorlib", MetadataBytes(1), null));
+            PatchClient client = new PatchClient(new PatchClientOptions
+            {
+                BaseUrl = _server,
+                Transport = new FolderPatchTransport(_server),
+                Keys = _keys,
+                LocalBuildId = _buildId,
+                AppVersion = "1.0.0",
+                AppId = AppId,
+                CacheRoot = _cache
+            }).AddHandler(new HotfixPatchHandler { MaxDllBytes = 16 });
+            PatchPlan plan = client.CheckAsync().GetAwaiter().GetResult();
+            Assert.AreEqual(PatchStatus.TooLarge, Item(plan, "CocoaHotfixPatch.dll").Status);
+            Assert.AreEqual(PatchStatus.Disabled, Item(plan, HotfixNames.AotMetadataPrefix + "mscorlib").Status);
+            Assert.IsFalse(Item(plan, HotfixNames.AotMetadataPrefix + "mscorlib").NeedsDownload);
+
+            HotfixPatchHandler handler = new HotfixPatchHandler();
+            PatchEntry metadata = new PatchEntry { kind = PatchKind.Code, id = "aotmeta.mscorlib", buildId = "b1" };
+            Assert.IsFalse(handler.IsNeeded(metadata, new[] { metadata }));
+            Assert.IsFalse(handler.IsNeeded(metadata, new[] { metadata, new PatchEntry { kind = PatchKind.Code, id = "CocoaHotfixPatch.dll", buildId = "other" } }), "다른 빌드의 DLL");
+            Assert.IsTrue(handler.IsNeeded(metadata, new[] { metadata, new PatchEntry { kind = PatchKind.Code, id = "CocoaHotfixPatch.dll", buildId = "B1" } }));
+            Assert.IsTrue(handler.IsNeeded(new PatchEntry { kind = PatchKind.Code, id = "CocoaHotfixPatch.pdb", buildId = "b1" }, new PatchEntry[0]), "aotmeta 가 아니면 늘 필요");
+        }
+
+        [Test]
+        public void Registry_HybridClrMarker_DetectedOnInjectedAssembly()
+        {
+            AssemblyDefinition hybrid = HotfixTestSupport.BuildInjected(new HotfixInjectionOptions { HybridClr = true }, HotfixTestSupport.NewName(), "hybrid-build", out HotfixInjectionResult result);
+            Assert.IsTrue(result.HybridClr);
+            Assert.IsNotNull(hybrid.MainModule.GetType(HotfixNames.HybridClrMarkerType));
+            HotfixTestSupport.Load(hybrid);
+            HotfixRegistry.Rescan();
+            Assert.IsTrue(HotfixRegistry.IsHybridClrBuild, "HybridCLR 실행기는 이 표시가 있는 빌드에서만 IsSupported");
+        }
+
+        [Test]
+        public void Boot_AotMetadataFails_PatchNotLoaded()
+        {
+            PublishWithMetadata(2, OpCodes.Sub);
+            MetadataLoader loader = new MetadataLoader { FailMetadata = true };
+            HotfixRuntime.Loader = loader;
+            LogAssert.Expect(LogType.Error, new Regex("AOT 메타데이터 .* 를 보충하지 못해"));
+            Assert.AreEqual(HotfixBootStatus.LoadFailed, HotfixRuntime.ApplyFromCache(_cache, _buildId, out string key, out _));
+            Assert.IsNull(key);
+            Assert.IsFalse(loader.Calls.Contains("load"), "패치 DLL 을 올리지 않음");
+            Assert.AreEqual(5, HotfixTestSupport.Call(_runtime, "StaticCalc", "Add", null, 2, 3), "원본 코드");
+        }
+
+        [Test]
+        public void Boot_MonoLoader_IgnoresAotMetadata_EvenIfTampered()
+        {
+            PublishWithMetadata(2, OpCodes.Sub);
+            //== 메타데이터 blob 을 고쳐도 Mono 실행기는 aotmeta 를 읽지 않으므로 패치는 그대로 적용됩니다.
+            PatchCacheSlots slots = new PatchCacheSlots(_cache);
+            File.WriteAllBytes(slots.GetActivePath(PatchKind.Code, HotfixNames.AotMetadataPrefix + "mscorlib"), MetadataBytes(7));
+            Assert.AreEqual(HotfixBootStatus.Applied, HotfixRuntime.ApplyFromCache(_cache, _buildId, out _, out _));
+
+            //== 보충하는 실행기는 해시가 다르면 올리지 않습니다(VerifyFailed).
+            HotfixRuntime.Loader = new MetadataLoader();
+            LogAssert.Expect(LogType.Error, new Regex("AOT 메타데이터 'aotmeta.mscorlib' 가 서명된 매니페스트와 다릅니다"));
+            Assert.AreEqual(HotfixBootStatus.VerifyFailed, HotfixRuntime.ApplyFromCache(_cache, _buildId, out _, out _));
+        }
+
+        [Test]
+        public void Handler_AotMetadataEntries_IdSizeAndFormat()
+        {
+            HotfixPatchHandler handler = new HotfixPatchHandler { MaxAotMetadataBytes = 100 };
+            Assert.AreEqual(PatchStatus.Ok, handler.CheckEntry(new PatchEntry { kind = PatchKind.Code, id = "aotmeta.mscorlib", size = 100 }));
+            Assert.AreEqual(PatchStatus.TooLarge, handler.CheckEntry(new PatchEntry { kind = PatchKind.Code, id = "aotmeta.mscorlib", size = 101 }));
+            Assert.AreEqual(PatchStatus.InvalidFormat, handler.CheckEntry(new PatchEntry { kind = PatchKind.Code, id = "aotmeta.", size = 1 }), "어셈블리 이름 없음");
+            Assert.AreEqual(PatchStatus.InvalidFormat, handler.CheckEntry(new PatchEntry { kind = PatchKind.Code, id = "metadata.bin", size = 1 }));
+            Assert.AreEqual(PatchStatus.Ok, handler.CheckEntry(new PatchEntry { kind = PatchKind.Code, id = "aotmeta.System.Core.dll", size = 1 }), ".dll 로 끝나도 aotmeta(패치 DLL 로 세지 않음)");
+            Assert.AreEqual(HotfixNames.AotMetadataPrefix, PatchSigner.AotMetadataPrefix, "서명 도구와 런타임의 접두사");
+
+            //== PE 가 아닌 aotmeta 는 Stage 에서 거부합니다.
+            PatchClient client = Publish(2, CodeFile("CocoaHotfixPatch.dll", BuildAddPatch(_baseDefinition, _baseResult, OpCodes.Sub), null),
+                CodeFile("aotmeta.mscorlib", new byte[] { 1, 2, 3, 4 }, null));
+            PatchPlan plan = client.CheckAsync().GetAwaiter().GetResult();
+            PatchApplyResult result = client.ApplyAsync(plan).GetAwaiter().GetResult();
+            Assert.AreEqual(PatchStatus.HandlerFailed, result.Status, result.ToString());
+        }
+
+        [Test]
+        public void Signer_AotMetadataWithoutValidator_Refused()
+        {
+            PatchSigner.AotMetadataValidator = null;
+            Assert.Throws<InvalidOperationException>(() => Publish(2, CodeFile("aotmeta.mscorlib", MetadataBytes(1), null)));
+            PatchSigner.AotMetadataValidator = (name, data, buildId) => new List<string> { "보관본과 다름" };
+            InvalidOperationException e = Assert.Throws<InvalidOperationException>(() => Publish(2, CodeFile("aotmeta.mscorlib", MetadataBytes(1), null)));
+            StringAssert.Contains("보관본과 다름", e.Message);
+        }
+
+        [Test]
+        public void Loader_PlatformLoaderUsedUnlessUserSetOne()
+        {
+            MetadataLoader platform = new MetadataLoader();
+            HotfixRuntime.Loader = null;
+            HotfixRuntime.RegisterPlatformLoader(platform);
+            Assert.AreSame(platform, HotfixRuntime.Loader, "직접 넣은 것이 없으면 플랫폼 실행기");
+            NullHotfixAssemblyLoader user = new NullHotfixAssemblyLoader();
+            HotfixRuntime.Loader = user;
+            Assert.AreSame(user, HotfixRuntime.Loader, "직접 넣은 것이 먼저");
+            HotfixRuntime.Loader = null;
+            HotfixRuntime.RegisterPlatformLoader(null);
+            Assert.IsTrue(HotfixRuntime.Loader is MonoHotfixAssemblyLoader, "둘 다 없으면 기본(에디터는 Mono)");
+        }
+
+        [Test]
         public void Boot_NoLoader_Unsupported()
         {
             HotfixRuntime.Loader = new NullHotfixAssemblyLoader();
@@ -357,6 +546,31 @@ namespace Cocoa.Lib.Editor.Tests
         #endregion
 
         #region Private Helpers
+
+        //== 패치(op) + AOT 메타데이터 두 개(mscorlib, System.Core)를 게시하고 받아 둡니다.
+        private void PublishWithMetadata(long sequence, OpCode operation)
+        {
+            PatchClient client = Publish(sequence, CodeFile("CocoaHotfixPatch.dll", BuildAddPatch(_baseDefinition, _baseResult, operation), null),
+                CodeFile(HotfixNames.AotMetadataPrefix + "mscorlib", MetadataBytes(1), null), CodeFile(HotfixNames.AotMetadataPrefix + "System.Core", MetadataBytes(2), null));
+            PatchPlan plan = client.CheckAsync().GetAwaiter().GetResult();
+            Assert.AreEqual(PatchStatus.Ok, plan.Status, plan.Message);
+            PatchApplyResult applied = client.ApplyAsync(plan).GetAwaiter().GetResult();
+            Assert.AreEqual(PatchStatus.Ok, applied.Status, applied.ToString());
+        }
+
+        //== 메타데이터 자리에 넣을 작은 PE 바이트(MZ 머리, 내용은 seed 마다 다름).
+        private static byte[] MetadataBytes(byte seed)
+        {
+            byte[] bytes = new byte[32 + seed];
+            bytes[0] = (byte)'M';
+            bytes[1] = (byte)'Z';
+            for (int i = 2; i < bytes.Length; i++)
+            {
+                bytes[i] = (byte)(seed + i);
+            }
+
+            return bytes;
+        }
 
         private PatchSigner.PublishFile CodeFile(string id, byte[] data, string minAppVersion)
         {
