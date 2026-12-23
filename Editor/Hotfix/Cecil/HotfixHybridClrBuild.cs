@@ -148,7 +148,7 @@ namespace Cocoa.Lib.Editor.Hotfix
             if (problems.Count > 0)
             {
                 string message = "[Hotfix] IL2CPP 브리지 함수가 지금 빌드와 맞지 않을 수 있습니다(패치 적용 뒤 ExecutionEngineException 등). "
-                                 + "출시 빌드 직전에 Cocoa/Lib/Hotfix/HybridCLR 빌드 준비 (Generate/All) 를 실행한 뒤 다시 빌드하세요.\n- " + string.Join("\n- ", problems);
+                                 + "출시 빌드 직전에 Cocoa/Lib/Hotfix/HybridCLR 빌드 준비 (Generate All) 를 실행한 뒤 다시 빌드하세요.\n- " + string.Join("\n- ", problems);
                 if (failOnMismatch)
                 {
                     throw new BuildFailedException(message);

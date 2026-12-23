@@ -25,7 +25,7 @@
 
 1. `Cocoa > Lib > Hotfix > HybridCLR 설치 (IL2CPP 핫픽스)` → 설치가 끝나면 열리는 `HybridCLR/Installer...` 창에서 Install. 스크립팅 백엔드를 IL2CPP 로 둡니다(HybridCLR 설정의 핫업데이트 어셈블리 목록은 비워 둠).
 2. Build Settings(Build Profiles)에서 대상(Android·iOS)과 **Development Build 를 먼저 켭니다.** Generate/All 은 지금 빌드 설정으로 임시 빌드를 하므로 출시 빌드와 설정이 같아야 합니다.
-3. 빌드 직전에 `Cocoa > Lib > Hotfix > HybridCLR 빌드 준비 (Generate/All)` 를 실행합니다(임시 빌드라 몇 분 걸림). 끝나면 콘솔에 `HybridCLR 빌드 준비(Generate/All)를 마쳤습니다` 가 나옵니다. 그 뒤 코드·설정을 바꾸지 말고 바로 Development Build 로 빌드합니다(바꾸면 출시 빌드가 브리지 검사에서 멈추니 다시 실행). 콘솔에 주입 로그와 `보충 메타데이터용 AOT DLL N 개를 기준 빌드에 보관했습니다` 가 나옵니다.
+3. 빌드 직전에 `Cocoa > Lib > Hotfix > HybridCLR 빌드 준비 (Generate All)` 를 실행합니다(임시 빌드라 몇 분 걸림). 끝나면 콘솔에 `HybridCLR 빌드 준비(Generate All)를 마쳤습니다` 가 나옵니다. 그 뒤 코드·설정을 바꾸지 말고 바로 Development Build 로 빌드합니다(바꾸면 출시 빌드가 브리지 검사에서 멈추니 다시 실행). 콘솔에 주입 로그와 `보충 메타데이터용 AOT DLL N 개를 기준 빌드에 보관했습니다` 가 나옵니다.
 4. 위 "빌드에서 시험" 의 3~6 번과 같습니다. 패치가 AOT 에 없는 제네릭을 쓰면 `patch/aotmeta/` 와 publish.json 의 `aotmeta.*` 항목이 함께 생깁니다(이 샘플의 HeroFix 는 쓰지 않음). 게시 폴더는 기기에서 읽을 수 없으므로 http 서버의 `Base Url` 을 쓰세요.
 5. 다시 켜면 `부팅 결과: Applied (슬롯 2 개)` 이고 실행기 이름은 `HybridCLR` 입니다.
 

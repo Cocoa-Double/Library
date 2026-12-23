@@ -10,7 +10,7 @@ using Cocoa.Lib.Patch;
 namespace Cocoa.Lib.Editor.Hotfix
 {
     /// <summary>
-    /// "HybridCLR 빌드 준비(Generate/All)" 임시 빌드의 기록입니다(Library/CocoaHotfix/hybridclr-bridge-slots.json). 출시 빌드는 지문이 같아야 통과합니다.
+    /// "HybridCLR 빌드 준비(Generate All)" 임시 빌드의 기록입니다(Library/CocoaHotfix/hybridclr-bridge-slots.json). 출시 빌드는 지문이 같아야 통과합니다.
     /// </summary>
     [Serializable]
     public sealed class HotfixBridgeRecord
@@ -182,7 +182,7 @@ namespace Cocoa.Lib.Editor.Hotfix
             List<string> problems = new List<string>();
             if (record == null)
             {
-                problems.Add("HybridCLR 빌드 준비(Generate/All) 기록이 없습니다");
+                problems.Add("HybridCLR 빌드 준비(Generate All) 기록이 없습니다");
                 return problems;
             }
 
@@ -266,7 +266,7 @@ namespace Cocoa.Lib.Editor.Hotfix
 
             record.methodBridgeSha256 = PatchHash.Sha256Hex(Encoding.UTF8.GetBytes(File.ReadAllText(methodBridgePath)));
             WriteRecord(recordPath, record);
-            message = $"HybridCLR 빌드 준비(Generate/All)를 마쳤습니다({record.target}, 슬롯 시그니처 {record.signatures.Count} 개). 코드·설정을 바꾸지 말고 바로 출시 빌드를 하세요.";
+            message = $"HybridCLR 빌드 준비(Generate All)를 마쳤습니다({record.target}, 슬롯 시그니처 {record.signatures.Count} 개). 코드·설정을 바꾸지 말고 바로 출시 빌드를 하세요.";
             return true;
         }
 
@@ -392,7 +392,7 @@ namespace Cocoa.Lib.Editor.Hotfix
             if (record == null)
             {
                 type = MessageType.Warning;
-                return "IL2CPP + HybridCLR 로 패치를 실행합니다. 출시 빌드 전에 Cocoa/Lib/Hotfix/HybridCLR 빌드 준비 (Generate/All) 를 실행하세요(아직 기록 없음).";
+                return "IL2CPP + HybridCLR 로 패치를 실행합니다. 출시 빌드 전에 Cocoa/Lib/Hotfix/HybridCLR 빌드 준비 (Generate All) 를 실행하세요(아직 기록 없음).";
             }
 
             if (IsDeterministicCompilation() == false)

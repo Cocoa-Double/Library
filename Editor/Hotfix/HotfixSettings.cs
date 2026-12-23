@@ -100,7 +100,7 @@ namespace Cocoa.Lib.Editor.Hotfix
         [Tooltip("빌드 전 개인키 검사(PatchKeyGuard)에서 건너뛸 경로(프로젝트 루트 기준 폴더 또는 파일). 서드파티 SDK 의 테스트 인증서처럼 일부러 둔 파일용")]
         public List<string> KeyGuardExcludedPaths = new List<string>();
 
-        [Tooltip("IL2CPP + HybridCLR 출시 빌드에서 슬롯 시그니처가 마지막 'HybridCLR 빌드 준비(Generate/All)' 이후 바뀌었으면 빌드를 멈춥니다. 끄면 경고만 남깁니다")]
+        [Tooltip("IL2CPP + HybridCLR 출시 빌드에서 슬롯 시그니처가 마지막 'HybridCLR 빌드 준비(Generate All)' 이후 바뀌었으면 빌드를 멈춥니다. 끄면 경고만 남깁니다")]
         public bool HybridClrBridgeCheck = true;
 
         [Tooltip("패치에 넣는 AOT 메타데이터에서 제네릭이 아닌 메서드 본문을 지워 크기를 줄입니다(HybridCLR AOTAssemblyMetadataStripper)")]

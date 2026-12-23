@@ -19,6 +19,7 @@ namespace Cocoa.Lib.Editor.Hotfix
         #region Constants
 
         public const string SettingsPath = "Project/Cocoa Lib/Hotfix";
+        private const float LabelWidth = 250f;
 
         #endregion
 
@@ -28,11 +29,11 @@ namespace Cocoa.Lib.Editor.Hotfix
         private static readonly GUIContent EnabledLabel = new GUIContent("핫픽스 주입 사용", "빌드 때 [Hotfixable] 함수에 원격 패치 분기를 넣습니다");
         private static readonly GUIContent AutoInjectAllLabel = new GUIContent("모든 함수 자동 주입", "[assembly: Hotfixable] 어셈블리의 모든 함수([NoHotfix]·자동 제외 빼고)에 주입합니다");
         private static readonly GUIContent AccessorScopeLabel = new GUIContent("private 접근 통로 범위", "Auto: 필드는 주입한 타입마다, 메서드·생성자는 [Hotfixable] 을 붙인 타입만. 통로는 빌드 크기를 늘립니다");
-        private static readonly GUIContent MinMethodIlBytesLabel = new GUIContent("자동 제외 IL 바이트", "자동 주입에서 이 크기 이하의 단순 메서드와 자동 프로퍼티를 뺍니다(0 이면 빼지 않음)");
+        private static readonly GUIContent MinMethodIlBytesLabel = new GUIContent("자동 주입 제외 크기(IL 바이트)", "'모든 함수 자동 주입' 에서 본문이 이 크기 이하인 짧은 함수를 뺍니다. 0 이면 크기로는 빼지 않습니다. [Hotfixable] 을 직접 붙인 함수는 크기와 상관없이 주입합니다");
         private static readonly GUIContent OriginalCopyLabel = new GUIContent("원본 복사본(__orig) 생성", "패치에서 원래 동작을 부를 수 있게 본문을 복사해 둡니다(빌드 크기 증가)");
         private static readonly GUIContent PreserveModeLabel = new GUIContent("링커 보존 범위(link.xml)", "GeneratedOnly: 생성물만 / OwnerTypes: 주입한 타입 전체 / All: 어셈블리 전체");
         private static readonly GUIContent Il2cppLabel = new GUIContent("HybridCLR 없이 IL2CPP 주입(측정용)", "HybridCLR 가 없거나 꺼져 있으면 패치는 실행되지 않습니다");
-        private static readonly GUIContent BridgeCheckLabel = new GUIContent("브리지 검사(출시 빌드)", "슬롯 시그니처가 마지막 HybridCLR 빌드 준비(Generate/All) 이후 바뀌었으면 빌드를 멈춥니다. 끄면 경고만");
+        private static readonly GUIContent BridgeCheckLabel = new GUIContent("브리지 검사(출시 빌드)", "슬롯 시그니처가 마지막 HybridCLR 빌드 준비(Generate All) 이후 바뀌었으면 빌드를 멈춥니다. 끄면 경고만");
         private static readonly GUIContent StripAotLabel = new GUIContent("AOT 메타데이터 줄이기", "패치에 넣는 AOT 메타데이터에서 제네릭이 아닌 메서드 본문을 지웁니다");
         private static readonly GUIContent MaxAotLabel = new GUIContent("AOT 메타데이터 상한(바이트)", "항목 하나의 상한. 런타임 HotfixPatchHandler.MaxAotMetadataBytes 와 맞추세요");
         private static readonly GUIContent InjectInEditorLabel = new GUIContent("에디터에서도 주입(실험적)", "Play 모드에서 패치를 시험하려면 켭니다. 스크립트 컴파일이 모두 끝난 뒤 Library/ScriptAssemblies 의 DLL 에 주입합니다");
@@ -73,6 +74,10 @@ namespace Cocoa.Lib.Editor.Hotfix
         {
             HotfixSettings settings = HotfixSettings.instance;
             _scroll = EditorGUILayout.BeginScrollView(_scroll);
+
+            //== 한글 라벨이 기본 폭에서 잘려(예: "HybridCLR 없이 IL2CPP 주입(측정용)") 이 화면에서만 라벨 칸을 넓힙니다. 끝에서 되돌립니다.
+            float previousLabelWidth = EditorGUIUtility.labelWidth;
+            EditorGUIUtility.labelWidth = LabelWidth;
             EditorGUI.BeginChangeCheck();
 
             DrawCecilStatus();
@@ -87,6 +92,7 @@ namespace Cocoa.Lib.Editor.Hotfix
                 DrawAutoInjectAll(settings);
                 settings.AccessorScope = (HotfixAccessorScope)EditorGUILayout.EnumPopup(AccessorScopeLabel, settings.AccessorScope);
                 settings.MinMethodIlBytes = Mathf.Max(0, EditorGUILayout.IntField(MinMethodIlBytesLabel, settings.MinMethodIlBytes));
+                EditorGUILayout.HelpBox(DescribeAutoExclusion(settings), MessageType.None);
                 settings.GenerateOriginalCopy = EditorGUILayout.Toggle(OriginalCopyLabel, settings.GenerateOriginalCopy);
                 settings.PreserveMode = (HotfixPreserveMode)EditorGUILayout.EnumPopup(PreserveModeLabel, settings.PreserveMode);
                 settings.InjectIl2cppWithoutInterpreter = EditorGUILayout.Toggle(Il2cppLabel, settings.InjectIl2cppWithoutInterpreter);
@@ -142,7 +148,21 @@ namespace Cocoa.Lib.Editor.Hotfix
                 }
             }
 
+            EditorGUIUtility.labelWidth = previousLabelWidth;
             EditorGUILayout.EndScrollView();
+        }
+
+        //== 자동 주입에서 무엇이 빠지는지를 지금 값으로 풀어 씁니다("이 크기 이하만 주입" 으로 읽히지 않게).
+        private static string DescribeAutoExclusion(HotfixSettings settings)
+        {
+            string scope = settings.AutoInjectAll ? "지금 '모든 함수 자동 주입' 이 켜져 있어 적용됩니다." : "'모든 함수 자동 주입' 을 켰을 때만 적용됩니다([Hotfixable] 만 쓰면 상관없음).";
+            if (settings.MinMethodIlBytes <= 0)
+            {
+                return "크기로는 빼지 않습니다(값 0). 자동 프로퍼티 접근자({ get; set; })만 자동 주입에서 빠집니다. " + scope;
+            }
+
+            return $"본문이 IL {settings.MinMethodIlBytes} 바이트 이하인 짧은 함수와 자동 프로퍼티 접근자({{ get; set; }})는 자동 주입에서 빠지고, 그보다 큰 함수는 모두 주입합니다. "
+                   + "빠진 함수도 [Hotfixable] 을 직접 붙이면 주입합니다. 0 으로 두면 크기로는 빼지 않습니다. " + scope;
         }
 
         //== 창을 닫거나 다른 설정으로 옮길 때는 미뤄 둔 저장을 바로 합니다(에디터를 곧바로 끄는 경우 대비).
