@@ -50,12 +50,32 @@ namespace Cocoa.Lib.Editor.Hotfix
                     continue;
                 }
 
-                SortedSet<string> types = new SortedSet<string>(StringComparer.Ordinal)
+                SortedSet<string> types = new SortedSet<string>(StringComparer.Ordinal);
+                if (result.HybridClr)
+                {
+                    types.Add(HotfixNames.HybridClrMarkerType);
+                }
+
+                foreach (string generated in new[]
                 {
                     HotfixNames.SlotsType,
                     HotfixNames.InjectedMarkerType,
                     PreserveAttributeType
-                };
+                })
+                {
+                    types.Add(generated);
+                }
+
+                //== 생성 델리게이트(__HotfixSlots/Sig_N)도 이름으로 남깁니다. 슬롯 필드가 참조해 남지만, IL2CPP + HybridCLR 의 브리지 생성은 잘라낸 DLL 의
+                //== 델리게이트 Invoke 를 보므로 링커 판단에 기대지 않습니다.
+                for (int k = 0; k < result.Map.slots.Count; k++)
+                {
+                    string delegateType = result.Map.slots[k].delegateType;
+                    if (!string.IsNullOrEmpty(delegateType) && delegateType.StartsWith(HotfixNames.SlotsType + "/", StringComparison.Ordinal))
+                    {
+                        types.Add(delegateType);
+                    }
+                }
 
                 for (int k = 0; k < result.Map.accessors.Count; k++)
                 {

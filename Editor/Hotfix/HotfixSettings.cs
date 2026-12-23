@@ -55,7 +55,7 @@ namespace Cocoa.Lib.Editor.Hotfix
         [Tooltip("에디터 컴파일 결과(Library/ScriptAssemblies)에도 주입해 Play 모드에서 패치를 시험합니다. 실험적 기능입니다")]
         public bool InjectInEditor;
 
-        [Tooltip("IL2CPP 이고 인터프리터(HybridCLR)가 없어도 주입합니다. 패치는 실행되지 않으며 빌드 크기·시간 측정용입니다")]
+        [Tooltip("IL2CPP 이고 HybridCLR 가 없거나 꺼져 있어도 주입합니다. 패치는 실행되지 않으며 빌드 크기·시간 측정용입니다")]
         public bool InjectIl2cppWithoutInterpreter;
 
         [Tooltip("원본 본문 복사본(Foo__orig)을 만들어 패치에서 원래 동작을 부를 수 있게 합니다")]
@@ -99,6 +99,15 @@ namespace Cocoa.Lib.Editor.Hotfix
 
         [Tooltip("빌드 전 개인키 검사(PatchKeyGuard)에서 건너뛸 경로(프로젝트 루트 기준 폴더 또는 파일). 서드파티 SDK 의 테스트 인증서처럼 일부러 둔 파일용")]
         public List<string> KeyGuardExcludedPaths = new List<string>();
+
+        [Tooltip("IL2CPP + HybridCLR 출시 빌드에서 슬롯 시그니처가 마지막 'HybridCLR 빌드 준비(Generate/All)' 이후 바뀌었으면 빌드를 멈춥니다. 끄면 경고만 남깁니다")]
+        public bool HybridClrBridgeCheck = true;
+
+        [Tooltip("패치에 넣는 AOT 메타데이터에서 제네릭이 아닌 메서드 본문을 지워 크기를 줄입니다(HybridCLR AOTAssemblyMetadataStripper)")]
+        public bool StripAotMetadata = true;
+
+        [Tooltip("패치에 넣는 AOT 메타데이터 항목 하나의 크기 상한(바이트). 런타임 HotfixPatchHandler.MaxAotMetadataBytes(기본 16MB)와 맞추세요")]
+        public int MaxAotMetadataBytes = 16 * 1024 * 1024;
 
         #endregion
 

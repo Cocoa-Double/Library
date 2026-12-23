@@ -26,6 +26,8 @@ namespace Cocoa.Lib.Editor.Hotfix
     /// <para><b>에디터 시험</b>(Cocoa/Lib/Hotfix/에디터에서 패치 시험): 에디터 주입(설정 "에디터에서도 주입")된 Library/ScriptAssemblies 를 기준으로 같은 과정을 거쳐
     /// Library/CocoaHotfix/EditorTest/ 에 쓰고, Play 모드에 들어가면 서명 없이 올립니다(UNITY_EDITOR 전용 경로, 빌드에는 없음). 끄려면 "에디터 패치 시험 끄기".</para>
     /// <para>패치 소스 폴더는 Assets 밖이라 게임 코드로 컴파일되지 않습니다. 폴더 안의 .cs 를 모두 한 DLL 로 묶습니다.</para>
+    /// <para><b>IL2CPP + HybridCLR 기준 빌드</b>: 그 빌드에 잘라낸 AOT DLL 보관본(aot-metadata.json)이 있으면, 패치가 쓰는 제네릭 정의가 든 어셈블리를 골라 patch/aotmeta/ 에 쓰고
+    /// code 항목 "aotmeta.{어셈블리}" 로 명세에 넣습니다(<see cref="HotfixAotMetadata"/>). 부팅 때 패치보다 먼저 보충됩니다.</para>
     /// </remarks>
     public static class HotfixPatchBuilder
     {
@@ -141,9 +143,16 @@ namespace Cocoa.Lib.Editor.Hotfix
 
             EnsurePublicized(map, assemblies, publicized, overrides);
             result = CompileAndRewrite(map, assemblies, overrides, AssembliesType.PlayerWithoutTestAssemblies, map.development, output);
+            List<PatchSigner.PublishSpecFile> metadata = null;
             if (result.Success)
             {
-                WritePublishSpec(output, map.buildId, previousSpec);
+                EditorUtility.DisplayProgressBar("Hotfix", "AOT 메타데이터 고르기", 0.85f);
+                metadata = SelectAotMetadata(buildFolder, map, output, result);
+            }
+
+            if (result.Success)
+            {
+                WritePublishSpec(output, map.buildId, previousSpec, metadata);
             }
             else if (previousSpec != null)
             {
@@ -299,6 +308,82 @@ namespace Cocoa.Lib.Editor.Hotfix
             return AssemblyDefinition.ReadAssembly(path, new ReaderParameters { AssemblyResolver = resolver, ReadingMode = ReadingMode.Deferred, InMemory = true });
         }
 
+        //== IL2CPP + HybridCLR 기준 빌드면 보충 메타데이터를 고릅니다. 보관본이 없는데 패치가 다른 어셈블리의 제네릭을 쓰면 실패로 둡니다(실행 중 예외 대신).
+        private static List<PatchSigner.PublishSpecFile> SelectAotMetadata(string buildFolder, HotfixMap map, string output, HotfixPatchRewriteResult result)
+        {
+            HotfixSettings settings = HotfixSettings.instance;
+            if (HotfixAotMetadata.ReadIndex(buildFolder) == null)
+            {
+                if (map.hybridClr)
+                {
+                    SortedSet<string> needed;
+                    using (ModuleDefinition module = ModuleDefinition.ReadModule(output, new ReaderParameters { ReadingMode = ReadingMode.Immediate, InMemory = true }))
+                    {
+                        needed = HotfixAotMetadata.CollectRequiredAssemblies(module, null);
+                    }
+
+                    if (needed.Count > 0)
+                    {
+                        result.Errors.Add($"IL2CPP + HybridCLR 기준 빌드인데 잘라낸 AOT DLL 보관본({HotfixAotMetadataIndex.FileName})이 없어, 패치가 쓰는 제네릭({string.Join(", ", needed)})의 "
+                                          + "메타데이터를 넣을 수 없습니다. HybridCLR 를 켠 채로 다시 빌드한 기준 빌드를 쓰세요.");
+                    }
+                }
+
+                return null;
+            }
+
+            Func<byte[], byte[]> strip = settings.StripAotMetadata ? HotfixHybridClr.StripMetadata : null;
+            if (settings.StripAotMetadata && strip == null)
+            {
+                Debug.LogWarning("[Hotfix] HybridCLR 에디터 연동이 없어 AOT 메타데이터를 줄이지 않고 그대로 넣습니다.");
+            }
+
+            List<PatchSigner.PublishSpecFile> files;
+            string summary;
+            try
+            {
+                files = HotfixAotMetadata.AddToPatch(buildFolder, output, map.buildId, strip, settings.MaxAotMetadataBytes, HotfixBuildFolders.BaseCacheRoot, FacadeDirectories(), out summary);
+            }
+            catch (InvalidOperationException e)
+            {
+                result.Errors.Add(e.Message);
+                return null;
+            }
+
+            if (summary != null)
+            {
+                Debug.Log("[Hotfix] " + summary);
+                result.Warnings.Add(summary);
+                File.AppendAllText(Path.ChangeExtension(output, ".report.txt"), "\n" + summary + "\n", new UTF8Encoding(false));
+            }
+
+            return files;
+        }
+
+        //== 형식 전달을 따라갈 facade 폴더: HybridCLR 패키지의 Data~/NetStandard(콜백), Unity 설치 폴더의 Mono Facades.
+        private static List<string> FacadeDirectories()
+        {
+            List<string> directories = new List<string>();
+            Func<string[]> hook = HotfixHybridClr.FacadeDirectories;
+            if (hook != null)
+            {
+                directories.AddRange(hook() ?? new string[0]);
+            }
+
+            string mono = Path.Combine(EditorApplication.applicationContentsPath, "MonoBleedingEdge", "lib", "mono");
+            string[] candidates = { "unityaot-linux", "unityaot-macos", "unityaot-win32", "4.7.1-api" };
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                string facades = Path.Combine(mono, candidates[i], "Facades");
+                if (Directory.Exists(facades))
+                {
+                    directories.Add(facades);
+                }
+            }
+
+            return directories;
+        }
+
         private static void DeletePreviousOutputs(string folder, string output)
         {
             string[] files =
@@ -315,6 +400,7 @@ namespace Cocoa.Lib.Editor.Hotfix
             }
 
             PatchFiles.TryDeleteDirectory(Path.Combine(folder, "compiled"));
+            PatchFiles.TryDeleteDirectory(Path.Combine(folder, HotfixAotMetadata.PatchFolder));
         }
 
         private static DefaultAssemblyResolver CreateResolver(string assemblies)
@@ -335,7 +421,7 @@ namespace Cocoa.Lib.Editor.Hotfix
 
         //== 명세는 채널 전체 스냅숏입니다. 이전 명세가 있으면 code 항목만 이번 빌드 것으로 바꾸고 나머지는 그대로 둡니다.
         //== 최상위 buildId 는 비웁니다. 채우면 같은 매니페스트의 데이터 항목(설정·테이블)까지 다른 빌드에서 통째로 거부되므로, 빌드 제한은 code 항목에만 둡니다.
-        private static void WritePublishSpec(string dllPath, string buildId, PatchSigner.PublishSpec previous)
+        private static void WritePublishSpec(string dllPath, string buildId, PatchSigner.PublishSpec previous, List<PatchSigner.PublishSpecFile> aotMetadata)
         {
             PatchSigner.PublishSpec spec = previous ?? new PatchSigner.PublishSpec { appId = PlayerSettings.applicationIdentifier };
             spec.buildId = string.Empty;
@@ -347,6 +433,11 @@ namespace Cocoa.Lib.Editor.Hotfix
             if (File.Exists(pdb))
             {
                 spec.files.Add(new PatchSigner.PublishSpecFile { kind = PatchKind.Code, id = Path.GetFileName(pdb), path = Path.GetFileName(pdb), buildId = buildId });
+            }
+
+            if (aotMetadata != null)
+            {
+                spec.files.AddRange(aotMetadata);
             }
 
             string specPath = Path.Combine(Path.GetDirectoryName(dllPath), PublishSpecFileName);

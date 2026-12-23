@@ -15,6 +15,7 @@ namespace Cocoa.Lib.Editor.Hotfix
     /// 호출 대상(P/Invoke·InternalCall 여부)을 확인하려고 항목의 buildId 로 기준 빌드 폴더(HotfixBuilds)를 찾아 그 어셈블리와 Unity·시스템 참조 폴더로 해석하며,
     /// 기준 빌드가 없거나 대상을 찾지 못하면 거부합니다(닫힌 쪽).
     /// </para>
+    /// <para>AOT 메타데이터 항목("aotmeta.{어셈블리}")은 그 기준 빌드에 보관한 잘라낸 AOT DLL 과 같은 바이트(또는 그것을 줄인 결과)인지 확인합니다(<see cref="HotfixAotMetadata.Validate"/>).</para>
     /// <para>Mono.Cecil 이 없으면 이 어셈블리가 컴파일되지 않아 검사기가 없고, 서명 도구는 code 항목 서명을 거부합니다.</para>
     /// </remarks>
     [InitializeOnLoad]
@@ -25,6 +26,7 @@ namespace Cocoa.Lib.Editor.Hotfix
         static HotfixCodeEntryCheck()
         {
             PatchSigner.CodeEntryValidator = ValidateForBuild;
+            PatchSigner.AotMetadataValidator = HotfixAotMetadata.ValidateForBuild;
         }
 
         #endregion
@@ -64,7 +66,9 @@ namespace Cocoa.Lib.Editor.Hotfix
                     }
                 }
 
-                return Validate(data, HotfixPatchBuilder.ToRewriteOptions(HotfixSettings.instance), bases, directories);
+                HotfixPatchRewriteOptions options = HotfixPatchBuilder.ToRewriteOptions(HotfixSettings.instance);
+                options.HybridClr = map.hybridClr;
+                return Validate(data, options, bases, directories);
             }
             finally
             {

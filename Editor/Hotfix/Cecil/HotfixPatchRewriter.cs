@@ -100,6 +100,12 @@ namespace Cocoa.Lib.Editor.Hotfix
         /// </summary>
         public List<string> DeniedNamePatterns = new List<string>();
 
+        /// <summary>
+        /// IL2CPP + HybridCLR 기준 빌드용 검사(서명 직전 Inspect). 켜면 기준 빌드의 public 이 아닌 비제네릭 메서드·생성자를 직접 부르는 호출을 거부합니다(HybridCLR 는 그런 메서드의
+        /// 인터프리터 → AOT 브리지를 만들지 않음, <see cref="HotfixAccessRules.IsDirectlyCallable"/>). 재작성(Rewrite)은 HotfixMap.hybridClr 로 같은 규칙을 씁니다.
+        /// </summary>
+        public bool HybridClr;
+
         /// <summary>패치 하나(DLL)에 담을 수 있는 패치 메서드 수 상한. 0 이면 제한 없음.</summary>
         public int MaxPatchMethods = 50;
     }
@@ -347,6 +353,11 @@ namespace Cocoa.Lib.Editor.Hotfix
                         if (problem == null && type == entry && instruction.OpCode.Code == Code.Ldftn)
                         {
                             problem = CheckEntryBinding(instruction, bases);
+                        }
+
+                        if (problem == null && options.HybridClr && type != entry)
+                        {
+                            problem = CheckHybridClrCall(instruction, bases);
                         }
 
                         if (problem != null)
@@ -854,7 +865,10 @@ namespace Cocoa.Lib.Editor.Hotfix
                 return;
             }
 
-            if (HotfixAccessRules.IsTypeVisibleToFriend(declaring) && HotfixAccessRules.IsMemberVisibleToFriend(method))
+            //== HybridCLR 기준 빌드는 public 이거나 제네릭인 메서드만 직접 부릅니다. HybridCLR 가 public 이 아닌 비제네릭 메서드의 인터프리터 → AOT 브리지를 만들지 않아 실행 중 예외가 나기 때문입니다.
+            bool hybridClr = map != null && map.hybridClr;
+            bool directlyCallable = HotfixAccessRules.IsDirectlyCallable(method, hybridClr);
+            if (HotfixAccessRules.IsTypeVisibleToFriend(declaring) && directlyCallable)
             {
                 return;
             }
@@ -862,14 +876,25 @@ namespace Cocoa.Lib.Editor.Hotfix
             Code code = instruction.OpCode.Code;
             if (code == Code.Ldftn || code == Code.Ldvirtftn)
             {
-                result.Errors.Add($"private 메서드 {method.FullName} 로 델리게이트를 만들 수 없습니다({where}). 람다로 감싸세요.");
+                result.Errors.Add($"통로로만 부를 수 있는 메서드 {method.FullName} 로 델리게이트를 만들 수 없습니다({where}). 람다로 감싸세요.");
+                return;
+            }
+
+            //== 통로(M_)는 참조 타입이면 callvirt 로 부르므로, 가상 메서드를 call 로 부르는 base 호출(패치 안 파생 타입의 base.Foo())을 통로로 바꾸면
+            //== 다시 파생 타입의 재정의로 가서 끝없이 되돌아옵니다. 바꾸지 않고 오류로 둡니다.
+            if (code == Code.Call && method.IsVirtual && !method.IsConstructor)
+            {
+                result.Errors.Add($"가상 메서드 {method.FullName} 의 base 호출은 통로로 바꿀 수 없습니다({where}). 패치 타입이 기준 빌드 타입을 상속하지 않게 하세요.");
                 return;
             }
 
             MethodReference accessor = FindAccessor(bases[assemblyName], map, assemblyName, method.FullName, module, out _);
             if (accessor == null)
             {
-                result.Errors.Add($"private 멤버 {method.FullName} 의 접근 통로가 없습니다({where}). 메서드 통로는 통로 범위가 FieldsAndMethods 이거나 타입에 [Hotfixable] 을 붙였을 때만 생깁니다.");
+                result.Errors.Add(hybridClr && !method.IsPrivate
+                    ? $"IL2CPP + HybridCLR 기준 빌드에서 public 이 아닌 비제네릭 메서드 {method.FullName} 는 접근 통로로만 부를 수 있는데 통로가 없습니다({where}). "
+                      + "메서드 통로는 통로 범위가 FieldsAndMethods 이거나 타입에 [Hotfixable] 을 붙였을 때만 생깁니다(그 메서드를 public 으로 바꿔도 됨)."
+                    : $"private 멤버 {method.FullName} 의 접근 통로가 없습니다({where}). 메서드 통로는 통로 범위가 FieldsAndMethods 이거나 타입에 [Hotfixable] 을 붙였을 때만 생깁니다.");
                 return;
             }
 
@@ -1656,6 +1681,20 @@ namespace Cocoa.Lib.Editor.Hotfix
             }
 
             return false;
+        }
+
+        //== IL2CPP + HybridCLR: 기준 빌드의 public 이 아닌 비제네릭 메서드·생성자를 직접 부르면 거부합니다(통로 M_/N_ 은 public 이라 통과, 제네릭은 브리지 대상이라 통과).
+        private static string CheckHybridClrCall(Instruction instruction, Dictionary<string, AssemblyDefinition> bases)
+        {
+            if (!(instruction.Operand is MethodReference reference) || reference.DeclaringType == null || !TryResolveBase(reference.DeclaringType, bases, out TypeDefinition declaring, out _))
+            {
+                return null;
+            }
+
+            MethodDefinition method = FindMethod(declaring, reference);
+            return method != null && !HotfixAccessRules.IsDirectlyCallable(method, true)
+                ? $"IL2CPP + HybridCLR 기준 빌드에서 public 이 아닌 비제네릭 메서드 {method.FullName} 를 직접 부릅니다(HybridCLR 브리지 없음 — 패치 빌더가 통로로 바꿔야 함)"
+                : null;
         }
 
         private static Dictionary<string, AssemblyDefinition> ToDictionary(IList<AssemblyDefinition> assemblies)

@@ -19,11 +19,15 @@ namespace Cocoa.Lib.Editor.Hotfix
     /// <para><b>스크립트만 컴파일하는 경로</b>: report.summary.outputPath 가 비어 있으면(CompilePlayerScripts 등) 주입하지 않습니다. 대체 폴더(Bee)의 DLL 은 이번 빌드 시작 뒤에 쓰인 것만 씁니다.</para>
     /// <para><b>빌드 ID 와 이중 주입</b>: 어셈블리마다 내용 해시와 플레이어 지문(Unity 버전·백엔드·플랫폼·development·모든 스크립트 DLL 의 MVID)으로 ID 를 만듭니다.
     /// Bee 증분 빌드가 이미 주입된 DLL 을 넘기면 다시 주입하지 않고 안에 넣어 둔 기록과 지금 지문이 같은지 확인하며, 다르면 BuildFailedException 으로 멈추고 Clean Build 를 안내합니다.</para>
-    /// <para><b>IL2CPP</b>: 인터프리터(정의 기호 COCOALIB_HYBRIDCLR, 이번 범위 밖)가 없으면 패치를 실행할 수 없어 기본으로 주입을 건너뜁니다. 설정 "IL2CPP 에서도 주입(측정용)" 으로 강제할 수 있습니다.</para>
+    /// <para><b>IL2CPP</b>: HybridCLR 패키지가 있고 그 설정이 켜져 있으면(<see cref="HotfixHybridClr.IsActive"/>) HybridCLR 규칙으로 주입합니다(표시 타입, internal 메서드 통로,
+    /// 지문에 hybridclr=1). HybridCLR "Generate/All" 의 임시 빌드(출력 경로 Temp/HybridCLR/StrippedAOTDllsTempProj)는 빌드 전 단계에서 "진행 중" 을 쓰고, 주입해 브리지 함수가
+    /// 슬롯 델리게이트를 보게 하되 기준 빌드로 보관하지 않고 플레이어 지문만 기록합니다(주입하지 않고 끝나면 "주입 없음"). 출시 빌드는 그 기록과 지문을 대조해
+    /// (<see cref="HotfixHybridClrBuild.AfterInjection"/>) 다르면 빌드를 멈추고, 빌드가 끝나면 잘라낸 AOT DLL 을 기준 빌드에 보관합니다(<see cref="HotfixAotMetadataArchiver"/>).
+    /// HybridCLR 가 없거나 꺼져 있으면 패치를 실행할 수 없어 기본으로 주입을 건너뜁니다(설정 "HybridCLR 없이 IL2CPP 주입(측정용)" 으로 강제 가능).</para>
     /// <para><b>보존</b>: 생성물에는 주입기가 [Preserve] 를 붙이고, 그 위의 보존 범위는 설정 PreserveMode 로 link.xml 에 적습니다(IUnityLinkerProcessor, <see cref="HotfixLinkXml"/>). 기본은 생성물만입니다.</para>
     /// <para>"모든 함수 자동 주입" 이 켜져 있으면 빌드마다 주입한 함수 수를 콘솔 경고로 남깁니다.</para>
     /// </remarks>
-    public sealed class HotfixBuildHook : IPostBuildPlayerScriptDLLs, IUnityLinkerProcessor
+    public sealed class HotfixBuildHook : IPreprocessBuildWithReport, IPostBuildPlayerScriptDLLs, IUnityLinkerProcessor
     {
         #region Constants
 
@@ -37,6 +41,9 @@ namespace Cocoa.Lib.Editor.Hotfix
         //== 같은 빌드 안에서 주입 단계가 링커 단계에 넘기는 값입니다.
         private static List<HotfixInjectionResult> _lastResults;
 
+        //== IL2CPP + HybridCLR 출시 빌드에서 보관한 기준 빌드 폴더. 빌드 후 단계(HotfixAotMetadataArchiver)가 잘라낸 AOT DLL 을 여기에 보관합니다.
+        private static string _archivedFolder;
+
         #endregion
 
         #region IOrderedCallback
@@ -48,11 +55,31 @@ namespace Cocoa.Lib.Editor.Hotfix
 
         #endregion
 
+        #region IPreprocessBuildWithReport
+
+        //== 빌드마다 지난 빌드의 상태를 비웁니다. Generate/All 임시 빌드면 "진행 중" 기록을 먼저 써서, 임시 빌드가 중간에 실패하면 출시 빌드가 지난 기록을 믿지 않게 합니다.
+        public void OnPreprocessBuild(BuildReport report)
+        {
+            _lastResults = null;
+            _archivedFolder = null;
+            try
+            {
+                HotfixHybridClrBuild.MarkTempBuildStarted(report.summary.platform.ToString(), report.summary.outputPath, HotfixHybridClr.BridgeRecordPath);
+            }
+            catch (Exception e)
+            {
+                throw new BuildFailedException($"{LogTag} HybridCLR 빌드 준비 기록을 쓰지 못했습니다: {e}");
+            }
+        }
+
+        #endregion
+
         #region IPostBuildPlayerScriptDLLs
 
         public void OnPostBuildPlayerScriptDLLs(BuildReport report)
         {
             _lastResults = null;
+            _archivedFolder = null;
             try
             {
                 Inject(report);
@@ -77,14 +104,18 @@ namespace Cocoa.Lib.Editor.Hotfix
         private static void Inject(BuildReport report)
         {
             HotfixSettings settings = HotfixSettings.instance;
+            string target = report.summary.platform.ToString();
             if (!settings.Enabled)
             {
+                //== Generate/All 임시 빌드라면 "주입 없음" 으로 기록해 둡니다(출시 빌드가 지난 기록을 쓰지 않게).
+                HotfixHybridClrBuild.RecordTempBuildWithoutInjection(target, report.summary.outputPath, null, HotfixHybridClr.BridgeRecordPath);
                 return;
             }
 
             if (!CanRunPatches(report) && !settings.InjectIl2cppWithoutInterpreter)
             {
-                Debug.Log($"{LogTag} IL2CPP 빌드에 패치 실행기(인터프리터)가 없어 주입을 건너뜁니다. 데이터 패치는 그대로 동작합니다.");
+                HotfixHybridClrBuild.RecordTempBuildWithoutInjection(target, report.summary.outputPath, null, HotfixHybridClr.BridgeRecordPath);
+                Debug.Log($"{LogTag} IL2CPP 빌드에 패치 실행기(HybridCLR)가 없거나 꺼져 있어 주입을 건너뜁니다. 데이터 패치는 그대로 동작합니다.");
                 return;
             }
 
@@ -97,11 +128,17 @@ namespace Cocoa.Lib.Editor.Hotfix
             List<string> dlls = FindPlayerScriptDlls(report);
             if (dlls.Count == 0)
             {
+                HotfixHybridClrBuild.RecordTempBuildWithoutInjection(target, report.summary.outputPath, null, HotfixHybridClr.BridgeRecordPath);
                 Debug.LogWarning($"{LogTag} 플레이어 스크립트 DLL 을 찾지 못해 주입하지 못했습니다({BeeFolder}). Unity 버전의 빌드 출력 경로를 확인하세요.");
                 return;
             }
 
-            HotfixInjector injector = new HotfixInjector(HotfixBuildFolders.ToInjectionOptions(settings));
+            bool development = (report.summary.options & BuildOptions.Development) != 0;
+            ScriptingImplementation backend = PlayerSettings.GetScriptingBackend(NamedBuildTarget.FromBuildTargetGroup(report.summary.platformGroup));
+            bool hybridClr = backend == ScriptingImplementation.IL2CPP && HotfixHybridClr.IsActive;
+            HotfixInjectionOptions options = HotfixBuildFolders.ToInjectionOptions(settings);
+            options.HybridClr = hybridClr;
+            HotfixInjector injector = new HotfixInjector(options);
             List<string> candidates = new List<string>();
             for (int i = 0; i < dlls.Count; i++)
             {
@@ -111,9 +148,9 @@ namespace Cocoa.Lib.Editor.Hotfix
                 }
             }
 
-            bool development = (report.summary.options & BuildOptions.Development) != 0;
-            ScriptingImplementation backend = PlayerSettings.GetScriptingBackend(NamedBuildTarget.FromBuildTargetGroup(report.summary.platformGroup));
-            string environment = $"unity={Application.unityVersion};backend={backend};platform={report.summary.platform};development={(development ? 1 : 0)}";
+            //== HybridCLR 여부도 지문에 넣습니다. 같은 코드라도 HybridCLR 빌드는 표시·통로가 달라, Bee 가 넘긴 옛 DLL 을 그대로 쓰면 안 되기 때문입니다.
+            string environment = $"unity={Application.unityVersion};backend={backend};platform={report.summary.platform};development={(development ? 1 : 0)}"
+                                 + (hybridClr ? ";hybridclr=1" : string.Empty);
             //== 지문: 이 빌드의 모든 플레이어 스크립트 DLL 과 미리 컴파일된 관리 DLL(Assets/Plugins 등). 주입하지 않은 코드만 바뀐 빌드도 다른 ID 를 받습니다.
             List<string> fingerprintInputs = new List<string>(dlls);
             fingerprintInputs.AddRange(PrecompiledUserAssemblies());
@@ -134,8 +171,28 @@ namespace Cocoa.Lib.Editor.Hotfix
 
             if (buildId == null)
             {
+                HotfixHybridClrBuild.RecordTempBuildWithoutInjection(target, report.summary.outputPath, fingerprint, HotfixHybridClr.BridgeRecordPath);
                 Debug.Log($"{LogTag} 주입할 함수가 없습니다([Hotfixable] 또는 [assembly: Hotfixable] + 자동 주입).");
                 return;
+            }
+
+            if (hybridClr)
+            {
+                List<string> injectedDlls = new List<string>();
+                for (int i = 0; i < results.Count; i++)
+                {
+                    if (!results[i].Skipped)
+                    {
+                        injectedDlls.Add(Path.Combine(directory, results[i].AssemblyName + ".dll"));
+                    }
+                }
+
+                //== Generate/All 의 임시 빌드는 시그니처만 기록하고 기준 빌드로 보관하지 않습니다. 출시 빌드는 기록과 대조합니다(다르면 여기서 빌드를 멈춤).
+                if (HotfixHybridClrBuild.AfterInjection(report, fingerprint, injectedDlls, settings.HybridClrBridgeCheck))
+                {
+                    _lastResults = results;
+                    return;
+                }
             }
 
             HotfixMap map = new HotfixMap
@@ -145,10 +202,15 @@ namespace Cocoa.Lib.Editor.Hotfix
                 environment = environment,
                 development = development,
                 apiCompatibility = HotfixBuildFolders.CurrentApiCompatibility(),
+                hybridClr = hybridClr,
                 note = $"Unity {Application.unityVersion}, {report.summary.platform}, {backend}{(development ? ", Development" : string.Empty)}"
             };
             string folder = HotfixBuildFolders.Archive(map, directory, results, settings.ArchivePdb);
             _lastResults = results;
+            if (hybridClr)
+            {
+                _archivedFolder = folder;
+            }
             int injected = HotfixInjectionReport.CountInjected(results);
             Debug.Log($"{LogTag} 빌드 {buildId}: 함수 {injected} 개에 주입했습니다. 기준 빌드: {folder}");
 
@@ -178,14 +240,19 @@ namespace Cocoa.Lib.Editor.Hotfix
 
         #region Private Helpers
 
+        //== Mono 는 언제나, IL2CPP 는 HybridCLR 가 켜져 있을 때만 패치를 실행할 수 있습니다.
         private static bool CanRunPatches(BuildReport report)
         {
-#if COCOALIB_HYBRIDCLR
-            return true;
-#else
             NamedBuildTarget target = NamedBuildTarget.FromBuildTargetGroup(report.summary.platformGroup);
-            return PlayerSettings.GetScriptingBackend(target) != ScriptingImplementation.IL2CPP;
-#endif
+            return PlayerSettings.GetScriptingBackend(target) != ScriptingImplementation.IL2CPP || HotfixHybridClr.IsActive;
+        }
+
+        //== 이번 빌드에서 보관한 IL2CPP + HybridCLR 기준 빌드 폴더를 넘기고 비웁니다(없으면 null).
+        internal static string TakeArchivedFolder()
+        {
+            string folder = _archivedFolder;
+            _archivedFolder = null;
+            return folder;
         }
 
         private static List<string> FindPlayerScriptDlls(BuildReport report)

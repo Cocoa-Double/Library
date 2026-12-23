@@ -12,7 +12,7 @@ namespace Cocoa.Lib.Hotfix
         /// <summary>자동 적용이 꺼졌거나 킬 스위치로 꺼져 있습니다.</summary>
         Disabled,
 
-        /// <summary>이 런타임에 실행기가 없습니다(IL2CPP).</summary>
+        /// <summary>이 런타임에 실행기가 없습니다(HybridCLR 가 없는 IL2CPP).</summary>
         Unsupported,
 
         /// <summary>캐시에 이 빌드용 패치가 없습니다.</summary>
@@ -27,7 +27,7 @@ namespace Cocoa.Lib.Hotfix
         /// <summary>패치가 다른 빌드용이라(Apply 가 -1) 아무것도 대입하지 않았습니다.</summary>
         BuildMismatch,
 
-        /// <summary>올리거나 Apply 하다 예외가 났습니다.</summary>
+        /// <summary>올리거나 Apply 하다 예외가 났거나, AOT 메타데이터 보충(IL2CPP + HybridCLR)에 실패해 패치를 올리지 않았습니다.</summary>
         LoadFailed,
 
         /// <summary>적용했습니다.</summary>

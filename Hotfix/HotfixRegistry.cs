@@ -44,6 +44,24 @@ namespace Cocoa.Lib.Hotfix
             }
         }
 
+        /// <summary>주입된 어셈블리 중 하나라도 HybridCLR 빌드 표시(<see cref="HotfixNames.HybridClrMarkerType"/>)가 있는지.</summary>
+        public static bool IsHybridClrBuild
+        {
+            get
+            {
+                IReadOnlyList<Assembly> assemblies = InjectedAssemblies;
+                for (int i = 0; i < assemblies.Count; i++)
+                {
+                    if (assemblies[i].GetType(HotfixNames.HybridClrMarkerType, false) != null)
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+        }
+
         #endregion
 
         #region Public API

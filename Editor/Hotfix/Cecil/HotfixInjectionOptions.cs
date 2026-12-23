@@ -57,6 +57,15 @@ namespace Cocoa.Lib.Editor.Hotfix
         /// </summary>
         public int MinMethodIlBytes = 16;
 
+        /// <summary>
+        /// HybridCLR 를 켠 IL2CPP 빌드용 주입인지(기본 false, 빌드 훅이 정함). 켜면 ① 주입한 어셈블리에 표시 타입(__HotfixHybridClr)을 넣어 런타임 HybridCLR 실행기가
+        /// 그 빌드에서만 동작하게 하고 ② public 이 아닌(internal·protected internal 등) 비제네릭 메서드·생성자·프로퍼티 접근자에도 private 과 같은 범위 규칙으로 통로를 만듭니다.
+        /// HybridCLR 는 인터프리터 → AOT 호출용 브리지(M2N)를 public 이 아닌 비제네릭 메서드에는 만들지 않아, 패치가 그런 메서드를 직접 부르면 실행 중 예외가 나기 때문입니다.
+        /// 제네릭 메서드와 제네릭 타입의 메서드는 접근 수준과 상관없이 브리지 대상이라 직접 부릅니다.
+        /// 필드 접근은 브리지가 필요 없어 그대로입니다. Mono 빌드는 끈 채로 둡니다(빌드 ID·통로가 바뀌지 않음).
+        /// </summary>
+        public bool HybridClr;
+
         #region Matching
 
         public static bool MatchesName(string name, IList<string> patterns)

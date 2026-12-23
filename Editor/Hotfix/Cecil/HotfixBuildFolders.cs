@@ -289,7 +289,7 @@ namespace Cocoa.Lib.Editor.Hotfix
             return new List<string>(found);
         }
 
-        private static string StoreFile(string store, string source, string extension)
+        internal static string StoreFile(string store, string source, string extension)
         {
             string sha = PatchHash.Sha256Hex(File.ReadAllBytes(source));
             string destination = Path.Combine(store, sha + extension);
@@ -303,7 +303,7 @@ namespace Cocoa.Lib.Editor.Hotfix
             return sha;
         }
 
-        private static void Restore(string store, string sha, string extension, string destination)
+        internal static void Restore(string store, string sha, string extension, string destination)
         {
             if (File.Exists(destination) && PatchHash.Sha256Hex(File.ReadAllBytes(destination)) == sha)
             {

@@ -25,14 +25,17 @@ namespace Cocoa.Lib.Hotfix
     /// <list type="number">
     /// <item>주입된 어셈블리를 찾아 빌드 ID 를 PatchBuildInfo.CodeBuildId 에 넣습니다(PatchClient 가 code 항목을 고를 때 씀). 없으면 끝(NotInjected).</item>
     /// <item>자동 적용(<see cref="AutoApplyOnBoot"/>)과 킬 스위치(PatchKillSwitch.IsCodeHotfixEnabled — 주입되지 않는 CocoaLib.Patch 에서 판단)를 봅니다.</item>
-    /// <item>실행기(<see cref="Loader"/>)가 이 런타임을 지원하는지 봅니다. IL2CPP 는 Unsupported.</item>
+    /// <item>실행기(<see cref="Loader"/>)가 이 런타임을 지원하는지 봅니다. Mono 는 Assembly.Load, IL2CPP 는 HybridCLR 실행기(CocoaLib.Hotfix.HybridCLR, 선택)가 있어야 하며 없으면 Unsupported.</item>
     /// <item>code 슬롯이 비어 있으면 바로 끝냅니다(NoPatch). 있으면 슬롯의 매니페스트 서명을 PatchBootOptions 기준(채널, appId, 앱 버전, 이 빌드 ID, 만료 유예,
     /// code 종류의 슬롯 하한 이상 — 마지막으로 올렸거나 다시 찍은 sequence)으로 다시 확인합니다. 올릴 DLL 은 슬롯 기록(slot.json — 확인 때 걸러져 실제로 받아 둔 항목)에 있으면서
     /// 서명된 매니페스트에도 있는(항목 규칙 minAppVersion·buildId 를 다시 통과한) 이 빌드 ID 의 .dll 하나입니다. 슬롯 기록에 없는 항목(확인 때 꺼짐·다른 앱 버전·크기 초과로 걸러진 것)은
-    /// 서명된 매니페스트에 있어도 올리지 않습니다. 그 DLL 의 SHA-256 을 대조하고, PDB 는 에디터와 Development Build 에서만 읽습니다.</item>
+    /// 서명된 매니페스트에 있어도 올리지 않습니다. 그 DLL 의 SHA-256 을 대조하고, PDB 는 에디터와 Development Build 에서만 읽습니다.
+    /// 실행기가 AOT 메타데이터 보충(<see cref="IHotfixAotMetadataLoader"/>, IL2CPP + HybridCLR)을 하면 같은 규칙(슬롯 기록 ∩ 서명된 매니페스트, 이 빌드 ID)으로
+    /// "aotmeta.{어셈블리}" 항목도 골라 해시를 대조합니다. 하나라도 맞지 않으면 VerifyFailed 입니다.</item>
     /// <item>부팅 가드(HotfixBootGuard)로 이 패치가 크래시를 되풀이했는지 봅니다. 문턱을 넘었거나 이미 꺼진 패치면 코드 슬롯(active·previous)을 비우고
     /// 원본 코드로 돌아갑니다(RolledBack). 이전 슬롯은 부팅 하한보다 옛 매니페스트라 올릴 수 없기 때문입니다. 꺼진 패치 목록은 남깁니다.</item>
-    /// <item>실행 중 표시를 쓰고, DLL 을 올려 CocoaHotfixPatchEntry.Apply() 를 부릅니다. Apply 가 빌드 ID 를 대조하고 슬롯에 직접 대입합니다(리플렉션은 진입점 찾기 한 번).</item>
+    /// <item>실행 중 표시를 쓰고, AOT 메타데이터를 먼저 보충한 뒤(실패하면 패치를 올리지 않고 LoadFailed — 원본 코드), DLL 을 올려 CocoaHotfixPatchEntry.Apply() 를 부릅니다.
+    /// Apply 가 빌드 ID 를 대조하고 슬롯에 직접 대입합니다(리플렉션은 진입점 찾기 한 번).</item>
     /// </list>
     /// </remarks>
     public static class HotfixRuntime
@@ -46,6 +49,8 @@ namespace Cocoa.Lib.Hotfix
         #region Static Fields
 
         private static IHotfixAssemblyLoader _loader;
+        private static IHotfixAssemblyLoader _platformLoader;
+        private static IHotfixAssemblyLoader _defaultLoader;
 
         #endregion
 
@@ -60,18 +65,31 @@ namespace Cocoa.Lib.Hotfix
         /// <summary>패치를 올린 뒤 이만큼(실제 시간, 초) 살아 있으면 안정으로 봅니다(기본 30).</summary>
         public static float StableSeconds { get; set; } = 30f;
 
-        /// <summary>실행기. 기본은 Mono 면 MonoHotfixAssemblyLoader, 아니면 NullHotfixAssemblyLoader.</summary>
+        /// <summary>
+        /// 실행기. 직접 넣지 않으면 플랫폼 실행기(IL2CPP 플레이어에서 HybridCLR 실행기가 등록한 것), 그것도 없으면 Mono 면 MonoHotfixAssemblyLoader, 아니면 NullHotfixAssemblyLoader.
+        /// 직접 넣은 값이 언제나 먼저입니다. null 을 넣으면 기본으로 돌아갑니다.
+        /// </summary>
         public static IHotfixAssemblyLoader Loader
         {
             get
             {
-                if (_loader == null)
+                if (_loader != null)
                 {
-                    MonoHotfixAssemblyLoader mono = new MonoHotfixAssemblyLoader();
-                    _loader = mono.IsSupported ? (IHotfixAssemblyLoader)mono : new NullHotfixAssemblyLoader();
+                    return _loader;
                 }
 
-                return _loader;
+                if (_platformLoader != null)
+                {
+                    return _platformLoader;
+                }
+
+                if (_defaultLoader == null)
+                {
+                    MonoHotfixAssemblyLoader mono = new MonoHotfixAssemblyLoader();
+                    _defaultLoader = mono.IsSupported ? (IHotfixAssemblyLoader)mono : new NullHotfixAssemblyLoader();
+                }
+
+                return _defaultLoader;
             }
             set { _loader = value; }
         }
@@ -157,7 +175,8 @@ namespace Cocoa.Lib.Hotfix
             PatchCacheSlots slots = new PatchCacheSlots(root);
             string guardPath = GuardPath(root);
 
-            HotfixBootStatus status = TryLoadVerified(slots, buildId, out PatchEntry entry, out byte[] dll, out byte[] pdb);
+            IHotfixAotMetadataLoader metadataLoader = Loader as IHotfixAotMetadataLoader;
+            HotfixBootStatus status = TryLoadVerified(slots, buildId, metadataLoader != null, out PatchEntry entry, out byte[] dll, out byte[] pdb, out List<KeyValuePair<string, byte[]>> metadata);
             if (status != HotfixBootStatus.Applied)
             {
                 return status;
@@ -180,6 +199,18 @@ namespace Cocoa.Lib.Hotfix
 
             try
             {
+                //== AOT 메타데이터를 패치보다 먼저 보충합니다. 하나라도 실패하면 패치 코드가 실행 중에 없는 제네릭으로 예외를 낼 수 있어 올리지 않습니다.
+                for (int i = 0; metadataLoader != null && i < metadata.Count; i++)
+                {
+                    if (!metadataLoader.LoadMetadata(metadata[i].Key, metadata[i].Value, out string error))
+                    {
+                        HotfixBootGuard.SetRunning(guardPath, false, false);
+                        Log.Error($"{LogTag} AOT 메타데이터 {metadata[i].Key} 를 보충하지 못해 패치 {Short(patchKey)} 를 올리지 않고 원본 코드로 동작합니다: {error}");
+                        patchKey = null;
+                        return HotfixBootStatus.LoadFailed;
+                    }
+                }
+
                 Assembly assembly = Loader.Load(dll, pdb);
                 int applied = InvokeEntry(assembly);
                 if (applied < 0)
@@ -200,6 +231,12 @@ namespace Cocoa.Lib.Hotfix
                 Log.Error($"{LogTag} 패치 {Short(patchKey)} 를 올리지 못해 원본 코드로 돌아갑니다: {e}");
                 return HotfixBootStatus.LoadFailed;
             }
+        }
+
+        //== 플랫폼 실행기(IL2CPP 의 HybridCLR 실행기)를 등록합니다. 사용자가 Loader 에 직접 넣은 값은 바꾸지 않습니다(그 값이 언제나 먼저).
+        internal static void RegisterPlatformLoader(IHotfixAssemblyLoader loader)
+        {
+            _platformLoader = loader;
         }
 
         //== 진입 타입을 찾아 Apply() 를 부릅니다. 대입한 슬롯 수, 빌드가 다르면 -1.
@@ -231,11 +268,13 @@ namespace Cocoa.Lib.Hotfix
 
         #region Private Helpers
 
-        private static HotfixBootStatus TryLoadVerified(PatchCacheSlots slots, string buildId, out PatchEntry entry, out byte[] dll, out byte[] pdb)
+        private static HotfixBootStatus TryLoadVerified(PatchCacheSlots slots, string buildId, bool withMetadata, out PatchEntry entry, out byte[] dll, out byte[] pdb,
+                                                        out List<KeyValuePair<string, byte[]>> metadata)
         {
             entry = null;
             dll = null;
             pdb = null;
+            metadata = new List<KeyValuePair<string, byte[]>>();
 
             //== 슬롯이 비어 있으면 서명 확인(공개키 로드) 없이 바로 끝냅니다. 대부분의 부팅이 이 경로입니다.
             if (slots.ReadActiveRecord(PatchKind.Code).entries.Count == 0)
@@ -257,7 +296,7 @@ namespace Cocoa.Lib.Hotfix
             for (int i = 0; i < record.entries.Count; i++)
             {
                 string id = record.entries[i]?.id;
-                if (id == null || !id.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                if (id == null || IsAotMetadataId(id) || !id.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
@@ -282,12 +321,47 @@ namespace Cocoa.Lib.Hotfix
                 return HotfixBootStatus.VerifyFailed;
             }
 
+            //== AOT 메타데이터: 서명된 매니페스트가 이 빌드에 요구하는 aotmeta 는 전부 있어야 합니다. 하나라도 슬롯 기록에 없으면(확인 때 크기 초과 등으로 걸러짐)
+            //== 패치가 실행 중 없는 제네릭으로 예외를 낼 수 있어 패치를 올리지 않습니다. 보충하는 실행기일 때만 봅니다(Mono 는 필요 없음).
+            List<PatchEntry> signedEntries = signed.Manifest.entries ?? new List<PatchEntry>();
+            for (int i = 0; withMetadata && i < signedEntries.Count; i++)
+            {
+                PatchEntry signedMetadata = signedEntries[i];
+                if (signedMetadata == null || signedMetadata.kind != PatchKind.Code || !IsAotMetadataId(signedMetadata.id)
+                    || !string.Equals(signedMetadata.buildId, buildId, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                PatchEntry recorded = record.Find(signedMetadata.id);
+                if (recorded == null || !PatchHash.HexEquals(recorded.sha256, signedMetadata.sha256))
+                {
+                    Log.Error($"{LogTag} 패치에 필요한 AOT 메타데이터 '{signedMetadata.id}' 를 받아 두지 않아(크기 초과 등으로 걸러짐) 패치를 올리지 않습니다.");
+                    return HotfixBootStatus.LoadFailed;
+                }
+
+                byte[] bytes = PatchSlotVerifier.ReadVerified(slots, PatchKind.Code, signedMetadata);
+                if (bytes == null)
+                {
+                    Log.Error($"{LogTag} 캐시의 AOT 메타데이터 '{signedMetadata.id}' 가 서명된 매니페스트와 다릅니다.");
+                    return HotfixBootStatus.VerifyFailed;
+                }
+
+                metadata.Add(new KeyValuePair<string, byte[]>(signedMetadata.id.Substring(HotfixNames.AotMetadataPrefix.Length), bytes));
+            }
+
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             //== PDB 는 예외 스택의 줄 번호용이라 개발 빌드에서만 읽습니다(출시 빌드의 부팅 시간·메모리 절약).
             string pdbId = entry.id.Substring(0, entry.id.Length - 4) + ".pdb";
             pdb = PatchSlotVerifier.ReadVerified(slots, PatchKind.Code, PatchSlotVerifier.FindSigned(signed.Manifest, PatchKind.Code, pdbId));
 #endif
             return HotfixBootStatus.Applied;
+        }
+
+        //== code 항목 id 가 AOT 메타데이터("aotmeta.{어셈블리}")인지.
+        internal static bool IsAotMetadataId(string id)
+        {
+            return id != null && id.Length > HotfixNames.AotMetadataPrefix.Length && id.StartsWith(HotfixNames.AotMetadataPrefix, StringComparison.Ordinal);
         }
 
         private static void ClearAllSlots()

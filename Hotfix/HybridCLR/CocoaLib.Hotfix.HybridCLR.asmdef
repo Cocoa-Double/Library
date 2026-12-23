@@ -1,0 +1,26 @@
+{
+    "name": "CocoaLib.Hotfix.HybridCLR",
+    "rootNamespace": "Cocoa.Lib.Hotfix",
+    "references": [
+        "CocoaLib",
+        "CocoaLib.Hotfix",
+        "HybridCLR.Runtime"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "COCOALIB_HYBRIDCLR"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.code-philosophy.hybridclr",
+            "expression": "[10.0.0,11.0.0)",
+            "define": "COCOALIB_HYBRIDCLR"
+        }
+    ],
+    "noEngineReferences": false
+}

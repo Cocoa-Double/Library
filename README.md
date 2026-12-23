@@ -57,7 +57,7 @@ https://github.com/Cocoa-Double/Library.git#v0.12.1
 | Localization | `Cocoa.Lib.Localization` | `CocoaLib.Localization`, `CocoaLib.Localization.UI`, `CocoaLib.Localization.Editor` | `Localizer`, `AutoLocalizedText`, `AutoLocalizedDropdown`, `LanguageDropdown`, `LocalizedFonts`, `AutoLocalizedFont` |
 | Desktop | `Cocoa.Lib.Desktop` | `CocoaLib.Desktop`, `CocoaLib.Desktop.UI`, `CocoaLib.Editor` | `DesktopWindow`, `DesktopDragHandle`, `DesktopTray`, `DesktopStartup`, `DesktopSpace`, `PixelAlphaHitTester`, 프로젝트 설정 점검 |
 | Patch | `Cocoa.Lib.Patch` | `CocoaLib.Patch` (+ `CocoaLib.Patch.Addressables`), `CocoaLib.Hotfix.Editor` | `PatchClient`, `PatchKillSwitch`, `RemoteConfig`, `RemoteConfigPatchHandler`, `MasterTablePatchHandler`, `AddressablesCatalogPatchHandler`, `PatchTrustStore`, `PatchSigner` |
-| Hotfix | `Cocoa.Lib.Hotfix` | `CocoaLib.Hotfix`, `CocoaLib.Hotfix.Editor` (+ `CocoaLib.Hotfix.Editor.Cecil`) | `[Hotfixable]`, `[NoHotfix]`, `[HotfixPatch]`, `HotfixRuntime`, `HotfixPatchHandler`, IL 주입기, 패치 빌더, 서명 CLI |
+| Hotfix | `Cocoa.Lib.Hotfix` | `CocoaLib.Hotfix`, `CocoaLib.Hotfix.Editor` (+ `CocoaLib.Hotfix.Editor.Cecil`, `CocoaLib.Hotfix.HybridCLR`, `CocoaLib.Hotfix.Editor.HybridCLR`) | `[Hotfixable]`, `[NoHotfix]`, `[HotfixPatch]`, `HotfixRuntime`, `HotfixPatchHandler`, `HybridClrHotfixAssemblyLoader`, IL 주입기, 패치 빌더, 서명 CLI |
 
 ## 모듈 소개
 
@@ -653,13 +653,14 @@ Unity -batchmode -quit -projectPath . -executeMethod Cocoa.Lib.Editor.Hotfix.Pat
 
 > **정책 경고.** iOS App Store 심사 지침과 Google Play 정책은 앱의 기능을 바꾸는 코드 다운로드를 제한합니다. 핫픽스는 버그 수정에만 쓰세요. 스토어 정책을 지킬 책임은 앱 개발자에게 있습니다. 서명 키가 유출되면 앱 동작이 원격으로 바뀔 수 있으니 출시용 키는 오프라인 PC 나 CI 비밀 값으로만 다루세요.
 
-출시한 빌드의 버그를 서명된 C# 패치 DLL 로 고칩니다. 빌드 때 대상 함수 시작에 "패치가 있으면 패치를 부르고 끝" 분기를 넣고(Mono.Cecil IL 주입), 부팅 때 받아 둔 패치를 검증해 그 분기에 연결합니다. 실행기는 Mono(에디터, Mono 백엔드 빌드)이며, IL2CPP 는 인터프리터(HybridCLR 등)가 없으면 원본 코드로 동작합니다(이번 버전은 인터페이스 `IHotfixAssemblyLoader` 만 맞춰 둠).
+출시한 빌드의 버그를 서명된 C# 패치 DLL 로 고칩니다. 빌드 때 대상 함수 시작에 "패치가 있으면 패치를 부르고 끝" 분기를 넣고(Mono.Cecil IL 주입), 부팅 때 받아 둔 패치를 검증해 그 분기에 연결합니다. 실행기는 Mono(에디터, Mono 백엔드 빌드), 또는 IL2CPP + HybridCLR(선택 패키지, 아래 "IL2CPP (HybridCLR)")입니다. HybridCLR 가 없는 IL2CPP 빌드는 원본 코드로 동작합니다(데이터 패치는 그대로).
 
 **설치**
 
 1. `Cocoa > Lib > Hotfix > Mono.Cecil 설치` — `com.unity.nuget.mono-cecil`(1.11.4 이상, 메뉴는 1.11.4 를 설치)은 CocoaLib 의 필수 의존성이 아니라 핫픽스를 쓰는 프로젝트만 설치합니다. 설치되면 정의 기호 `COCOALIB_CECIL` 로 주입기·패치 빌더(`CocoaLib.Hotfix.Editor.Cecil`)가 컴파일됩니다.
 2. `Project Settings > Cocoa Lib > Hotfix` 에서 `핫픽스 주입 사용` 을 켭니다(기본 꺼짐).
 3. 공개키를 `Resources/CocoaPatchTrustStore` 에 넣습니다. 부팅 때 패치를 올리기 전에 저장된 매니페스트 서명을 다시 확인합니다.
+4. IL2CPP 로 출시하면 HybridCLR 를 설치합니다(아래 "IL2CPP (HybridCLR)").
 
 **바꿀 수 있게 할 함수 표시**
 
@@ -713,13 +714,13 @@ POP: pop
 
 보고서(`injection-report.txt`)는 늘어난 IL 바이트와 생성물 수(Func/Action 닫힌 제네릭 수와 그중 값 타입 인자가 있는 수, `Sig_N`, 통로·전달 메서드, 추가 타입, `[Preserve]` 수)를 적습니다. IL 은 Mono 빌드 크기의 하한일 뿐입니다. IL2CPP 는 메서드마다 C++ 함수를 만들고 값 타입 인자 제네릭은 인스턴스화마다 코드가 따로 생기므로, 크기는 직접 재야 합니다.
 
-1. 같은 커밋으로 주입을 끈 빌드와 켠 빌드(IL2CPP 는 설정 `IL2CPP 에서도 주입(측정용)`)를 만듭니다.
+1. 같은 커밋으로 주입을 끈 빌드와 켠 빌드(HybridCLR 없는 IL2CPP 는 설정 `HybridCLR 없이 IL2CPP 주입(측정용)`)를 만듭니다.
 2. 두 빌드의 Build Report(Editor.log 의 Build Report 또는 Build Profiles 창)에서 스크립트·IL2CPP 데이터 크기와 실행 파일 크기를 비교합니다. Android 는 APK/AAB 안의 `libil2cpp.so`, iOS 는 Xcode 의 링크 맵을 봅니다.
 3. 늘어난 크기가 크면 자동 주입을 끄거나(명시 `[Hotfixable]` 만), 통로 범위를 `Fields`/`None` 으로, 링커 보존을 `GeneratedOnly` 로 줄입니다. IL2CPP 의 `IL2CPP Code Generation = Faster (smaller) builds` 는 제네릭 코드를 나눠 써 값 타입 Func/Action 증가분을 줄여 줍니다(대신 실행이 약간 느려질 수 있음).
 
 **부팅 적용과 롤백**
 
-- `RuntimeInitializeOnLoadMethod(BeforeSceneLoad)` 에서 메인 스레드로 한 번: 빌드 ID 확인 → 킬 스위치·자동 적용 확인 → code 슬롯의 저장된 매니페스트 서명 재확인과 DLL SHA-256 대조 → `Assembly.Load(dll, pdb)` → `CocoaHotfixPatchEntry.Apply()`. Mono 는 올린 어셈블리를 내릴 수 없어 새 패치는 다음 실행부터 효과가 납니다(`PatchApplyResult.RequiresRestart`).
+- `RuntimeInitializeOnLoadMethod(BeforeSceneLoad)` 에서 메인 스레드로 한 번: 빌드 ID 확인 → 킬 스위치·자동 적용 확인 → code 슬롯의 저장된 매니페스트 서명 재확인과 DLL SHA-256 대조 → (IL2CPP + HybridCLR 면 AOT 메타데이터 보충) → `Assembly.Load(dll, pdb)`(HybridCLR 는 PDB 없이) → `CocoaHotfixPatchEntry.Apply()`. 올린 어셈블리는 내릴 수 없어(Mono, HybridCLR 모두) 새 패치는 다음 실행부터 효과가 납니다(`PatchApplyResult.RequiresRestart`).
 - 올릴 DLL 은 code 슬롯 기록(확인 때 걸러져 실제로 받아 둔 항목)에 있으면서 서명된 매니페스트에도 있는(앱 버전·빌드 ID 규칙을 다시 통과한) 것만입니다. 확인 때 꺼짐·다른 앱 버전·크기 초과로 걸러진 DLL 은 서명된 매니페스트에 있어도 올리지 않고, DLL 이 걸러져 PDB 만 남은 슬롯은 "패치 없음"(이전 DLL 철회)으로 받아들입니다. `Apply()` 가 슬롯 몇 개를 대입한 뒤 예외로 끝나면 모든 슬롯을 비워 원본 코드로 돌아갑니다(`LoadFailed`).
 - 크래시 롤백: 패치를 올리기 직전에 실행 중 표시를 쓰고, 30 초(`HotfixRuntime.StableSeconds`) 살아 있거나 정상 종료하면 지웁니다. 같은 패치로 안정되기 전에 끝난 실행이 3 번(`CrashThreshold`) 연달아 이어지면 그 패치를 끄고 코드 슬롯(active·previous)을 비워 원본 코드로 돌아갑니다(`RolledBack`). 이전 패치로 되돌리지 않습니다 — 이전 슬롯은 부팅 하한보다 옛 매니페스트라 올릴 수 없기 때문입니다. 꺼진 패치 목록은 남겨 같은 패치를 다시 받지 않고, 서버가 고친 새 패치를 올리면 다음 확인에서 받습니다. 이미 꺼진 패치도 같은 경로를 거칩니다. 실패 수는 "연속" 값이라 정상 종료·안정·백그라운드 전환으로 끝난 실행이 있으면 0 부터 다시 셉니다(백그라운드에서 OS 가 앱을 정리한 것은 세지 않음).
 - 부팅 순서 주의: 패치는 `BeforeSceneLoad` 에 연결되므로 그보다 먼저 도는 코드(`SubsystemRegistration`·`AfterAssembliesLoaded` 의 `RuntimeInitializeOnLoadMethod`, 정적 생성자에서 부르는 코드)는 원본으로 동작합니다. `AfterAssembliesLoaded` 로 앞당기지 않은 이유는 그 시점에 `Application.persistentDataPath` 와 Resources(공개키 Trust Store) 사용이 플랫폼마다 보장되지 않기 때문입니다. PDB 는 에디터와 Development Build 에서만 읽습니다.
@@ -752,9 +753,26 @@ public static class HeroFix
 
 - 샘플: CocoaLib > Samples > `Hotfix (버그 → 패치 → 다음 실행에서 고쳐짐)`.
 
+**IL2CPP (HybridCLR)**
+
+IL2CPP 는 실행 중에 IL 을 돌릴 수 없어, 패치 DLL 은 [HybridCLR](https://github.com/focus-creative-games/hybridclr_unity) 인터프리터로 실행합니다. 범위는 지금 방식 그대로입니다: `[Hotfixable]` 함수에 심은 분기 + 패치 DLL. HybridCLR 의 "핫업데이트 어셈블리 통째 교체" 는 쓰지 않으며 HybridCLR 설정의 핫업데이트 어셈블리 목록은 비워 둡니다(빌드 때 HybridCLR 가 "No hot update modules configured" 경고를 남기는 것은 정상).
+
+1. `Cocoa > Lib > Hotfix > HybridCLR 설치 (IL2CPP 핫픽스)` — 검증한 `com.code-philosophy.hybridclr` 10.0.0 을 git URL(`https://github.com/focus-creative-games/hybridclr_unity.git#v10.0.0`, git 필요)로 설치하고, 스크립트가 다시 컴파일된 뒤 `HybridCLR/Installer...` 창을 열지 묻습니다. 그 창에서 **Install** 을 눌러 libil2cpp 를 설치합니다(패키지를 올린 뒤에도 다시). 패키지 버전이 10.x(`[10.0.0,11.0.0)`)일 때 정의 기호 `COCOALIB_HYBRIDCLR` 로 런타임 실행기 `CocoaLib.Hotfix.HybridCLR` 와 에디터 연동 `CocoaLib.Hotfix.Editor.HybridCLR` 이 컴파일됩니다. 지원 Unity 는 HybridCLR 10.0.0 이 지원하는 2022.3 / 6000.0 / 6000.3 입니다.
+2. 스크립팅 백엔드를 IL2CPP 로 두고, HybridCLR 설정(`HybridCLR/Settings...`)의 enable 이 켜져 있어야 주입합니다. HybridCLR 를 켠 빌드는 주입한 어셈블리에 표시(`__HotfixHybridClr`)가 들어가고, 런타임 HybridCLR 실행기는 이 표시가 있는 빌드에서만 패치를 올립니다(HybridCLR 를 끈 채 빌드하면 `Unsupported` 로 원본 코드). `Project Settings > Cocoa Lib > Hotfix` 에 상태(설치됨 / Installer 필요 / enable / 결정적 컴파일 / 빌드 준비 기록)가 나옵니다.
+3. **출시 빌드 직전에 항상** `Cocoa > Lib > Hotfix > HybridCLR 빌드 준비 (Generate/All)` 를 실행하고(Development 여부 등 빌드 설정을 먼저 맞춘 뒤 — Development Build·Script Debugging 등 빌드 옵션은 Build Settings 와 CI 의 `BuildPlayer` 옵션(`BuildOptions`)에서 같게 둡니다. 임시 빌드는 Build Settings 값으로 돌고 출시 빌드와 지문이 같아야 하기 때문입니다), 그 사이에 코드·설정을 바꾸지 말고 바로 출시 빌드를 합니다. HybridCLR `PrebuildCommand.GenerateAll` 은 잘라낸 AOT DLL 을 얻으려고 임시 플레이어 빌드(출력 `Temp/HybridCLR/StrippedAOTDllsTempProj`)를 하고, 그 AOT DLL 의 델리게이트(주입한 슬롯 포함)로 IL2CPP → 인터프리터 브리지 함수(`MethodBridge.inc`)를 만듭니다. 브리지가 지금 빌드와 맞지 않으면 패치를 적용한 뒤 `ExecutionEngineException`(NotSupportNative2Managed 등)이 납니다. 그래서 임시 빌드에서는 주입만 하고 기준 빌드로 보관하지 않으며, 그 빌드의 플레이어 지문(모든 스크립트 DLL 의 MVID, Unity 버전, 백엔드, 플랫폼, Development, HybridCLR)과 진단용 슬롯 시그니처를 `Library/CocoaHotfix/hybridclr-bridge-slots.json` 에 기록합니다. 출시 빌드는 지문이 **같아야** 하고(Generate/All 뒤에 바뀐 코드·구조체 레이아웃·설정을 모두 잡음), 대상이 같고, 임시 빌드가 끝까지 돌아 주입했고, `MethodBridge.inc` 가 기록 뒤에 만들어졌고 브리지 함수(`__N2M_`)가 들어 있어야 통과합니다. 우리 메뉴로 실행했으면 끝난 직후의 `MethodBridge.inc` 해시도 적어 두어, 그 뒤 다른 대상으로 MethodBridge 만 다시 만든 경우도 잡습니다. 어긋나면 빌드를 멈춥니다(설정 `브리지 검사(출시 빌드)`, 끄면 경고만). MVID 비교는 Unity 의 결정적 컴파일(Player Settings > Use Deterministic Compilation, 기본 켬)을 전제로 하므로 꺼져 있으면 경고합니다.
+4. 출시 빌드가 끝나면 HybridCLR 가 모아 둔 잘라낸 AOT DLL(`Library/HybridCLR/AssembliesPostIl2CppStrip/{대상}`)을 그 기준 빌드에 보관합니다(`HotfixBuilds/store/` 와 `aot-metadata.json`, 대상별). 다른 빌드의 DLL 을 섞지 않도록 그 빌드에서 주입·보관한 기준 빌드에만 넣습니다.
+5. 패치 빌드: 패치가 AOT 빌드에 인스턴스화되지 않은 제네릭 조합(예: `List<패치의 구조체>`, `Dictionary<int, 게임 구조체>`)을 쓰면 그 제네릭 정의가 든 AOT 어셈블리의 메타데이터를 보충해야 합니다. 패치 빌더는 재작성한 패치의 시그니처·필드·지역 변수·명령어에 나오는 제네릭 인스턴스(중첩 포함)의 정의 어셈블리를 형식 전달까지 따라가 고르고(보관본에 없는 netstandard 같은 facade 는 HybridCLR 패키지의 `Data~/NetStandard` 와 Unity 설치 폴더의 Facades 에서 찾음), `patch/aotmeta/{어셈블리}.dll` 과 code 항목 `aotmeta.{어셈블리}` 로 게시 명세에 넣습니다. 재작성기가 만든 진입 타입의 슬롯 델리게이트 인스턴스는 AOT 에 이미 있어 빼지만, 패치가 BCL 제네릭(`List<T>`, `Func<T>` 등)을 쓰면 `mscorlib` 이 거의 늘 들어갑니다. 설정 `AOT 메타데이터 줄이기` 가 켜져 있으면 HybridCLR `AOTAssemblyMetadataStripper` 로 제네릭이 아닌 메서드 본문을 지우고, 항목 상한 `AOT 메타데이터 상한(바이트)`(기본 16MB)을 넘으면 패치 빌드가 실패합니다. 정의 어셈블리를 보관본에서 찾지 못하거나, 보관본이 없는 HybridCLR 기준 빌드에서 패치가 다른 어셈블리의 제네릭을 쓰면 패치 빌드가 실패합니다(조용히 빠지면 실행 중 예외). 고른 항목별 크기와 기기 메모리 추정(보충한 메타데이터는 파일 크기의 약 6 배 메모리를 쓰고 앱을 끌 때까지 해제되지 않음)을 콘솔과 패치 보고서에 남깁니다.
+6. 서명 직전 검사: `aotmeta` 항목은 그 기준 빌드에 보관한 AOT DLL 과 해시가 같거나, 그것을 메타데이터만 남긴 결과와 같아야 서명합니다(서명하는 PC 에도 HybridCLR 와 `HotfixBuilds/store/` 가 있어야 함). 보충한 메타데이터의 제네릭 메서드 본문은 인터프리터가 실행하므로 이름만 보고 임의 DLL 을 받지 않습니다. HybridCLR 기준 빌드의 패치 DLL 은 public 이 아닌 AOT 메서드를 직접 부르는지도 봅니다(아래 제약).
+7. 받기·부팅: 같은 빌드의 패치 DLL 을 받지 않으면(크래시 롤백으로 꺼짐, 크기 초과 등) `aotmeta` 항목도 받지 않습니다. IL2CPP 플레이어에서 `HybridClrHotfixAssemblyLoader` 가 `SubsystemRegistration` 에 기본 실행기로 등록됩니다(`HotfixRuntime.Loader` 에 직접 넣은 실행기가 있으면 그것이 먼저). 서명된 매니페스트가 이 빌드에 요구하는 `aotmeta` 는 전부 받아 두었고 해시가 맞아야 하며(하나라도 빠지면 `LoadFailed`, 해시가 다르면 `VerifyFailed` — 패치를 올리지 않음), 패치보다 먼저 `RuntimeApi.LoadMetadataForAOTAssembly(바이트, HomologousImageMode.SuperSet)` 로 보충합니다(이미 보충한 어셈블리는 성공으로 봄). SuperSet 은 HybridCLR 문서의 기본 권장이며, 보내는 바이트는 서명과 해시로 이미 고정됩니다. 보충에 실패하면 패치를 올리지 않고 원본 코드로 동작합니다(`LoadFailed`). Mono 실행기는 `aotmeta` 항목을 읽지 않습니다. 런타임 상한은 `HotfixPatchHandler.MaxAotMetadataBytes`(기본 16MB)입니다.
+
+- HybridCLR 는 인터프리터 → AOT 호출용 브리지를 public 이 아닌 비제네릭 메서드에는 만들지 않습니다(제네릭 메서드와 제네릭 타입의 메서드는 인스턴스별로 만듦). 그래서 HybridCLR 기준 빌드에서는 주입기가 제네릭이 아닌 타입의 internal·protected internal 비제네릭 메서드·생성자·프로퍼티 접근자에도 private 과 같은 범위 규칙(통로 범위)으로 통로(`M_`/`N_`)를 만들고, 패치 빌더는 그런 메서드 호출을 통로로 바꿉니다. internal 제네릭 메서드(`internal T Get<T>()`)와 제네릭 타입의 internal 메서드(`Pool<T>.Return`)는 그대로 직접 부릅니다. 통로가 없으면(통로 범위 밖) 패치 빌드가 실패하므로 그 메서드를 public 으로 바꾸거나 통로 범위를 넓히세요. 통로는 가상 메서드를 가상 호출로 부르므로, 패치 안 파생 타입의 `base.메서드()` 처럼 통로로 바꿔야 하는 가상 메서드의 base 호출은 패치 빌드 오류입니다(그 메서드를 public 으로). 필드 접근은 브리지가 필요 없어 그대로입니다. Mono 기준 빌드는 바뀌지 않습니다.
+- HybridCLR 제약: 패치 코드의 `[RuntimeInitializeOnLoadMethod]`, extern/DllImport, Marshal 구조체 직렬화, 인터프리터 코드 디버깅은 지원되지 않습니다(DllImport 등은 패치 검사가 이미 거부). 인터프리터 코드는 AOT 코드보다 느리므로 매 프레임 많이 불리는 함수의 패치는 성능을 확인하세요.
+- iOS 는 HybridCLR 가 바꾼 libil2cpp 소스가 Xcode 프로젝트에 포함됩니다(HybridCLR 빌드 처리기가 함). Android·iOS 모두 같은 절차이며 대상마다 Generate/All 과 기준 빌드가 따로입니다.
+- 위의 스토어 정책 경고가 그대로 적용됩니다. IL2CPP 로 빌드해도 인터프리터로 내려받은 코드를 실행한다는 점은 같습니다.
+
 **제약**
 
-- Mono 에서만 실행됩니다. IL2CPP 빌드는 기본으로 주입을 건너뜁니다(설정 `IL2CPP 에서도 주입(측정용)` 으로 크기·빌드 시간만 잴 수 있음).
+- 실행기는 Mono, 또는 IL2CPP + HybridCLR 입니다. HybridCLR 가 없거나 꺼진 IL2CPP 빌드는 기본으로 주입을 건너뜁니다(설정 `HybridCLR 없이 IL2CPP 주입(측정용)` 으로 크기·빌드 시간만 잴 수 있음).
 - 새 타입·메서드는 패치 DLL 안에 둘 수 있지만, 기존 타입에 필드나 멤버를 더하거나 시그니처를 바꿀 수는 없습니다. 생성자와 제네릭은 바꿀 수 없습니다.
 - private 중첩 타입은 한 단계까지만 통로가 생깁니다. 주입한 메서드가 없는 타입의 private 멤버는 패치에서 쓸 수 없습니다.
 - 보안: `InternalsVisibleTo("CocoaHotfixPatch")` 는 강력한 이름 없이 이름만으로 주어집니다. 기기를 장악한 사람(루팅·탈옥, 모드)은 이 이름의 어셈블리를 직접 올려 internal 멤버와 통로를 쓸 수 있지만, 이는 Mono 의 리플렉션으로 이미 가능한 수준입니다. 원격으로 코드가 들어오는 길은 서명된 매니페스트와 서명 직전 검사로만 막힙니다.
@@ -779,6 +797,8 @@ public static class HeroFix
 | `CocoaLib.Desktop.UI` | `com.unity.ugui` 2.0 이상 |
 | `CocoaLib.Patch.Addressables` | `com.unity.addressables` 1.19 이상 |
 | `CocoaLib.Hotfix.Editor.Cecil` | `com.unity.nuget.mono-cecil` (메뉴 `Cocoa > Lib > Hotfix > Mono.Cecil 설치`, 에디터 전용) |
+| `CocoaLib.Hotfix.HybridCLR` | `com.code-philosophy.hybridclr` 10.x (메뉴 `Cocoa > Lib > Hotfix > HybridCLR 설치 (IL2CPP 핫픽스)` 뒤 `HybridCLR/Installer...` 에서 Install) |
+| `CocoaLib.Hotfix.Editor.HybridCLR` | `com.code-philosophy.hybridclr` 10.x (에디터 전용) |
 | `CocoaLib.Localization` | `com.unity.localization` 1.5 이상 (Addressables 포함, UniTask 가 있으면 UniTask 반환) |
 | `CocoaLib.Localization.UI` | `com.unity.localization` 1.5 이상, `com.unity.ugui` 2.0 이상 |
 | `CocoaLib.Localization.Editor` | `com.unity.localization` 1.5 이상 (에디터 전용) |
@@ -802,6 +822,7 @@ UniTask 가 설치돼 있으면 코어의 `Factory.Preload`, `AsyncSingleton.Ini
 | AppLovin MAX | `COCOALIB_APPLOVIN_MAX` |
 | Localization | `COCOALIB_LOCALIZATION` |
 | Mono.Cecil | `COCOALIB_CECIL` |
+| HybridCLR | `COCOALIB_HYBRIDCLR` |
 
 Localization 의 조회 모드 기호 `COCOALIB_LOCALIZATION_PRELOAD` 는 패키지 감지와 상관없이 직접 고르는 기호이며, 메뉴 `Cocoa > Lib > Localization > 조회 모드` 로 바꿉니다.
 

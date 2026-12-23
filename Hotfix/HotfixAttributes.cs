@@ -34,7 +34,7 @@ namespace Cocoa.Lib.Hotfix
     }
 
     /// <summary>
-    /// 패치 소스(기본 Assets/HotfixPatches)의 정적 메서드에 붙여 어떤 원본 함수를 바꿀지 정합니다.
+    /// 패치 소스(기본 프로젝트 루트의 HotfixPatches — Assets 밖이라 게임 코드로 컴파일되지 않음)의 정적 메서드에 붙여 어떤 원본 함수를 바꿀지 정합니다.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -85,6 +85,12 @@ namespace Cocoa.Lib.Hotfix
         /// <summary>주입이 끝난 어셈블리 표시 타입. 있으면 다시 주입하지 않습니다(Bee 증분 빌드의 이중 주입 방지).</summary>
         public const string InjectedMarkerType = "__HotfixInjected";
 
+        /// <summary>
+        /// HybridCLR 를 켠 IL2CPP 빌드에서 주입했다는 표시 타입. HybridCLR 실행기는 이 표시가 있는 빌드에서만 패치를 올립니다
+        /// (HybridCLR 를 끈 채 빌드해 libil2cpp 에 인터프리터가 없는 빌드에서 HybridCLR 의 내부 호출을 부르지 않게).
+        /// </summary>
+        public const string HybridClrMarkerType = "__HotfixHybridClr";
+
         /// <summary>슬롯 클래스의 빌드 ID 상수 필드.</summary>
         public const string BuildIdField = "BuildId";
 
@@ -102,5 +108,11 @@ namespace Cocoa.Lib.Hotfix
 
         /// <summary>원본 본문 복사본 이름 접미사(설정 GenerateOriginalCopy, 기본 끔).</summary>
         public const string OriginalSuffix = "__orig";
+
+        /// <summary>
+        /// AOT 메타데이터 보충 code 항목 id 의 접두사("aotmeta.mscorlib" 처럼 뒤에 어셈블리 이름). IL2CPP + HybridCLR 에서 패치가 AOT 에 없는 제네릭 조합을 쓸 때,
+        /// 패치를 올리기 전에 그 제네릭 정의가 든 AOT 어셈블리의 메타데이터를 보충합니다. 서명 도구(PatchSigner)의 같은 이름 상수와 같은 값입니다.
+        /// </summary>
+        public const string AotMetadataPrefix = "aotmeta.";
     }
 }

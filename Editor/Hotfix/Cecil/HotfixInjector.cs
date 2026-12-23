@@ -72,6 +72,9 @@ namespace Cocoa.Lib.Editor.Hotfix
 
         /// <summary>경고(예: [Hotfixable] 을 직접 붙였는데 주입하지 못한 메서드). 빌드 훅이 콘솔에 남기고 보고서에 적습니다.</summary>
         public List<string> Warnings = new List<string>();
+
+        /// <summary>HybridCLR 표시 타입을 넣었는지(HotfixInjectionOptions.HybridClr). link.xml 이 그 타입을 보존합니다.</summary>
+        public bool HybridClr;
     }
 
     /// <summary>
@@ -286,6 +289,16 @@ namespace Cocoa.Lib.Editor.Hotfix
                     AddPreserve(marker);
                     module.Types.Add(marker);
                     _stats.AddedTypes++;
+                    if (_options.HybridClr)
+                    {
+                        result.HybridClr = true;
+                        TypeDefinition hybridMarker = new TypeDefinition(string.Empty, HotfixNames.HybridClrMarkerType,
+                            TypeAttributes.NotPublic | TypeAttributes.Abstract | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit | TypeAttributes.Class,
+                            module.TypeSystem.Object);
+                        AddPreserve(hybridMarker);
+                        module.Types.Add(hybridMarker);
+                        _stats.AddedTypes++;
+                    }
 
                     result.ContentHash = ComputeContentHash(assembly, hasher);
                     result.Map.contentHash = result.ContentHash;
@@ -563,7 +576,10 @@ namespace Cocoa.Lib.Editor.Hotfix
                     throw Mismatch(name, "이번 빌드의 플레이어 지문(Unity 버전·백엔드·플랫폼·다른 스크립트 DLL)과 주입 당시 지문이 다릅니다.");
                 }
 
-                return new HotfixInjectionResult { AssemblyName = name, Reused = true, Map = map, ContentHash = contentHash };
+                return new HotfixInjectionResult
+                {
+                    AssemblyName = name, Reused = true, Map = map, ContentHash = contentHash, HybridClr = assembly.MainModule.GetType(HotfixNames.HybridClrMarkerType) != null
+                };
             }
         }
 
@@ -1153,8 +1169,10 @@ namespace Cocoa.Lib.Editor.Hotfix
                 for (int i = 0; i < type.Methods.Count; i++)
                 {
                     MethodDefinition method = type.Methods[i];
+                    //== HybridCLR 빌드는 public 이 아닌 비제네릭 메서드(internal 계열)도 통로로 엽니다(브리지가 public·제네릭 메서드에만 생김). Mono 빌드는 친구에게 보이면 직접 부릅니다.
+                    bool directlyCallable = HotfixAccessRules.IsDirectlyCallable(method, _options.HybridClr);
                     if (method.HasGenericParameters || method.Name.IndexOf('<') >= 0 || (method.IsConstructor && method.IsStatic)
-                        || (!typeHidden && HotfixAccessRules.IsMemberVisibleToFriend(method)) || (method.IsAbstract && !method.IsVirtual))
+                        || (!typeHidden && directlyCallable) || (method.IsAbstract && !method.IsVirtual))
                     {
                         continue;
                     }
@@ -1550,6 +1568,34 @@ namespace Cocoa.Lib.Editor.Hotfix
         public static bool IsMemberVisibleToFriend(MethodDefinition method)
         {
             return method.IsPublic || method.IsAssembly || method.IsFamilyOrAssembly;
+        }
+
+        /// <summary>
+        /// 패치가 통로 없이 직접 부를 수 있는지. Mono 는 친구에게 보이면(public·internal 계열) 됩니다. IL2CPP + HybridCLR 는 거기에 더해 public 이거나 제네릭(메서드 자신 또는
+        /// 선언 타입·바깥 타입이 제네릭)이어야 합니다. HybridCLR 브리지 생성기(MethodBridge Generator.ProcessMethod)는 private·internal 비제네릭 메서드만 건너뛰고,
+        /// 제네릭 인스턴스는 접근 수준과 상관없이 브리지 대상으로 보기 때문입니다.
+        /// </summary>
+        public static bool IsDirectlyCallable(MethodDefinition method, bool hybridClr)
+        {
+            if (!IsMemberVisibleToFriend(method))
+            {
+                return false;
+            }
+
+            if (!hybridClr || method.IsPublic || method.HasGenericParameters)
+            {
+                return true;
+            }
+
+            for (TypeDefinition type = method.DeclaringType; type != null; type = type.DeclaringType)
+            {
+                if (type.HasGenericParameters)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
     }
 }

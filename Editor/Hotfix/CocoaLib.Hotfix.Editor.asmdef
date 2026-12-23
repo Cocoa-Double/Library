@@ -19,6 +19,11 @@
             "name": "com.unity.nuget.mono-cecil",
             "expression": "1.11.4",
             "define": "COCOALIB_CECIL"
+        },
+        {
+            "name": "com.code-philosophy.hybridclr",
+            "expression": "[10.0.0,11.0.0)",
+            "define": "COCOALIB_HYBRIDCLR"
         }
     ],
     "noEngineReferences": false

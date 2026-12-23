@@ -61,6 +61,16 @@ namespace Cocoa.Lib.Editor.Hotfix
         /// </summary>
         public static Func<byte[], string, IList<string>> CodeEntryValidator;
 
+        /// <summary>AOT 메타데이터 code 항목 id 의 접두사(런타임 HotfixNames.AotMetadataPrefix 와 같은 값).</summary>
+        public const string AotMetadataPrefix = "aotmeta.";
+
+        /// <summary>
+        /// AOT 메타데이터 code 항목("aotmeta.{어셈블리}") 검사기: (어셈블리 이름, 바이트, buildId) → 문제 목록(비면 통과). Mono.Cecil 이 있을 때 HotfixCodeEntryCheck 가 등록하며,
+        /// 바이트가 그 기준 빌드에 보관한 잘라낸 AOT DLL(또는 그것을 메타데이터만 남긴 결과)과 해시가 같은지 봅니다. 등록돼 있지 않으면 aotmeta 항목을 서명하지 않습니다.
+        /// 보충 메타데이터의 제네릭 메서드 본문은 인터프리터가 실행하므로 임의 DLL 을 받으면 안 되기 때문입니다.
+        /// </summary>
+        public static Func<string, byte[], string, IList<string>> AotMetadataValidator;
+
         #endregion
 
         #region Nested Types
@@ -502,11 +512,29 @@ namespace Cocoa.Lib.Editor.Hotfix
         #region Private Helpers
 
         //== code 항목은 빌드 ID 가 있어야 하고, .dll 은 서명 직전에 다시 검사합니다(패치 빌더 결과인지, 금지 호출이 없는지).
+        //== AOT 메타데이터 항목은 그 기준 빌드의 보관본과 같은 바이트인지 봅니다.
         private static void CheckCodeEntry(PublishFile file)
         {
             if (string.IsNullOrEmpty(file.BuildId))
             {
                 throw new ArgumentException($"code 항목 {file.Id} 에 buildId 가 없습니다. 패치 빌더가 만든 publish.json 을 쓰세요.");
+            }
+
+            if (file.Id.StartsWith(AotMetadataPrefix, StringComparison.Ordinal))
+            {
+                Func<string, byte[], string, IList<string>> metadataValidator = AotMetadataValidator;
+                if (metadataValidator == null)
+                {
+                    throw new InvalidOperationException($"AOT 메타데이터 {file.Id} 를 검사할 수 없어 서명하지 않습니다. Mono.Cecil 을 설치하세요(Project Settings > Cocoa Lib > Hotfix).");
+                }
+
+                IList<string> metadataProblems = metadataValidator(file.Id.Substring(AotMetadataPrefix.Length), file.Data, file.BuildId);
+                if (metadataProblems != null && metadataProblems.Count > 0)
+                {
+                    throw new InvalidOperationException($"AOT 메타데이터 {file.Id} 검사 실패:\n- " + string.Join("\n- ", metadataProblems));
+                }
+
+                return;
             }
 
             if (!file.Id.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))

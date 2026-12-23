@@ -30,6 +30,9 @@ namespace Cocoa.Lib.Editor.Hotfix
         /// <summary>development 빌드였는지. 패치 빌더·Suggest 가 같은 조건(DEBUG 정의 등)으로 컴파일하는 데 씁니다.</summary>
         public bool development;
 
+        /// <summary>IL2CPP + HybridCLR 빌드였는지. 그런 빌드는 잘라낸 AOT DLL 을 aot-metadata.json 으로 함께 보관하고, 패치 빌더가 보충 메타데이터를 고릅니다.</summary>
+        public bool hybridClr;
+
         /// <summary>만든 시각(UTC).</summary>
         public string createdAt;
 

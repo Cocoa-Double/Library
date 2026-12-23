@@ -31,7 +31,10 @@ namespace Cocoa.Lib.Editor.Hotfix
         private static readonly GUIContent MinMethodIlBytesLabel = new GUIContent("자동 제외 IL 바이트", "자동 주입에서 이 크기 이하의 단순 메서드와 자동 프로퍼티를 뺍니다(0 이면 빼지 않음)");
         private static readonly GUIContent OriginalCopyLabel = new GUIContent("원본 복사본(__orig) 생성", "패치에서 원래 동작을 부를 수 있게 본문을 복사해 둡니다(빌드 크기 증가)");
         private static readonly GUIContent PreserveModeLabel = new GUIContent("링커 보존 범위(link.xml)", "GeneratedOnly: 생성물만 / OwnerTypes: 주입한 타입 전체 / All: 어셈블리 전체");
-        private static readonly GUIContent Il2cppLabel = new GUIContent("IL2CPP 에서도 주입(측정용)", "인터프리터가 없으면 패치는 실행되지 않습니다");
+        private static readonly GUIContent Il2cppLabel = new GUIContent("HybridCLR 없이 IL2CPP 주입(측정용)", "HybridCLR 가 없거나 꺼져 있으면 패치는 실행되지 않습니다");
+        private static readonly GUIContent BridgeCheckLabel = new GUIContent("브리지 검사(출시 빌드)", "슬롯 시그니처가 마지막 HybridCLR 빌드 준비(Generate/All) 이후 바뀌었으면 빌드를 멈춥니다. 끄면 경고만");
+        private static readonly GUIContent StripAotLabel = new GUIContent("AOT 메타데이터 줄이기", "패치에 넣는 AOT 메타데이터에서 제네릭이 아닌 메서드 본문을 지웁니다");
+        private static readonly GUIContent MaxAotLabel = new GUIContent("AOT 메타데이터 상한(바이트)", "항목 하나의 상한. 런타임 HotfixPatchHandler.MaxAotMetadataBytes 와 맞추세요");
         private static readonly GUIContent InjectInEditorLabel = new GUIContent("에디터에서도 주입(실험적)", "Play 모드에서 패치를 시험하려면 켭니다. 스크립트 컴파일이 모두 끝난 뒤 Library/ScriptAssemblies 의 DLL 에 주입합니다");
         private static readonly GUIContent PatchSourceLabel = new GUIContent("패치 소스 폴더", "프로젝트 루트 기준. Assets 밖이라 게임 코드로 컴파일되지 않습니다");
         private static readonly GUIContent BuildsFolderLabel = new GUIContent("기준 빌드 보관 폴더", "빌드 ID 별 hotfix-map.json 과 어셈블리 목록, 공용 저장소(store)");
@@ -74,6 +77,7 @@ namespace Cocoa.Lib.Editor.Hotfix
 
             DrawCecilStatus();
             DrawBackendStatus();
+            DrawHybridClrStatus();
 
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("주입", EditorStyles.boldLabel);
@@ -103,6 +107,12 @@ namespace Cocoa.Lib.Editor.Hotfix
                 settings.MaxPatchMethods = Mathf.Max(0, EditorGUILayout.IntField(MaxPatchMethodsLabel, settings.MaxPatchMethods));
                 settings.ExtraForbiddenPrefixes = DrawList("추가 금지 호출", "패치에서 부를 수 없는 멤버 접두사(예: 결제 SDK 네임스페이스)", settings.ExtraForbiddenPrefixes);
                 settings.DevKeyId = EditorGUILayout.TextField(DevKeyLabel, settings.DevKeyId);
+
+                EditorGUILayout.Space();
+                EditorGUILayout.LabelField("IL2CPP (HybridCLR)", EditorStyles.boldLabel);
+                settings.HybridClrBridgeCheck = EditorGUILayout.Toggle(BridgeCheckLabel, settings.HybridClrBridgeCheck);
+                settings.StripAotMetadata = EditorGUILayout.Toggle(StripAotLabel, settings.StripAotMetadata);
+                settings.MaxAotMetadataBytes = Mathf.Max(0, EditorGUILayout.IntField(MaxAotLabel, settings.MaxAotMetadataBytes));
             }
 
             //== 개인키 빌드 검사는 핫픽스 주입을 끄고 데이터 패치만 써도(Trust Store 에셋이 있으면) 돌므로 주입 설정과 따로 둡니다.
@@ -216,14 +226,34 @@ namespace Cocoa.Lib.Editor.Hotfix
             try
             {
                 NamedBuildTarget target = NamedBuildTarget.FromBuildTargetGroup(BuildPipeline.GetBuildTargetGroup(EditorUserBuildSettings.activeBuildTarget));
-                if (PlayerSettings.GetScriptingBackend(target) == ScriptingImplementation.IL2CPP)
+                if (PlayerSettings.GetScriptingBackend(target) == ScriptingImplementation.IL2CPP && !HotfixHybridClr.IsActive)
                 {
-                    EditorGUILayout.HelpBox("지금 빌드 대상은 IL2CPP 입니다. 인터프리터(HybridCLR 등) 없이는 코드 패치를 실행할 수 없어 기본으로 주입을 건너뜁니다. 데이터 패치(원격 설정, 테이블, 카탈로그)는 그대로 동작합니다.", MessageType.Info);
+                    EditorGUILayout.HelpBox("지금 빌드 대상은 IL2CPP 입니다. HybridCLR 가 없거나 꺼져 있으면 코드 패치를 실행할 수 없어 기본으로 주입을 건너뜁니다. 데이터 패치(원격 설정, 테이블, 카탈로그)는 그대로 동작합니다. "
+                                            + "IL2CPP 에서 코드 패치를 쓰려면 HybridCLR 를 설치하세요.", MessageType.Info);
+                    if (!HotfixHybridClr.IsPackageInstalled)
+                    {
+                        using (new EditorGUI.DisabledScope(HotfixHybridClrInstaller.IsInstalling))
+                        {
+                            if (GUILayout.Button(HotfixHybridClrInstaller.IsInstalling ? "설치 중..." : "HybridCLR 설치 (IL2CPP 핫픽스)"))
+                            {
+                                HotfixHybridClrInstaller.Install();
+                            }
+                        }
+                    }
                 }
             }
             catch (Exception)
             {
                 //== 이 에디터에서 다룰 수 없는 빌드 대상입니다.
+            }
+        }
+
+        private static void DrawHybridClrStatus()
+        {
+            string status = HotfixHybridClr.DescribeStatus(out MessageType type);
+            if (status != null)
+            {
+                EditorGUILayout.HelpBox(status, type);
             }
         }
 
