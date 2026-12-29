@@ -20,7 +20,7 @@ namespace Cocoa.Lib.Assets
     /// 콜백 기반 로드 API(ResourceHandler, AssetGroupManager)가 함께 쓰는 결과 대기, 실패 전달, 콜백 호출 단계입니다.
     /// </summary>
     /// <remarks>
-    /// 취소는 실패가 아니므로 콜백 없이 끝납니다. 참조는 로더가 이미 정리했습니다.
+    /// 취소는 기본으로 실패가 아니므로 콜백 없이 끝납니다. 참조는 로더가 이미 정리했습니다. AssetGroupManager 는 예전처럼 취소도 실패로 알립니다(reportCancel).
     /// 결과가 null 인 실패는 AssetLoader 가 원인을 기록했으므로, onFailed 가 없어도 다시 기록하지 않습니다.
     /// 되돌리기(참조 해제, 인스턴스 파괴) 조건은 API 마다 달라 호출한 쪽이 맡습니다.
     /// </remarks>
@@ -31,7 +31,8 @@ namespace Cocoa.Lib.Assets
         /// <summary>
         /// 요청을 기다려 결과를 돌려줍니다. 취소, 예외, null 결과면 null 을 돌려주며, 예외와 null 결과는 onFailed 로 알립니다.
         /// </summary>
-        public static async UniTask<T> AwaitResultAsync<T>(UniTask<T> operation, AssetRequestKind kind, string tag, string key, Action<Exception> onFailed)
+        /// <param name="reportCancel">true 면 취소(OperationCanceledException)도 다른 예외처럼 onFailed 로 알립니다.</param>
+        public static async UniTask<T> AwaitResultAsync<T>(UniTask<T> operation, AssetRequestKind kind, string tag, string key, Action<Exception> onFailed, bool reportCancel = false)
             where T : Object
         {
             T result;
@@ -39,7 +40,7 @@ namespace Cocoa.Lib.Assets
             {
                 result = await operation;
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (!reportCancel)
             {
                 return null;
             }

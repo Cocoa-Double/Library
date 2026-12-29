@@ -38,6 +38,9 @@ namespace Cocoa.Lib.Patch
 
         private const int DefaultStallSeconds = 30;
 
+        //== Content-Length 로 미리 잡는 버퍼의 최대 크기. 머리글은 검증 전이라 이보다 큰 값은 받는 만큼만 늘립니다.
+        private const int MaxPresizeBytes = 16 * 1024 * 1024;
+
         #endregion
 
         #region Nested Types
@@ -46,11 +49,14 @@ namespace Cocoa.Lib.Patch
         private sealed class LimitedDownloadHandler : DownloadHandlerScript
         {
             private readonly long _maxBytes;
+            private readonly bool _hasCap;
             private readonly MemoryStream _stream = new MemoryStream();
 
+            //== maxBytes 가 0 이하면 상한이 없습니다. 그때는 머리글을 믿고 버퍼를 미리 잡지 않습니다.
             public LimitedDownloadHandler(long maxBytes)
             {
-                _maxBytes = maxBytes;
+                _hasCap = maxBytes > 0;
+                _maxBytes = _hasCap ? maxBytes : long.MaxValue;
             }
 
             public bool Exceeded { get; private set; }
@@ -61,6 +67,7 @@ namespace Cocoa.Lib.Patch
             }
 
             //== Content-Length 로 버퍼를 미리 잡아 꼭 맞게 받았으면 내부 버퍼를 그대로 돌려주고(큰 카탈로그의 복사·GC 를 줄임), 아니면 받은 만큼 복사합니다.
+            //== 내부 버퍼를 돌려줄 수 있어 이 전송의 결과(PatchFetchResult.Data)로만 씁니다. 받는 쪽은 배열을 고치지 않습니다.
             public byte[] Bytes
             {
                 get { return _stream.Length == _stream.Capacity ? _stream.GetBuffer() : _stream.ToArray(); }
@@ -97,16 +104,32 @@ namespace Cocoa.Lib.Patch
                     return;
                 }
 
-                //== 상한 안의 크기만큼 미리 잡아 받는 동안 두 배씩 늘리며 복사하지 않게 합니다. 상한 확인은 ReceiveData 가 그대로 합니다.
-                if (contentLength > 0 && contentLength <= int.MaxValue && _stream.Length == 0 && (long)contentLength > _stream.Capacity)
+                //== 상한을 준 요청만 min(머리글, 상한, MaxPresizeBytes) 만큼 미리 잡아 받는 동안 두 배씩 늘리며 복사하지 않게 합니다. 상한 확인은 ReceiveData 가 그대로 합니다.
+                if (!_hasCap || contentLength == 0 || _stream.Length != 0)
                 {
-                    _stream.Capacity = (int)contentLength;
+                    return;
+                }
+
+                long presize = Math.Min(Math.Min((long)Math.Min(contentLength, (ulong)long.MaxValue), _maxBytes), MaxPresizeBytes);
+                if (presize <= _stream.Capacity)
+                {
+                    return;
+                }
+
+                try
+                {
+                    _stream.Capacity = (int)presize;
+                }
+                catch (Exception)
+                {
+                    //== 미리 잡지 못하면 받는 만큼 늘립니다.
                 }
             }
 
+            //== downloadHandler.data 는 밖에서 고칠 수 있어 늘 사본을 돌려줍니다.
             protected override byte[] GetData()
             {
-                return Bytes;
+                return _stream.ToArray();
             }
         }
 
@@ -143,7 +166,7 @@ namespace Cocoa.Lib.Patch
             cancellationToken.ThrowIfCancellationRequested();
             int stallSeconds = stallTimeoutSeconds > 0 ? stallTimeoutSeconds : DefaultStallSeconds;
             TaskCompletionSource<PatchFetchResult> source = new TaskCompletionSource<PatchFetchResult>();
-            LimitedDownloadHandler handler = new LimitedDownloadHandler(maxBytes > 0 ? maxBytes : long.MaxValue);
+            LimitedDownloadHandler handler = new LimitedDownloadHandler(maxBytes);
             UnityWebRequest request = new UnityWebRequest(url, UnityWebRequest.kHttpVerbGET)
             {
                 downloadHandler = handler

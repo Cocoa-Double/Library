@@ -121,6 +121,17 @@ namespace Cocoa.Lib.Patch
                 return 0;
             }
 
+            //== 기록에는 있지만 서명된 매니페스트에 없는 테이블은 올리지 않고 내장 데이터를 씁니다.
+            PatchSlotRecord record = slots.ReadActiveRecord(Kind);
+            for (int i = 0; i < record.entries.Count; i++)
+            {
+                string id = record.entries[i]?.id;
+                if (id != null && _bindings.ContainsKey(id) && PatchSlotVerifier.FindSigned(signed.Manifest, Kind, id) == null)
+                {
+                    Log.Warning($"[Patch] 테이블 '{id}' 가 서명된 매니페스트에 없습니다. 내장 데이터를 씁니다.");
+                }
+            }
+
             int count = 0;
             List<PatchEntry> entries = PatchSlotVerifier.GetSignedRecordedEntries(slots, Kind, signed.Manifest);
             for (int i = 0; i < entries.Count; i++)

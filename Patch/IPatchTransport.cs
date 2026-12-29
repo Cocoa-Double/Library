@@ -18,7 +18,7 @@ namespace Cocoa.Lib.Patch
         /// <summary>바이트를 끝까지 받았는지. 내용이 맞는지는 검증기가 따로 봅니다.</summary>
         public bool Success { get; }
 
-        /// <summary>받은 바이트. 실패하면 null.</summary>
+        /// <summary>받은 바이트. 실패하면 null. 전송의 내부 버퍼일 수 있으니 고치지 마세요(바꿔야 하면 사본을 만드세요).</summary>
         public byte[] Data { get; }
 
         /// <summary>HTTP 응답 코드. 파일 전송은 0.</summary>

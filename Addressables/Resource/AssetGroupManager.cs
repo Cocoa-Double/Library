@@ -337,7 +337,7 @@ namespace Cocoa.Lib.Assets
 
             try
             {
-                asset = await AssetCallbackDispatcher.AwaitResultAsync(loader.LoadAsync<T>(key), AssetRequestKind.Load, LogTag, key, onFailed);
+                asset = await AssetCallbackDispatcher.AwaitResultAsync(loader.LoadAsync<T>(key), AssetRequestKind.Load, LogTag, key, onFailed, true);
                 if (asset == null)
                 {
                     return;

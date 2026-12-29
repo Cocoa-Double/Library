@@ -77,7 +77,7 @@ namespace Cocoa.Lib.Assets
                 UniTask<GameObject> operation = usePose
                     ? loader.InstantiateAsync(key, position, rotation, parent, CancellationToken.None)
                     : loader.InstantiateAsync(key, parent, CancellationToken.None);
-                instance = await AssetCallbackDispatcher.AwaitResultAsync(operation, AssetRequestKind.Instantiate, LogTag, key, onFailed);
+                instance = await AssetCallbackDispatcher.AwaitResultAsync(operation, AssetRequestKind.Instantiate, LogTag, key, onFailed, true);
                 if (instance == null || !TryTrackInstance(state, generation, loader, key, group, instance))
                 {
                     return;
@@ -107,7 +107,7 @@ namespace Cocoa.Lib.Assets
             {
                 //== 컴포넌트가 없을 때의 인스턴스 파괴와 참조 해제, 에러 로그는 로더가 처리합니다.
                 component = await AssetCallbackDispatcher.AwaitResultAsync(
-                    loader.InstantiateAsync<TComponent>(key, parent, CancellationToken.None), AssetRequestKind.InstantiateComponent, LogTag, key, onFailed);
+                    loader.InstantiateAsync<TComponent>(key, parent, CancellationToken.None), AssetRequestKind.InstantiateComponent, LogTag, key, onFailed, true);
                 if (component == null || !TryTrackInstance(state, generation, loader, key, group, component.gameObject))
                 {
                     return;
