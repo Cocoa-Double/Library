@@ -19,39 +19,12 @@ namespace Cocoa.Lib.Editor.Tests
     /// <remarks>
     /// Assets 아래 임시 폴더에 8x8 칸 PNG 와 Aseprite JSON(Array)을 만들고, 끝나면 폴더를 지웁니다. 프레임 이름은 "접두사 번호" 입니다.
     /// </remarks>
-    public sealed class SpriteSheetSourcesTests
+    public sealed class SpriteSheetSourcesTests : SpriteTempAssetFixture
     {
         #region Constants
 
         private const int CellSize = 8;
         private const int FrameCount = 4;
-
-        #endregion
-
-        #region Fields
-
-        private string _folder;
-
-        #endregion
-
-        #region Setup
-
-        [SetUp]
-        public void SetUp()
-        {
-            string name = "__CocoaLibTests_" + Guid.NewGuid().ToString("N");
-            AssetDatabase.CreateFolder("Assets", name);
-            _folder = "Assets/" + name;
-        }
-
-        [TearDown]
-        public void TearDown()
-        {
-            if (!string.IsNullOrEmpty(_folder) && AssetDatabase.IsValidFolder(_folder))
-            {
-                AssetDatabase.DeleteAsset(_folder);
-            }
-        }
 
         #endregion
 
@@ -162,7 +135,7 @@ namespace Cocoa.Lib.Editor.Tests
             Assert.IsNotNull(sheet);
             Assert.AreEqual(FrameCount * 2, sheet.Frames.Count);
             Assert.AreEqual(2, sheet.Pages.Count);
-            CollectionAssert.AreEqual(new[] { _folder + "/pack-1.json" }, sheet.BakeSettings.relatedJsons);
+            CollectionAssert.AreEqual(new[] { Folder + "/pack-1.json" }, sheet.BakeSettings.relatedJsons);
             Assert.IsNotNull(sheet.FindClip("run"));
             Assert.IsNotNull(sheet.FindClip("jump"));
             Assert.AreNotSame(sheet.Frames[0].sprite.texture, sheet.Frames[FrameCount].sprite.texture);
@@ -173,8 +146,8 @@ namespace Cocoa.Lib.Editor.Tests
         public void JsonAndFolderSources_PackFolderIntoOwnPage()
         {
             string a = WriteJson("a", "a", null, "idle");
-            string folder = _folder + "/frames";
-            AssetDatabase.CreateFolder(_folder, "frames");
+            string folder = Folder + "/frames";
+            AssetDatabase.CreateFolder(Folder, "frames");
             WriteSingleImage(folder + "/run_1.png", 200);
             WriteSingleImage(folder + "/run_2.png", 220);
 
@@ -188,7 +161,7 @@ namespace Cocoa.Lib.Editor.Tests
             //== 시트가 구운 텍스처가 앞, JSON 텍스처가 뒤입니다.
             Assert.AreEqual(2, sheet.Pages.Count);
             StringAssert.StartsWith("cocoalib.sheet:", ((TextureImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(sheet.Pages[0]))).userData);
-            Assert.AreEqual(_folder + "/a.png", AssetDatabase.GetAssetPath(sheet.Pages[1]));
+            Assert.AreEqual(Folder + "/a.png", AssetDatabase.GetAssetPath(sheet.Pages[1]));
             Assert.IsFalse(SpriteSheetBaker.IsStale(sheet));
 
             //== 추가 원본을 빼고(애니메이션도 지움) 다시 구우면 한 원본 시트로 돌아갑니다.
@@ -205,24 +178,24 @@ namespace Cocoa.Lib.Editor.Tests
             //== 폴더 원본으로 바꿔 구워도 이 사용자 텍스처를 덮어쓰거나 지우면 안 됩니다.
             string first = WriteJson("Neko_0", "run_", new[] { "Neko_1.json" });
             WriteJson("Neko_1", "jump_", new[] { "Neko_0.json" });
-            byte[] before0 = File.ReadAllBytes(FileUtil.GetPhysicalPath(_folder + "/Neko_0.png"));
-            byte[] before1 = File.ReadAllBytes(FileUtil.GetPhysicalPath(_folder + "/Neko_1.png"));
+            byte[] before0 = File.ReadAllBytes(FileUtil.GetPhysicalPath(Folder + "/Neko_0.png"));
+            byte[] before1 = File.ReadAllBytes(FileUtil.GetPhysicalPath(Folder + "/Neko_1.png"));
             SpriteSheetAsset sheet = ScriptableObject.CreateInstance<SpriteSheetAsset>();
             sheet.BakeSettings.importSource = first;
-            AssetDatabase.CreateAsset(sheet, _folder + "/Neko.asset");
+            AssetDatabase.CreateAsset(sheet, Folder + "/Neko.asset");
             Assert.IsTrue(SpriteSheetImporter.Import(sheet).Success);
             Assert.AreEqual(2, sheet.Pages.Count);
 
-            string folder = _folder + "/frames";
-            AssetDatabase.CreateFolder(_folder, "frames");
+            string folder = Folder + "/frames";
+            AssetDatabase.CreateFolder(Folder, "frames");
             WriteSingleImage(folder + "/idle_1.png", 200);
             sheet.BakeSettings.importSource = string.Empty;
             sheet.BakeSettings.sourceFolder = folder;
             SpriteSheetBaker.Report report = SpriteSheetBaker.Bake(sheet);
             Assert.IsTrue(report.Success, report.Error);
 
-            CollectionAssert.AreEqual(before0, File.ReadAllBytes(FileUtil.GetPhysicalPath(_folder + "/Neko_0.png")));
-            CollectionAssert.AreEqual(before1, File.ReadAllBytes(FileUtil.GetPhysicalPath(_folder + "/Neko_1.png")));
+            CollectionAssert.AreEqual(before0, File.ReadAllBytes(FileUtil.GetPhysicalPath(Folder + "/Neko_0.png")));
+            CollectionAssert.AreEqual(before1, File.ReadAllBytes(FileUtil.GetPhysicalPath(Folder + "/Neko_1.png")));
             Assert.AreEqual(1, sheet.Pages.Count);
             StringAssert.StartsWith("cocoalib.sheet:", ((TextureImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(sheet.Pages[0]))).userData);
             CollectionAssert.IsEmpty(sheet.BakeSettings.relatedJsons);
@@ -232,17 +205,17 @@ namespace Cocoa.Lib.Editor.Tests
         public void RemovingExtraJson_KeepsItsTexture()
         {
             //== 재현 2: 폴더 시트 "s" 에 JSON 원본 s_1.json(텍스처 s_1.png)을 더했다가 빼고 다시 구워도 s_1.png 는 그대로여야 합니다.
-            string folder = _folder + "/frames";
-            AssetDatabase.CreateFolder(_folder, "frames");
+            string folder = Folder + "/frames";
+            AssetDatabase.CreateFolder(Folder, "frames");
             WriteSingleImage(folder + "/run_1.png", 200);
             WriteSingleImage(folder + "/run_2.png", 220);
             SpriteSheetAsset sheet = ScriptableObject.CreateInstance<SpriteSheetAsset>();
             sheet.BakeSettings.sourceFolder = folder;
-            AssetDatabase.CreateAsset(sheet, _folder + "/s.asset");
+            AssetDatabase.CreateAsset(sheet, Folder + "/s.asset");
             Assert.IsTrue(SpriteSheetBaker.Bake(sheet).Success);
 
             string json = WriteJson("s_1", "j", null, "jump");
-            byte[] before = File.ReadAllBytes(FileUtil.GetPhysicalPath(_folder + "/s_1.png"));
+            byte[] before = File.ReadAllBytes(FileUtil.GetPhysicalPath(Folder + "/s_1.png"));
             sheet.BakeSettings.extraSources.Add(new SpriteSheetSource { importSource = json });
             Assert.IsTrue(SpriteSheetBaker.Bake(sheet).Success);
             Assert.AreEqual(2, sheet.Pages.Count);
@@ -250,8 +223,8 @@ namespace Cocoa.Lib.Editor.Tests
             SpriteSheetBaker.RemoveExtraSource(sheet, 0, true);
             SpriteSheetBaker.Report report = SpriteSheetBaker.Bake(sheet);
             Assert.IsTrue(report.Success, report.Error);
-            Assert.IsTrue(File.Exists(FileUtil.GetPhysicalPath(_folder + "/s_1.png")));
-            CollectionAssert.AreEqual(before, File.ReadAllBytes(FileUtil.GetPhysicalPath(_folder + "/s_1.png")));
+            Assert.IsTrue(File.Exists(FileUtil.GetPhysicalPath(Folder + "/s_1.png")));
+            CollectionAssert.AreEqual(before, File.ReadAllBytes(FileUtil.GetPhysicalPath(Folder + "/s_1.png")));
             Assert.AreEqual(1, sheet.Pages.Count);
             Assert.IsNull(sheet.FindClip("jump"));
             Assert.AreEqual(2, sheet.Frames.Count);
@@ -264,10 +237,10 @@ namespace Cocoa.Lib.Editor.Tests
         //== "이름.png"(8x8 칸 4 개)와 "이름.json"(Aseprite Array) 을 만들고 JSON 경로를 돌려줍니다. 프레임 이름은 "접두사 번호", 태그는 모두 프레임 0~1 입니다.
         private string WriteJson(string name, string framePrefix, string[] related, params string[] tags)
         {
-            string texturePath = $"{_folder}/{name}.png";
+            string texturePath = $"{Folder}/{name}.png";
             if (!File.Exists(FileUtil.GetPhysicalPath(texturePath)))
             {
-                WriteStrip(texturePath);
+                SpriteTestAssets.WriteStripPng(texturePath, CellSize, FrameCount, 40);
             }
 
             //== 접두사가 '_' 로 끝나면(이름 묶음 시험용) 공백 없이 번호를 붙입니다.
@@ -308,33 +281,10 @@ namespace Cocoa.Lib.Editor.Tests
             }
 
             builder.Append("]}}");
-            string jsonPath = $"{_folder}/{name}.json";
+            string jsonPath = $"{Folder}/{name}.json";
             File.WriteAllText(FileUtil.GetPhysicalPath(jsonPath), builder.ToString());
             AssetDatabase.ImportAsset(jsonPath, ImportAssetOptions.ForceSynchronousImport);
             return jsonPath;
-        }
-
-        //== 가로로 칸 4 개(8x8)가 있는 불투명 PNG.
-        private static void WriteStrip(string assetPath)
-        {
-            Texture2D texture = new Texture2D(CellSize * FrameCount, CellSize, TextureFormat.RGBA32, false);
-            try
-            {
-                Color32[] pixels = new Color32[texture.width * texture.height];
-                for (int i = 0; i < pixels.Length; i++)
-                {
-                    pixels[i] = new Color32((byte)(40 + (i % texture.width) / CellSize * 50), 80, 160, 255);
-                }
-
-                texture.SetPixels32(pixels);
-                File.WriteAllBytes(FileUtil.GetPhysicalPath(assetPath), texture.EncodeToPNG());
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(texture);
-            }
-
-            AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
         }
 
         //== 한 색으로 칠한 8x8 PNG 한 장(폴더 원본용).

@@ -18,7 +18,7 @@ namespace Cocoa.Lib.Editor.Tests
     /// Assets 아래 임시 폴더에 8x8 칸 4 개 PNG 와 Aseprite JSON(태그 idle = 0~1, walk = 2~3)을 만들고, 끝나면 폴더를 지웁니다.
     /// 칸 i 의 색은 (40 + 50i, 80, 160) 입니다.
     /// </remarks>
-    public sealed class SpriteSheetVariantBakeTests
+    public sealed class SpriteSheetVariantBakeTests : SpriteTempAssetFixture
     {
         #region Constants
 
@@ -29,7 +29,6 @@ namespace Cocoa.Lib.Editor.Tests
 
         #region Fields
 
-        private string _folder;
         private string _jsonPath;
         private string _texturePath;
 
@@ -40,22 +39,10 @@ namespace Cocoa.Lib.Editor.Tests
         [SetUp]
         public void SetUp()
         {
-            string name = "__CocoaLibTests_" + Guid.NewGuid().ToString("N");
-            AssetDatabase.CreateFolder("Assets", name);
-            _folder = "Assets/" + name;
-            _texturePath = _folder + "/sheet.png";
-            _jsonPath = _folder + "/sheet.json";
-            WriteTexture(_texturePath, 40);
+            _texturePath = Folder + "/sheet.png";
+            _jsonPath = Folder + "/sheet.json";
+            SpriteTestAssets.WriteStripPng(_texturePath, CellSize, FrameCount, 40);
             WriteJson();
-        }
-
-        [TearDown]
-        public void TearDown()
-        {
-            if (!string.IsNullOrEmpty(_folder) && AssetDatabase.IsValidFolder(_folder))
-            {
-                AssetDatabase.DeleteAsset(_folder);
-            }
         }
 
         #endregion
@@ -154,7 +141,7 @@ namespace Cocoa.Lib.Editor.Tests
             string timelineSignature = asset.BakedSignature;
 
             //== 원본 텍스처를 다시 그리고 가져오면 타임라인 → 변형 순서로 다시 구워져 모두 최신이 됩니다.
-            WriteTexture(_texturePath, 45);
+            SpriteTestAssets.WriteStripPng(_texturePath, CellSize, FrameCount, 45);
             SpriteSheetBaker.Report report = SpriteSheetImporter.Import(sheet);
             Assert.IsTrue(report.Success, report.Error);
             Assert.AreNotEqual(timelineSignature, asset.BakedSignature);
@@ -178,7 +165,7 @@ namespace Cocoa.Lib.Editor.Tests
             rule.colors.Add(new SpriteColorPair { from = new Color32(90, 80, 160, 255), to = new Color32(250, 10, 10, 255) });
             rule.regions.Add(new SpriteColorRegion { exclude = true, rect = new RectInt(-100, Mathf.RoundToInt(4f - pivot.y), 200, 100), frameFilter = "f 1" });
             variant.ColorRules.Add(rule);
-            AssetDatabase.CreateAsset(variant, _folder + "/variant.asset");
+            AssetDatabase.CreateAsset(variant, Folder + "/variant.asset");
             Assert.IsNotNull(SpriteSheetVariantBaker.CreateOutputSheet(variant));
             return variant;
         }
@@ -188,7 +175,7 @@ namespace Cocoa.Lib.Editor.Tests
             SpriteTimelineAsset asset = ScriptableObject.CreateInstance<SpriteTimelineAsset>();
             asset.Sheet = sheet;
             asset.Timelines.Add(MakeTimeline());
-            AssetDatabase.CreateAsset(asset, _folder + "/timeline.asset");
+            AssetDatabase.CreateAsset(asset, Folder + "/timeline.asset");
             return asset;
         }
 
@@ -219,29 +206,6 @@ namespace Cocoa.Lib.Editor.Tests
             {
                 UnityEngine.Object.DestroyImmediate(texture);
             }
-        }
-
-        private static void WriteTexture(string assetPath, int baseShade)
-        {
-            Texture2D texture = new Texture2D(CellSize * FrameCount, CellSize, TextureFormat.RGBA32, false);
-            try
-            {
-                Color32[] pixels = new Color32[texture.width * texture.height];
-                for (int i = 0; i < pixels.Length; i++)
-                {
-                    byte shade = (byte)(baseShade + (i % texture.width) / CellSize * 50);
-                    pixels[i] = new Color32(shade, 80, 160, 255);
-                }
-
-                texture.SetPixels32(pixels);
-                File.WriteAllBytes(FileUtil.GetPhysicalPath(assetPath), texture.EncodeToPNG());
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(texture);
-            }
-
-            AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
         }
 
         private void WriteJson()

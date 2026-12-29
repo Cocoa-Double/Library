@@ -17,7 +17,7 @@ namespace Cocoa.Lib.Editor.Tests
     /// <remarks>
     /// Assets 아래 임시 폴더에 작은 PNG(8x8 칸 4 개)와 Aseprite JSON(Array)을 만들어 가져오고, 끝나면 폴더를 지웁니다.
     /// </remarks>
-    public sealed class SpriteSheetImporterTests
+    public sealed class SpriteSheetImporterTests : SpriteTempAssetFixture
     {
         #region Constants
 
@@ -29,7 +29,6 @@ namespace Cocoa.Lib.Editor.Tests
 
         #region Fields
 
-        private string _folder;
         private string _jsonPath;
         private string _texturePath;
 
@@ -40,21 +39,9 @@ namespace Cocoa.Lib.Editor.Tests
         [SetUp]
         public void SetUp()
         {
-            string name = "__CocoaLibTests_" + Guid.NewGuid().ToString("N");
-            AssetDatabase.CreateFolder("Assets", name);
-            _folder = "Assets/" + name;
-            _texturePath = _folder + "/sheet.png";
-            _jsonPath = _folder + "/sheet.json";
-            WriteTexture(_texturePath);
-        }
-
-        [TearDown]
-        public void TearDown()
-        {
-            if (!string.IsNullOrEmpty(_folder) && AssetDatabase.IsValidFolder(_folder))
-            {
-                AssetDatabase.DeleteAsset(_folder);
-            }
+            _texturePath = Folder + "/sheet.png";
+            _jsonPath = Folder + "/sheet.json";
+            SpriteTestAssets.WriteStripPng(_texturePath, CellSize, FrameCount, 40);
         }
 
         #endregion
@@ -80,7 +67,7 @@ namespace Cocoa.Lib.Editor.Tests
         public void UserClip_IsKept_OnReimport()
         {
             SpriteSheetAsset sheet = CreateSheet("a");
-            sheet.Clips.Add(MakeClip("c", "f 0"));
+            sheet.Clips.Add(SpriteTestAssets.MakeClip("c", "f 0"));
 
             WriteJson("b");
             SpriteSheetBaker.Report report = SpriteSheetImporter.Import(sheet);
@@ -119,8 +106,8 @@ namespace Cocoa.Lib.Editor.Tests
             SpriteSheetAsset sheet = CreateSheet("a");
             sheet.BakeSettings.importedClips.Clear();
             sheet.BakeSettings.importedClipsTracked = false;
-            sheet.Clips.Add(MakeClip("user", "f 0"));
-            sheet.Clips.Add(MakeClip("old", "gone 0", "gone 1"));
+            sheet.Clips.Add(SpriteTestAssets.MakeClip("user", "f 0"));
+            sheet.Clips.Add(SpriteTestAssets.MakeClip("old", "gone 0", "gone 1"));
             sheet.MarkDirty();
 
             SpriteSheetBaker.Report report = SpriteSheetImporter.Import(sheet);
@@ -132,7 +119,7 @@ namespace Cocoa.Lib.Editor.Tests
             Assert.IsTrue(sheet.BakeSettings.importedClipsTracked);
 
             //== 정리는 한 번뿐입니다. 다시 빈 애니메이션을 넣어도 다음 가져오기는 지우지 않습니다.
-            sheet.Clips.Add(MakeClip("old2", "gone 2"));
+            sheet.Clips.Add(SpriteTestAssets.MakeClip("old2", "gone 2"));
             sheet.MarkDirty();
             report = SpriteSheetImporter.Import(sheet);
             Assert.IsTrue(report.Success, report.Error);
@@ -195,22 +182,11 @@ namespace Cocoa.Lib.Editor.Tests
             });
             timeline.layers.Add(layer);
             asset.Timelines.Add(timeline);
-            string path = $"{_folder}/{timelineName}_Timeline.asset";
+            string path = $"{Folder}/{timelineName}_Timeline.asset";
             AssetDatabase.CreateAsset(asset, path);
             AssetDatabase.SaveAssets();
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
             return asset;
-        }
-
-        private static SpriteClip MakeClip(string name, params string[] frames)
-        {
-            SpriteClip clip = new SpriteClip { name = name, fps = 10f, loop = true };
-            foreach (string frame in frames)
-            {
-                clip.frames.Add(new SpriteClipFrame { frame = frame });
-            }
-
-            return clip;
         }
 
         private static int CountWarnings(SpriteSheetBaker.Report report, string text)
@@ -225,30 +201,6 @@ namespace Cocoa.Lib.Editor.Tests
             }
 
             return count;
-        }
-
-        //== 가로로 칸 4 개(8x8)가 있는 불투명 PNG.
-        private static void WriteTexture(string assetPath)
-        {
-            Texture2D texture = new Texture2D(CellSize * FrameCount, CellSize, TextureFormat.RGBA32, false);
-            try
-            {
-                Color32[] pixels = new Color32[texture.width * texture.height];
-                for (int i = 0; i < pixels.Length; i++)
-                {
-                    byte shade = (byte)(40 + (i % texture.width) / CellSize * 50);
-                    pixels[i] = new Color32(shade, 80, 160, 255);
-                }
-
-                texture.SetPixels32(pixels);
-                File.WriteAllBytes(FileUtil.GetPhysicalPath(assetPath), texture.EncodeToPNG());
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(texture);
-            }
-
-            AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
         }
 
         //== Aseprite Array 형식 JSON. 태그마다 프레임 0~1 을 씁니다(태그가 여러 개면 같은 범위).

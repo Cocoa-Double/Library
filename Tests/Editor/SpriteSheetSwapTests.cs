@@ -77,7 +77,7 @@ namespace Cocoa.Lib.Editor.Tests
         public void SwapSheet_MissingClip_InterruptsOnlyThatTrack()
         {
             SpriteSheetAsset baseSheet = CreateSheet("base", 10f, 4);
-            baseSheet.Clips.Add(MakeClip("wave", "idle_0", "idle_1"));
+            baseSheet.Clips.Add(SpriteTestAssets.MakeClip("wave", "idle_0", "idle_1"));
             baseSheet.MarkDirty();
             SpriteSheetAsset skinSheet = CreateSheet("skin", 10f, 4);
             SpriteAnimationState state = new SpriteAnimationState(baseSheet);
@@ -120,10 +120,10 @@ namespace Cocoa.Lib.Editor.Tests
         {
             //== idle 은 1 초 반복. 0.6 초에 wave 를 delay 0.5 로 큐에 넣으면 1.5 초에 넘어갑니다. 1.2 초(바퀴는 끝났고 delay 대기 중)에 바꿔도 그대로여야 합니다.
             SpriteSheetAsset baseSheet = CreateSheet("base", 10f, 10);
-            baseSheet.Clips.Add(MakeClip("wave", "idle_0", "idle_1"));
+            baseSheet.Clips.Add(SpriteTestAssets.MakeClip("wave", "idle_0", "idle_1"));
             baseSheet.MarkDirty();
             SpriteSheetAsset skinSheet = CreateSheet("skin", 10f, 10);
-            skinSheet.Clips.Add(MakeClip("wave", "idle_0", "idle_1"));
+            skinSheet.Clips.Add(SpriteTestAssets.MakeClip("wave", "idle_0", "idle_1"));
             skinSheet.MarkDirty();
             SpriteAnimationState state = new SpriteAnimationState(baseSheet);
             state.Play("idle", true);
@@ -254,17 +254,6 @@ namespace Cocoa.Lib.Editor.Tests
             sheet.Clips.Add(clip);
             sheet.MarkDirty();
             return sheet;
-        }
-
-        private static SpriteClip MakeClip(string name, params string[] frames)
-        {
-            SpriteClip clip = new SpriteClip { name = name, fps = 10f, loop = true };
-            foreach (string frame in frames)
-            {
-                clip.frames.Add(new SpriteClipFrame { frame = frame });
-            }
-
-            return clip;
         }
 
         #endregion
