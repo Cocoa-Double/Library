@@ -501,10 +501,10 @@ namespace Cocoa.Lib.Editor.Hotfix
                         }
                     }
 
-                    byte[] originalDll = pristineDirectory != null ? File.ReadAllBytes(paths[i]) : null;
-                    string originalPdbPath = Path.ChangeExtension(paths[i], ".pdb");
-                    byte[] originalPdb = pristineDirectory != null && File.Exists(originalPdbPath) ? File.ReadAllBytes(originalPdbPath) : null;
-                    AssemblyDefinition assembly = Read(paths[i], resolver);
+                    //== DLL·PDB 를 한 번만 읽어 Cecil 읽기와 원본 보관에 함께 씁니다.
+                    byte[] originalDll = File.ReadAllBytes(paths[i]);
+                    byte[] originalPdb = ReadPdbOrNull(paths[i]);
+                    AssemblyDefinition assembly = Read(originalDll, originalPdb, resolver);
                     try
                     {
                         HotfixInjectionResult result = Inject(assembly);
@@ -639,24 +639,7 @@ namespace Cocoa.Lib.Editor.Hotfix
         /// <summary>파일을 메모리로 읽습니다(같은 경로에 다시 쓸 수 있게). 옆에 .pdb 가 있으면 심볼도 읽습니다.</summary>
         public static AssemblyDefinition Read(string path, IAssemblyResolver resolver)
         {
-            byte[] bytes = File.ReadAllBytes(path);
-            string pdbPath = Path.ChangeExtension(path, ".pdb");
-            ReaderParameters parameters = new ReaderParameters { AssemblyResolver = resolver, ReadingMode = ReadingMode.Immediate };
-            if (File.Exists(pdbPath))
-            {
-                parameters.ReadSymbols = true;
-                parameters.SymbolStream = new MemoryStream(File.ReadAllBytes(pdbPath));
-            }
-
-            try
-            {
-                return AssemblyDefinition.ReadAssembly(new MemoryStream(bytes), parameters);
-            }
-            catch (Exception) when (parameters.ReadSymbols)
-            {
-                //== 읽을 수 없는 형식의 PDB(Windows 전용 PDB 등)는 버리고 IL 만 다룹니다.
-                return AssemblyDefinition.ReadAssembly(new MemoryStream(bytes), new ReaderParameters { AssemblyResolver = resolver, ReadingMode = ReadingMode.Immediate });
-            }
+            return Read(File.ReadAllBytes(path), ReadPdbOrNull(path), resolver);
         }
 
         /// <summary>DLL 을 쓰고, 심볼을 읽었으면 PDB 도 함께 씁니다.</summary>
@@ -676,6 +659,36 @@ namespace Cocoa.Lib.Editor.Hotfix
                 {
                     assembly.Write(dll);
                 }
+            }
+        }
+
+        #endregion
+
+        #region Private Helpers - Files
+
+        private static byte[] ReadPdbOrNull(string dllPath)
+        {
+            string pdbPath = Path.ChangeExtension(dllPath, ".pdb");
+            return File.Exists(pdbPath) ? File.ReadAllBytes(pdbPath) : null;
+        }
+
+        //== 메모리의 DLL(과 PDB)을 읽습니다. 읽을 수 없는 형식의 PDB(Windows 전용 PDB 등)는 버리고 IL 만 다룹니다.
+        private static AssemblyDefinition Read(byte[] bytes, byte[] pdb, IAssemblyResolver resolver)
+        {
+            ReaderParameters parameters = new ReaderParameters { AssemblyResolver = resolver, ReadingMode = ReadingMode.Immediate };
+            if (pdb != null)
+            {
+                parameters.ReadSymbols = true;
+                parameters.SymbolStream = new MemoryStream(pdb);
+            }
+
+            try
+            {
+                return AssemblyDefinition.ReadAssembly(new MemoryStream(bytes), parameters);
+            }
+            catch (Exception) when (parameters.ReadSymbols)
+            {
+                return AssemblyDefinition.ReadAssembly(new MemoryStream(bytes), new ReaderParameters { AssemblyResolver = resolver, ReadingMode = ReadingMode.Immediate });
             }
         }
 

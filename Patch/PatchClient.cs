@@ -685,7 +685,7 @@ namespace Cocoa.Lib.Patch
                 }
 
                 string path = _slots.GetBlobPath(kind, entry);
-                byte[] bytes = AtomicFile.ReadAllBytesOrNull(path);
+                (byte[] bytes, PatchStatus status) = await ReadAndVerifyAsync(path, entry);
                 if (bytes == null)
                 {
                     //== 다음 확인은 이 항목을 다시 받습니다(읽기 실패가 계속돼도 영구 DownloadFailed 가 되지 않게).
@@ -693,7 +693,6 @@ namespace Cocoa.Lib.Patch
                     return new PatchKindResult(kind, PatchStatus.DownloadFailed, handler.Timing, $"캐시의 '{entry.id}' 를 읽지 못했습니다. 다음 확인에서 다시 받습니다.");
                 }
 
-                PatchStatus status = await VerifyBytesAsync(entry, bytes);
                 if (status != PatchStatus.Ok)
                 {
                     AtomicFile.TryDelete(path);
@@ -738,6 +737,23 @@ namespace Cocoa.Lib.Patch
             }
 
             return PatchManifestValidator.VerifyFile(entry, data);
+        }
+
+        //== 캐시 blob 을 읽어 크기·해시를 확인합니다. 큰 파일은 읽기와 해시를 함께 스레드 풀에서 해 메인 스레드가 동기 읽기로 멈추지 않게 합니다. 읽지 못하면 bytes 가 null.
+        private static async Task<(byte[] bytes, PatchStatus status)> ReadAndVerifyAsync(string path, PatchEntry entry)
+        {
+            if (entry.size > LargeHashBytes)
+            {
+                return await BackgroundWork.Run(() => ReadAndVerify(path, entry));
+            }
+
+            return ReadAndVerify(path, entry);
+        }
+
+        private static (byte[] bytes, PatchStatus status) ReadAndVerify(string path, PatchEntry entry)
+        {
+            byte[] bytes = AtomicFile.ReadAllBytesOrNull(path);
+            return (bytes, bytes != null ? PatchManifestValidator.VerifyFile(entry, bytes) : PatchStatus.DownloadFailed);
         }
 
         private static void RevertHandler(string kind, IPatchHandler handler, PatchStageContext context)

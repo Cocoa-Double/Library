@@ -60,9 +60,10 @@ namespace Cocoa.Lib.Patch
                 get { return _stream.Length; }
             }
 
+            //== Content-Length 로 버퍼를 미리 잡아 꼭 맞게 받았으면 내부 버퍼를 그대로 돌려주고(큰 카탈로그의 복사·GC 를 줄임), 아니면 받은 만큼 복사합니다.
             public byte[] Bytes
             {
-                get { return _stream.ToArray(); }
+                get { return _stream.Length == _stream.Capacity ? _stream.GetBuffer() : _stream.ToArray(); }
             }
 
             protected override bool ReceiveData(byte[] data, int dataLength)
@@ -93,12 +94,19 @@ namespace Cocoa.Lib.Patch
                 if (contentLength > (ulong)_maxBytes)
                 {
                     Exceeded = true;
+                    return;
+                }
+
+                //== 상한 안의 크기만큼 미리 잡아 받는 동안 두 배씩 늘리며 복사하지 않게 합니다. 상한 확인은 ReceiveData 가 그대로 합니다.
+                if (contentLength > 0 && contentLength <= int.MaxValue && _stream.Length == 0 && (long)contentLength > _stream.Capacity)
+                {
+                    _stream.Capacity = (int)contentLength;
                 }
             }
 
             protected override byte[] GetData()
             {
-                return _stream.ToArray();
+                return Bytes;
             }
         }
 
