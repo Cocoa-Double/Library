@@ -1,5 +1,4 @@
 using System;
-using System.Text;
 using UnityEditor;
 using UnityEngine;
 
@@ -8,10 +7,11 @@ using Cocoa.Lib.Security;
 namespace Cocoa.Lib.Editor.Security
 {
     /// <summary>
-    /// Protected 값 타입을 인스펙터에서 원래 값으로 보여 주고 편집하게 합니다. 직렬화된 키와 마스크 값을 직접 다룹니다.
+    /// Protected 값 타입을 인스펙터에서 원래 값으로 보여 주고 편집하게 합니다.
     /// </summary>
     /// <remarks>
-    /// 값을 바꾸면 새 키를 뽑아 다시 마스크하고 미끼도 같은 값으로 맞춥니다. 그래서 플레이 중에 바꿔도 변조로 감지되지 않습니다.
+    /// 값은 TryGetTampered 로 읽어(변조 신고 없이) 보여 주고, 바꾸면 런타임 생성자로 새 값을 만들어 SerializedProperty.boxedValue 로 통째로 씁니다.
+    /// 마스크 규칙을 여기서 다시 구현하지 않으므로 런타임 인코딩이 바뀌어도 인스펙터가 쓴 값이 변조로 감지되지 않습니다.
     /// 키가 매번 달라지므로 여러 오브젝트를 함께 선택하면 값이 같아도 혼합 표시가 나오고, 프리팹 인스턴스에서 바꾼 값은 항상 override 로 표시됩니다.
     /// </remarks>
     [CustomPropertyDrawer(typeof(ProtectedInt))]
@@ -22,52 +22,16 @@ namespace Cocoa.Lib.Editor.Security
     [CustomPropertyDrawer(typeof(ProtectedString))]
     public sealed class ProtectedValueDrawer : PropertyDrawer
     {
-        #region Static Fields
-
-        //== 에디터에서 키를 뽑는 용도라 System.Random 으로 충분합니다.
-        private static readonly System.Random _random = new System.Random();
-
-        #endregion
-
         #region Unity Messages
 
         public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
         {
-            SerializedProperty key = property.FindPropertyRelative("_key");
-            SerializedProperty masked = property.FindPropertyRelative("_masked");
-            SerializedProperty decoy = property.FindPropertyRelative("_decoy");
-            if (key == null || masked == null || decoy == null)
-            {
-                EditorGUI.LabelField(position, label.text, "Protected 필드를 찾지 못했습니다.");
-                return;
-            }
-
             EditorGUI.BeginProperty(position, label, property);
 
-            //== fieldInfo.FieldType 은 배열이나 List 요소일 때 컬렉션 타입이므로, 요소 자체의 타입 이름인 property.type 으로 고릅니다.
-            switch (property.type)
+            object edited = DrawField(position, label, property.boxedValue);
+            if (edited != null)
             {
-                case nameof(ProtectedInt):
-                    DrawInt(position, label, key, masked, decoy);
-                    break;
-                case nameof(ProtectedLong):
-                    DrawLong(position, label, key, masked, decoy);
-                    break;
-                case nameof(ProtectedFloat):
-                    DrawFloat(position, label, key, masked, decoy);
-                    break;
-                case nameof(ProtectedDouble):
-                    DrawDouble(position, label, key, masked, decoy);
-                    break;
-                case nameof(ProtectedBool):
-                    DrawBool(position, label, key, masked, decoy);
-                    break;
-                case nameof(ProtectedString):
-                    DrawString(position, label, key, masked, decoy, property.FindPropertyRelative("_hasValue"));
-                    break;
-                default:
-                    EditorGUI.LabelField(position, label.text, $"지원하지 않는 타입: {property.type}");
-                    break;
+                property.boxedValue = edited;
             }
 
             EditorGUI.EndProperty();
@@ -75,149 +39,43 @@ namespace Cocoa.Lib.Editor.Security
 
         #endregion
 
-        #region Private Helpers - Draw
+        #region Private Helpers
 
-        private static void DrawInt(Rect position, GUIContent label, SerializedProperty key, SerializedProperty masked, SerializedProperty decoy)
+        //== 바뀌었으면 새 Protected 값을, 아니면 null 을 돌려줍니다.
+        private static object DrawField(Rect position, GUIContent label, object boxed)
         {
-            int value = masked.intValue ^ key.intValue;
+            switch (boxed)
+            {
+                case ProtectedInt protectedInt:
+                    protectedInt.TryGetTampered(out int intValue, out _);
+                    return Edit(intValue, value => EditorGUI.IntField(position, label, value), value => new ProtectedInt(value));
+                case ProtectedLong protectedLong:
+                    protectedLong.TryGetTampered(out long longValue, out _);
+                    return Edit(longValue, value => EditorGUI.LongField(position, label, value), value => new ProtectedLong(value));
+                case ProtectedFloat protectedFloat:
+                    protectedFloat.TryGetTampered(out float floatValue, out _);
+                    return Edit(floatValue, value => EditorGUI.FloatField(position, label, value), value => new ProtectedFloat(value));
+                case ProtectedDouble protectedDouble:
+                    protectedDouble.TryGetTampered(out double doubleValue, out _);
+                    return Edit(doubleValue, value => EditorGUI.DoubleField(position, label, value), value => new ProtectedDouble(value));
+                case ProtectedBool protectedBool:
+                    protectedBool.TryGetTampered(out bool boolValue, out _);
+                    return Edit(boolValue, value => EditorGUI.Toggle(position, label, value), value => new ProtectedBool(value));
+                case ProtectedString protectedString:
+                    //== 인스펙터에서 입력한 값은 빈 문자열이라도 null 이 아닙니다.
+                    protectedString.TryGetTampered(out string stringValue, out _);
+                    return Edit(stringValue ?? string.Empty, value => EditorGUI.TextField(position, label, value), value => new ProtectedString(value ?? string.Empty));
+                default:
+                    EditorGUI.LabelField(position, label.text, $"지원하지 않는 타입: {boxed?.GetType().Name ?? "null"}");
+                    return null;
+            }
+        }
 
+        private static object Edit<T>(T current, Func<T, T> drawField, Func<T, object> create)
+        {
             EditorGUI.BeginChangeCheck();
-            value = EditorGUI.IntField(position, label, value);
-            if (EditorGUI.EndChangeCheck())
-            {
-                int newKey = NextInt();
-                key.intValue = newKey;
-                masked.intValue = value ^ newKey;
-                decoy.intValue = value;
-            }
-        }
-
-        private static void DrawLong(Rect position, GUIContent label, SerializedProperty key, SerializedProperty masked, SerializedProperty decoy)
-        {
-            long value = masked.longValue ^ key.longValue;
-
-            EditorGUI.BeginChangeCheck();
-            value = EditorGUI.LongField(position, label, value);
-            if (EditorGUI.EndChangeCheck())
-            {
-                long newKey = NextLong();
-                key.longValue = newKey;
-                masked.longValue = value ^ newKey;
-                decoy.longValue = value;
-            }
-        }
-
-        private static void DrawFloat(Rect position, GUIContent label, SerializedProperty key, SerializedProperty masked, SerializedProperty decoy)
-        {
-            float value = BitConverter.Int32BitsToSingle(masked.intValue ^ key.intValue);
-
-            EditorGUI.BeginChangeCheck();
-            value = EditorGUI.FloatField(position, label, value);
-            if (EditorGUI.EndChangeCheck())
-            {
-                int newKey = NextInt();
-                key.intValue = newKey;
-                masked.intValue = BitConverter.SingleToInt32Bits(value) ^ newKey;
-                decoy.floatValue = value;
-            }
-        }
-
-        private static void DrawDouble(Rect position, GUIContent label, SerializedProperty key, SerializedProperty masked, SerializedProperty decoy)
-        {
-            double value = BitConverter.Int64BitsToDouble(masked.longValue ^ key.longValue);
-
-            EditorGUI.BeginChangeCheck();
-            value = EditorGUI.DoubleField(position, label, value);
-            if (EditorGUI.EndChangeCheck())
-            {
-                long newKey = NextLong();
-                key.longValue = newKey;
-                masked.longValue = BitConverter.DoubleToInt64Bits(value) ^ newKey;
-                decoy.doubleValue = value;
-            }
-        }
-
-        private static void DrawBool(Rect position, GUIContent label, SerializedProperty key, SerializedProperty masked, SerializedProperty decoy)
-        {
-            //== ProtectedBool 은 가장 낮은 비트에만 값을 싣습니다.
-            bool value = ((masked.intValue ^ key.intValue) & 1) != 0;
-
-            EditorGUI.BeginChangeCheck();
-            value = EditorGUI.Toggle(position, label, value);
-            if (EditorGUI.EndChangeCheck())
-            {
-                int newKey = NextInt();
-                key.intValue = newKey;
-                masked.intValue = ((NextInt() & ~1) | (value ? 1 : 0)) ^ newKey;
-                decoy.boolValue = value;
-            }
-        }
-
-        private static void DrawString(Rect position, GUIContent label, SerializedProperty key, SerializedProperty masked, SerializedProperty decoy, SerializedProperty hasValue)
-        {
-            long currentKey = key.longValue;
-            StringBuilder builder = new StringBuilder(masked.arraySize);
-            for (int i = 0; i < masked.arraySize; i++)
-            {
-                builder.Append((char)((masked.GetArrayElementAtIndex(i).intValue ^ CharKey(currentKey, i)) & 0xFFFF));
-            }
-
-            EditorGUI.BeginChangeCheck();
-            string value = EditorGUI.TextField(position, label, builder.ToString());
-            if (EditorGUI.EndChangeCheck())
-            {
-                long newKey = NextLong();
-                key.longValue = newKey;
-                masked.arraySize = value.Length;
-                for (int i = 0; i < value.Length; i++)
-                {
-                    masked.GetArrayElementAtIndex(i).intValue = value[i] ^ CharKey(newKey, i);
-                }
-
-                decoy.stringValue = value;
-
-                //== 인스펙터에서 입력한 값은 빈 문자열이라도 null 이 아닙니다.
-                if (hasValue != null)
-                {
-                    hasValue.boolValue = true;
-                }
-            }
-        }
-
-        #endregion
-
-        #region Private Helpers - Key
-
-        private static int NextInt()
-        {
-            int key;
-            do
-            {
-                key = _random.Next(int.MinValue, int.MaxValue);
-            }
-            while (key == 0);
-
-            return key;
-        }
-
-        private static long NextLong()
-        {
-            byte[] bytes = new byte[sizeof(long)];
-            long key;
-            do
-            {
-                _random.NextBytes(bytes);
-                key = BitConverter.ToInt64(bytes, 0);
-            }
-            while (key == 0);
-
-            return key;
-        }
-
-        //== ProtectedString 의 문자별 키와 같은 규칙이어야 합니다.
-        private static int CharKey(long key, int index)
-        {
-            return unchecked((int)(key >> ((index & 1) * 32)) ^ (index * (int)0x9E3779B9));
+            T edited = drawField(current);
+            return EditorGUI.EndChangeCheck() ? create(edited) : null;
         }
 
         #endregion
