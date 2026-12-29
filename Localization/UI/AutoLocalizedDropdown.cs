@@ -4,12 +4,12 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.Localization;
 
-using Cocoa.Lib.Util;
-
 #if !COCOALIB_LOCALIZATION_PRELOAD
 #if COCOALIB_UNITASK
+using LocalizationTask = Cysharp.Threading.Tasks.UniTask;
 using StringTask = Cysharp.Threading.Tasks.UniTask<string>;
 #else
+using LocalizationTask = System.Threading.Tasks.Task;
 using StringTask = System.Threading.Tasks.Task<string>;
 #endif
 #endif
@@ -52,7 +52,7 @@ namespace Cocoa.Lib.Localization
     [DisallowMultipleComponent]
     [RequireComponent(typeof(TMP_Dropdown))]
     [AddComponentMenu("Cocoa/Lib/Localization/Auto Localized Dropdown")]
-    public sealed class AutoLocalizedDropdown : MonoBehaviour, ILocalizedTarget
+    public sealed class AutoLocalizedDropdown : LocalizedComponentBase
     {
         #region Serialized Fields
 
@@ -61,53 +61,130 @@ namespace Cocoa.Lib.Localization
 
         #endregion
 
-        #region Constants
-
-        private const string LogTag = "[AutoLocalizedDropdown]";
-
-        #endregion
-
         #region Fields
 
         private TMP_Dropdown _dropdown;
-
-        //== Localizer 대상 목록 안의 자리. Localizer 만 바꿉니다.
-        private int _targetIndex = -1;
 
 #if COCOALIB_LOCALIZATION_PRELOAD
         //== 항목 글자를 모으는 버퍼. 개수가 늘 때만 다시 만듭니다. null 칸은 "기존 글자 유지" 입니다.
         private string[] _texts = Array.Empty<string>();
 #endif
 
-        private string _appliedCode;
-        private bool _isDirty = true;
-        private int _requestId;
-        private bool _isPending;
-        private bool _hasLoggedError;
-
         #endregion
 
-        #region ILocalizedTarget
+        #region LocalizedComponentBase
 
-        int ILocalizedTarget.TargetIndex
+        private protected override string LogTag
         {
-            get { return _targetIndex; }
-            set { _targetIndex = value; }
+            get { return "[AutoLocalizedDropdown]"; }
         }
 
-        void ILocalizedTarget.OnLanguageApplied(bool initialized)
+        private protected override bool HasTarget
         {
-            _isDirty = true;
+            get { return _dropdown != null; }
+        }
 
-            //== 알림을 도는 사이 꺼져 목록에서 빠졌으면 조회하지 않고, 다시 켜질 때 적용합니다.
-            if (_targetIndex < 0)
+        //== 지정한 항목이 없으면 디자이너가 넣어 둔 항목을 지우지 않습니다.
+        private protected override bool HasContent
+        {
+            get { return _options.Count > 0; }
+        }
+
+        private protected override void OnBeforeLanguageApplied()
+        {
+            HideIfExpanded();
+        }
+
+#if COCOALIB_LOCALIZATION_PRELOAD
+        private protected override void ApplySync()
+        {
+            int count = _options.Count;
+            if (_texts.Length < count)
+            {
+                _texts = new string[count];
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                LocalizedString option = _options[i];
+                _texts[i] = null;
+                if (option == null || option.IsEmpty)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    string text;
+                    if (Localizer.TryResolve(option.TableReference, option.TableEntryReference, null, out text))
+                    {
+                        _texts[i] = text;
+                    }
+                }
+                catch (Exception e)
+                {
+                    LogErrorOnce(e);
+                }
+            }
+
+            ApplyTextsSafely(_texts, count);
+        }
+#else
+        //== 모든 항목의 조회를 먼저 시작한 뒤 차례로 기다립니다. 첫 항목을 기다리는 동안 나머지도 진행되므로 전체 시간은 가장 느린 항목 하나에 가깝습니다.
+        //== 배열은 적용할 때마다 만들지만 언어 알림 때만 불리므로 문제되지 않습니다. 모든 예외를 안에서 잡습니다.
+        private protected override async LocalizationTask ApplyAsync(int requestId, string code)
+        {
+            int count = _options.Count;
+            StringTask[] tasks = new StringTask[count];
+            bool[] requested = new bool[count];
+            string[] texts = new string[count];
+
+            for (int i = 0; i < count; i++)
+            {
+                LocalizedString option = _options[i];
+                if (option == null || option.IsEmpty)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    tasks[i] = Localizer.GetOrNullAsync(option.TableReference, option.TableEntryReference, null);
+                    requested[i] = true;
+                }
+                catch (Exception e)
+                {
+                    LogErrorOnce(e);
+                }
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                if (!requested[i])
+                {
+                    continue;
+                }
+
+                //== 항목 하나의 실패가 나머지를 막지 않게 따로 잡습니다. 실패한 칸(null)은 기존 글자를 유지합니다.
+                try
+                {
+                    texts[i] = await tasks[i];
+                }
+                catch (Exception e)
+                {
+                    LogErrorOnce(e);
+                }
+            }
+
+            if (!TryFinishRequest(requestId))
             {
                 return;
             }
 
-            HideIfExpanded();
-            Apply();
+            ApplyTextsSafely(texts, count);
+            MarkApplied(code);
         }
+#endif
 
         #endregion
 
@@ -117,35 +194,6 @@ namespace Cocoa.Lib.Localization
         {
             _dropdown = GetComponent<TMP_Dropdown>();
         }
-
-        private void OnEnable()
-        {
-            Localizer.RegisterTarget(this);
-            if (_isDirty || !ReferenceEquals(_appliedCode, Localizer.CurrentCode))
-            {
-                Apply();
-            }
-        }
-
-        private void OnDisable()
-        {
-            Localizer.UnregisterTarget(this);
-
-            //== 기다리던 결과는 버리고, 다시 켜질 때 새로 조회하게 합니다.
-            _requestId++;
-            if (_isPending)
-            {
-                _isPending = false;
-                _isDirty = true;
-            }
-        }
-
-#if UNITY_EDITOR
-        private void OnValidate()
-        {
-            _isDirty = true;
-        }
-#endif
 
         #endregion
 
@@ -191,139 +239,8 @@ namespace Cocoa.Lib.Localization
             }
         }
 
-        private void MarkDirtyAndApply()
+        private void ApplyTextsSafely(string[] texts, int count)
         {
-            _isDirty = true;
-            if (isActiveAndEnabled)
-            {
-                Apply();
-            }
-        }
-
-        private void Apply()
-        {
-            if (!Localizer.IsReady || _dropdown == null)
-            {
-                return;
-            }
-
-            int count = _options.Count;
-            if (count == 0)
-            {
-                //== 지정한 항목이 없으면 디자이너가 넣어 둔 항목을 지우지 않습니다.
-                _requestId++;
-                _isPending = false;
-                MarkApplied(Localizer.CurrentCode);
-                return;
-            }
-
-#if COCOALIB_LOCALIZATION_PRELOAD
-            if (_texts.Length < count)
-            {
-                _texts = new string[count];
-            }
-
-            for (int i = 0; i < count; i++)
-            {
-                LocalizedString option = _options[i];
-                _texts[i] = null;
-                if (option == null || option.IsEmpty)
-                {
-                    continue;
-                }
-
-                try
-                {
-                    string text;
-                    if (Localizer.TryResolve(option.TableReference, option.TableEntryReference, null, out text))
-                    {
-                        _texts[i] = text;
-                    }
-                }
-                catch (Exception e)
-                {
-                    LogErrorOnce(e);
-                }
-            }
-
-            try
-            {
-                ApplyTexts(_texts, count);
-            }
-            catch (Exception e)
-            {
-                LogErrorOnce(e);
-            }
-
-            MarkApplied(Localizer.CurrentCode);
-#else
-            int requestId = ++_requestId;
-            _isPending = true;
-#if COCOALIB_UNITASK
-            ApplyAsync(requestId, count, Localizer.CurrentCode).Forget();
-#else
-            ApplyAsync(requestId, count, Localizer.CurrentCode);
-#endif
-#endif
-        }
-
-#if !COCOALIB_LOCALIZATION_PRELOAD
-        //== 모든 항목의 조회를 먼저 시작한 뒤 차례로 기다립니다. 첫 항목을 기다리는 동안 나머지도 진행되므로 전체 시간은 가장 느린 항목 하나에 가깝습니다.
-        //== 배열은 적용할 때마다 만들지만 언어 알림 때만 불리므로 문제되지 않습니다.
-        //== UniTask 가 있으면 UniTaskVoid(Forget), 없으면 async void 입니다. 모든 예외를 안에서 잡습니다.
-#if COCOALIB_UNITASK
-        private async Cysharp.Threading.Tasks.UniTaskVoid ApplyAsync(int requestId, int count, string code)
-#else
-        private async void ApplyAsync(int requestId, int count, string code)
-#endif
-        {
-            StringTask[] tasks = new StringTask[count];
-            bool[] requested = new bool[count];
-            string[] texts = new string[count];
-
-            for (int i = 0; i < count; i++)
-            {
-                LocalizedString option = _options[i];
-                if (option == null || option.IsEmpty)
-                {
-                    continue;
-                }
-
-                try
-                {
-                    tasks[i] = Localizer.GetOrNullAsync(option.TableReference, option.TableEntryReference, null);
-                    requested[i] = true;
-                }
-                catch (Exception e)
-                {
-                    LogErrorOnce(e);
-                }
-            }
-
-            for (int i = 0; i < count; i++)
-            {
-                if (!requested[i])
-                {
-                    continue;
-                }
-
-                //== 항목 하나의 실패가 나머지를 막지 않게 따로 잡습니다. 실패한 칸(null)은 기존 글자를 유지합니다.
-                try
-                {
-                    texts[i] = await tasks[i];
-                }
-                catch (Exception e)
-                {
-                    LogErrorOnce(e);
-                }
-            }
-
-            if (this == null || requestId != _requestId)
-            {
-                return;
-            }
-
-            _isPending = false;
             try
             {
                 ApplyTexts(texts, count);
@@ -332,40 +249,12 @@ namespace Cocoa.Lib.Localization
             {
                 LogErrorOnce(e);
             }
-
-            MarkApplied(code);
         }
-#endif
 
         //== 개수가 같으면 기존 OptionData 의 글자만 바꾸고, 다르면 모자란 만큼 더하고 남는 만큼 뺍니다. null 글자는 기존 글자를 유지합니다.
         private void ApplyTexts(string[] texts, int count)
         {
-            List<TMP_Dropdown.OptionData> options = _dropdown.options;
-            for (int i = 0; i < count; i++)
-            {
-                string text = texts[i];
-                if (i < options.Count)
-                {
-                    TMP_Dropdown.OptionData option = options[i];
-                    if (option == null)
-                    {
-                        options[i] = new TMP_Dropdown.OptionData(text ?? string.Empty);
-                    }
-                    else if (text != null && !string.Equals(option.text, text, StringComparison.Ordinal))
-                    {
-                        option.text = text;
-                    }
-                }
-                else
-                {
-                    options.Add(new TMP_Dropdown.OptionData(text ?? string.Empty));
-                }
-            }
-
-            if (options.Count > count)
-            {
-                options.RemoveRange(count, options.Count - count);
-            }
+            TmpUiUtility.SetOptionTexts(_dropdown.options, texts, count);
 
             //== 단일 선택이면 번호를 새 개수 안으로 맞추고, 다중 선택이면 비트 마스크에서 없어진 항목의 비트를 지웁니다. 어느 쪽이든 onValueChanged 없이 되돌립니다.
             int value = _dropdown.value;
@@ -385,26 +274,6 @@ namespace Cocoa.Lib.Localization
             }
 
             _dropdown.RefreshShownValue();
-        }
-
-        private void MarkApplied(string code)
-        {
-            _appliedCode = code;
-            _isDirty = false;
-        }
-
-        private void LogErrorOnce(Exception e)
-        {
-            if (_hasLoggedError)
-            {
-                return;
-            }
-
-            _hasLoggedError = true;
-
-            //== 파괴된 뒤에 도착한 예외일 수 있어 name 을 바로 읽지 않습니다(파괴된 오브젝트의 name 은 예외를 던집니다).
-            string objectName = this != null ? name : "(destroyed)";
-            Log.Error($"{LogTag} '{objectName}' 문자열 조회 중 예외 발생: {e}");
         }
 
         #endregion

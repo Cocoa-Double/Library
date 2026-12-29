@@ -199,12 +199,6 @@ namespace Cocoa.Lib.Localization
         private static readonly Dictionary<(string Table, string Key), StringTask> _inflight = new Dictionary<(string Table, string Key), StringTask>();
         private static readonly Dictionary<ReferenceKey, StringTask> _referenceInflight = new Dictionary<ReferenceKey, StringTask>();
 
-#if !COCOALIB_UNITASK
-        //== 빈 문자열과 null 결과에 쓰는 완료된 Task. Task.FromResult 는 부를 때마다 할당하므로 미리 하나씩 만들어 둡니다.
-        private static readonly System.Threading.Tasks.Task<string> _emptyTask = System.Threading.Tasks.Task.FromResult(string.Empty);
-        private static readonly System.Threading.Tasks.Task<string> _nullTask = System.Threading.Tasks.Task.FromResult<string>(null);
-#endif
-
         #endregion
 
         #region Public API - Lookup
@@ -228,7 +222,7 @@ namespace Cocoa.Lib.Localization
         {
             if (string.IsNullOrEmpty(table) || string.IsNullOrEmpty(key))
             {
-                return FromResult(key ?? string.Empty);
+                return AsyncCompat.FromResult(key ?? string.Empty);
             }
 
             CacheEntry cached;
@@ -269,7 +263,7 @@ namespace Cocoa.Lib.Localization
 
             if (string.IsNullOrEmpty(table) || string.IsNullOrEmpty(key))
             {
-                return FromResult(key ?? string.Empty);
+                return AsyncCompat.FromResult(key ?? string.Empty);
             }
 
             CacheEntry cached;
@@ -289,7 +283,7 @@ namespace Cocoa.Lib.Localization
                     return FromCached(cached.Text);
                 }
 
-                return FromResult(formatted);
+                return AsyncCompat.FromResult(formatted);
             }
 
             return LookupCoreAsync(table, key, args, table, key, false, default, false);
@@ -320,7 +314,7 @@ namespace Cocoa.Lib.Localization
             ReferenceKey referenceKey;
             if (!ReferenceKey.TryCreate(table, entry, out referenceKey))
             {
-                return FromResult(string.Empty);
+                return AsyncCompat.FromResult(string.Empty);
             }
 
             //== 없는 항목으로 기억된 캐시에는 진단 문자열이 들어 있으므로 그대로 돌려줍니다.
@@ -344,13 +338,13 @@ namespace Cocoa.Lib.Localization
             ReferenceKey referenceKey;
             if (!ReferenceKey.TryCreate(table, entry, out referenceKey))
             {
-                return FromResult(string.Empty);
+                return AsyncCompat.FromResult(string.Empty);
             }
 
             CacheEntry cached;
             if (_isReady && _referenceCache.TryGetValue(referenceKey, out cached))
             {
-                return cached.IsMissing ? FromCached(cached.Text) : FromResult(FormatCachedReference(referenceKey, ToText(cached.Text), args));
+                return cached.IsMissing ? FromCached(cached.Text) : AsyncCompat.FromResult(FormatCachedReference(referenceKey, ToText(cached.Text), args));
             }
 
             return WithMissingTextAsync(LookupCoreAsync(table, entry, args, null, null, true, referenceKey, false), referenceKey);
@@ -368,7 +362,7 @@ namespace Cocoa.Lib.Localization
             ReferenceKey referenceKey;
             if (!ReferenceKey.TryCreate(table, entry, out referenceKey))
             {
-                return FromResult(null);
+                return AsyncCompat.FromResult(null);
             }
 
             bool hasArgs = args != null && args.Length > 0;
@@ -377,10 +371,10 @@ namespace Cocoa.Lib.Localization
             {
                 if (cached.IsMissing)
                 {
-                    return FromResult(null);
+                    return AsyncCompat.FromResult(null);
                 }
 
-                return hasArgs ? FromResult(FormatCachedReference(referenceKey, ToText(cached.Text), args)) : FromCached(cached.Text);
+                return hasArgs ? AsyncCompat.FromResult(FormatCachedReference(referenceKey, ToText(cached.Text), args)) : FromCached(cached.Text);
             }
 
             return hasArgs ? LookupCoreAsync(table, entry, args, null, null, true, referenceKey, false) : LookupReference(table, entry, referenceKey);
@@ -408,39 +402,26 @@ namespace Cocoa.Lib.Localization
         //== UniTask 는 한 번만 기다릴 수 있으므로 Preserve 로 여러 번 기다릴 수 있게 바꿔 올립니다. Task 는 그대로 공유합니다.
         private static StringTask ShareInflight(StringTask task, string table, string key)
         {
-            if (IsCompleted(task))
+            if (AsyncCompat.IsCompleted(task))
             {
                 return task;
             }
 
-#if COCOALIB_UNITASK
-            task = task.Preserve();
-#endif
+            task = AsyncCompat.Preserve(task);
             _inflight[(table, key)] = task;
             return task;
         }
 
         private static StringTask ShareReferenceInflight(StringTask task, ReferenceKey referenceKey)
         {
-            if (IsCompleted(task))
+            if (AsyncCompat.IsCompleted(task))
             {
                 return task;
             }
 
-#if COCOALIB_UNITASK
-            task = task.Preserve();
-#endif
+            task = AsyncCompat.Preserve(task);
             _referenceInflight[referenceKey] = task;
             return task;
-        }
-
-        private static bool IsCompleted(StringTask task)
-        {
-#if COCOALIB_UNITASK
-            return task.Status != Cysharp.Threading.Tasks.UniTaskStatus.Pending;
-#else
-            return task.IsCompleted;
-#endif
         }
 
         //== 공개 참조 조회용. 본체가 없다고(null) 돌려주면 키 이름이나 진단 문자열로 바꿉니다. 캐시에 없을 때만 지나가는 경로라 상태 기계 할당은 문제되지 않습니다.
@@ -682,14 +663,14 @@ namespace Cocoa.Lib.Localization
 #if COCOALIB_UNITASK
             return text;
 #else
-            return FromResult(text);
+            return AsyncCompat.FromResult(text);
 #endif
         }
 
         private static StringTask FromCached(CachedText cached)
         {
 #if COCOALIB_UNITASK
-            return Cysharp.Threading.Tasks.UniTask.FromResult(cached);
+            return AsyncCompat.FromResult(cached);
 #else
             return cached;
 #endif
@@ -702,26 +683,6 @@ namespace Cocoa.Lib.Localization
 #else
             //== 캐시에는 완료된 Task 만 넣으므로 Result 는 기다리지 않습니다.
             return cached.Result;
-#endif
-        }
-
-        //== Task 빌드는 null 과 빈 문자열 결과에 미리 만든 완료 Task 를 돌려줘, 빈 참조나 컴포넌트의 "없음" 결과가 매번 할당하지 않게 합니다.
-        private static StringTask FromResult(string value)
-        {
-#if COCOALIB_UNITASK
-            return Cysharp.Threading.Tasks.UniTask.FromResult(value);
-#else
-            if (value == null)
-            {
-                return _nullTask;
-            }
-
-            if (value.Length == 0)
-            {
-                return _emptyTask;
-            }
-
-            return System.Threading.Tasks.Task.FromResult(value);
 #endif
         }
 

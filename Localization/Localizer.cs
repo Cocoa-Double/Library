@@ -13,12 +13,10 @@ using Cocoa.Lib.Util;
 using LocalizationTask = Cysharp.Threading.Tasks.UniTask;
 using BoolTask = Cysharp.Threading.Tasks.UniTask<bool>;
 using BoolSource = Cysharp.Threading.Tasks.UniTaskCompletionSource<bool>;
-using FrameAwaitable = Cysharp.Threading.Tasks.YieldAwaitable;
 #else
 using LocalizationTask = System.Threading.Tasks.Task;
 using BoolTask = System.Threading.Tasks.Task<bool>;
 using BoolSource = System.Threading.Tasks.TaskCompletionSource<bool>;
-using FrameAwaitable = System.Runtime.CompilerServices.YieldAwaitable;
 #endif
 
 namespace Cocoa.Lib.Localization
@@ -386,7 +384,7 @@ namespace Cocoa.Lib.Localization
                     return false;
                 }
 
-                await NextFrame();
+                await AsyncCompat.NextFrame();
                 if (epoch != _epoch)
                 {
                     return false;
@@ -656,7 +654,7 @@ namespace Cocoa.Lib.Localization
             SafeEvent.Raise(LanguageChanged, code, LogTag, nameof(LanguageChanged));
 
             //== 구독자가 다시 그린 화면이 한 번 렌더링된 뒤에 이전 언어 리소스를 풀도록 한 프레임 기다립니다.
-            await NextFrame();
+            await AsyncCompat.NextFrame();
             if (epoch != _epoch)
             {
                 return false;
@@ -882,7 +880,7 @@ namespace Cocoa.Lib.Localization
             while (!handle.IsDone)
             {
                 ReportProgress(stage, Mathf.Lerp(from, to, handle.PercentComplete), detail);
-                await NextFrame();
+                await AsyncCompat.NextFrame();
                 if (epoch != _epoch)
                 {
                     return false;
@@ -904,17 +902,6 @@ namespace Cocoa.Lib.Localization
 
             ReportProgress(stage, to, detail);
             return true;
-        }
-
-        //== 다음 프레임까지 기다리는 awaitable 을 그대로 돌려줍니다. 매 프레임 기다리는 루프마다 async 상태 기계를 하나 더 만들지 않기 위해서입니다.
-        //== UniTask 가 있으면 PlayerLoop 의 다음 Update, 없으면 UnitySynchronizationContext 를 거쳐 다음 프레임에 이어집니다.
-        private static FrameAwaitable NextFrame()
-        {
-#if COCOALIB_UNITASK
-            return Cysharp.Threading.Tasks.UniTask.Yield();
-#else
-            return System.Threading.Tasks.Task.Yield();
-#endif
         }
 
         #endregion

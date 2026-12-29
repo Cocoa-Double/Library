@@ -703,7 +703,7 @@ namespace Cocoa.Lib.Localization
                     //== 테이블 사이에서도 예산을 확인합니다. 작은 테이블이 많을 때 64 개 단위 확인에 걸리지 않기 때문입니다.
                     if (watch.ElapsedTicks > _flattenBudgetTicks)
                     {
-                        await NextFrame();
+                        await AsyncCompat.NextFrame();
                         if (epoch != _epoch)
                         {
                             return;
@@ -891,7 +891,7 @@ namespace Cocoa.Lib.Localization
                     return;
                 }
 
-                await NextFrame();
+                await AsyncCompat.NextFrame();
                 if (epoch != _epoch)
                 {
                     return;
@@ -939,7 +939,7 @@ namespace Cocoa.Lib.Localization
                 if (processed % FlattenCheckInterval == 0 && watch.ElapsedTicks > _flattenBudgetTicks)
                 {
                     ReportProgress(LocalizationStage.Tables, Mathf.Lerp(from, to, (float)processed / total), detail);
-                    await NextFrame();
+                    await AsyncCompat.NextFrame();
                     if (epoch != _epoch)
                     {
                         return tookSmart;

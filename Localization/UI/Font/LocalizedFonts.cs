@@ -11,8 +11,10 @@ using Conditional = System.Diagnostics.ConditionalAttribute;
 
 #if COCOALIB_UNITASK
 using BoolTask = Cysharp.Threading.Tasks.UniTask<bool>;
+using LocalizationTask = Cysharp.Threading.Tasks.UniTask;
 #else
 using BoolTask = System.Threading.Tasks.Task<bool>;
+using LocalizationTask = System.Threading.Tasks.Task;
 #endif
 
 namespace Cocoa.Lib.Localization
@@ -503,19 +505,11 @@ namespace Cocoa.Lib.Localization
 
         private static void StartLoadCurrent()
         {
-#if COCOALIB_UNITASK
-            LoadCurrentAsync().Forget();
-#else
-            LoadCurrentAsync();
-#endif
+            AsyncCompat.Forget(LoadCurrentAsync());
         }
 
-        //== 지금 언어의 그룹을 읽어 바로 올리고 이전 그룹을 정리합니다. 언어 전환의 준비 단계 밖에서 그룹이 필요할 때 씁니다.
-#if COCOALIB_UNITASK
-        private static async Cysharp.Threading.Tasks.UniTaskVoid LoadCurrentAsync()
-#else
-        private static async void LoadCurrentAsync()
-#endif
+        //== 지금 언어의 그룹을 읽어 바로 올리고 이전 그룹을 정리합니다. 언어 전환의 준비 단계 밖에서 그룹이 필요할 때 씁니다. 모든 예외를 안에서 잡습니다.
+        private static async LocalizationTask LoadCurrentAsync()
         {
             int epoch = _epoch;
             string code = Localizer.CurrentCode;

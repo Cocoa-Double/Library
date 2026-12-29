@@ -139,17 +139,7 @@ namespace Cocoa.Lib.Localization
                 return;
             }
 
-            //== 폰트를 먼저 바꿉니다. TMP 는 폰트를 바꾸면 머티리얼을 그 폰트의 기본값으로 되돌립니다.
-            if (_label.font != group.Font)
-            {
-                _label.font = group.Font;
-            }
-
-            Material material = group.GetMaterial(_style);
-            if (material != null && _label.fontSharedMaterial != material)
-            {
-                _label.fontSharedMaterial = material;
-            }
+            TmpUiUtility.ApplyFont(_label, group.Font, group.GetMaterial(_style));
         }
 
         #endregion

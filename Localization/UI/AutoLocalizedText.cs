@@ -4,13 +4,11 @@ using UnityEngine;
 using UnityEngine.Localization;
 using UnityEngine.Localization.Tables;
 
-using Cocoa.Lib.Util;
-
 #if !COCOALIB_LOCALIZATION_PRELOAD
 #if COCOALIB_UNITASK
-using StringTask = Cysharp.Threading.Tasks.UniTask<string>;
+using LocalizationTask = Cysharp.Threading.Tasks.UniTask;
 #else
-using StringTask = System.Threading.Tasks.Task<string>;
+using LocalizationTask = System.Threading.Tasks.Task;
 #endif
 #endif
 
@@ -59,7 +57,7 @@ namespace Cocoa.Lib.Localization
     [DisallowMultipleComponent]
     [RequireComponent(typeof(TMP_Text))]
     [AddComponentMenu("Cocoa/Lib/Localization/Auto Localized Text")]
-    public sealed class AutoLocalizedText : MonoBehaviour, ILocalizedTarget
+    public sealed class AutoLocalizedText : LocalizedComponentBase
     {
         #region Serialized Fields
 
@@ -68,52 +66,71 @@ namespace Cocoa.Lib.Localization
 
         #endregion
 
-        #region Constants
-
-        private const string LogTag = "[AutoLocalizedText]";
-
-        #endregion
-
         #region Fields
 
         private TMP_Text _label;
         private object[] _arguments;
 
-        //== Localizer 대상 목록 안의 자리. Localizer 만 바꿉니다.
-        private int _targetIndex = -1;
-
-        //== 마지막으로 적용한 언어 코드(Localizer.AvailableCodes 의 같은 문자열 인스턴스)와 그 뒤로 항목·인자가 바뀌었는지.
-        private string _appliedCode;
-        private bool _isDirty = true;
-
-        //== 필요할 때 조회 모드의 늦은 결과를 버리기 위한 요청 번호와, 결과를 기다리는 중인지.
-        private int _requestId;
-        private bool _isPending;
-
-        private bool _hasLoggedError;
-
         #endregion
 
-        #region ILocalizedTarget
+        #region LocalizedComponentBase
 
-        int ILocalizedTarget.TargetIndex
+        private protected override string LogTag
         {
-            get { return _targetIndex; }
-            set { _targetIndex = value; }
+            get { return "[AutoLocalizedText]"; }
         }
 
-        void ILocalizedTarget.OnLanguageApplied(bool initialized)
+        private protected override bool HasTarget
         {
-            _isDirty = true;
+            get { return _label != null; }
+        }
 
-            //== 알림을 도는 사이 꺼져 목록에서 빠졌으면 조회하지 않고, 다시 켜질 때 적용합니다.
-            if (_targetIndex < 0)
+        private protected override bool HasContent
+        {
+            get { return _text != null && !_text.IsEmpty; }
+        }
+
+#if COCOALIB_LOCALIZATION_PRELOAD
+        private protected override void ApplySync()
+        {
+            try
+            {
+                string text;
+                if (Localizer.TryResolve(_text.TableReference, _text.TableEntryReference, _arguments, out text))
+                {
+                    SetLabel(text);
+                }
+            }
+            catch (Exception e)
+            {
+                LogErrorOnce(e);
+            }
+        }
+#else
+        //== 결과가 오기 전에 더 새 요청이 생겼거나 꺼졌거나 파괴됐으면 결과를 버립니다. 결과가 null(없음, 실패)이면 글자를 건드리지 않습니다.
+        private protected override async LocalizationTask ApplyAsync(int requestId, string code)
+        {
+            string text;
+            try
+            {
+                text = await Localizer.GetOrNullAsync(_text.TableReference, _text.TableEntryReference, _arguments);
+            }
+            catch (Exception e)
+            {
+                TryFinishRequest(requestId);
+                LogErrorOnce(e);
+                return;
+            }
+
+            if (!TryFinishRequest(requestId))
             {
                 return;
             }
 
-            Apply();
+            SetLabel(text);
+            MarkApplied(code);
         }
+#endif
 
         #endregion
 
@@ -123,36 +140,6 @@ namespace Cocoa.Lib.Localization
         {
             _label = GetComponent<TMP_Text>();
         }
-
-        private void OnEnable()
-        {
-            Localizer.RegisterTarget(this);
-            if (_isDirty || !ReferenceEquals(_appliedCode, Localizer.CurrentCode))
-            {
-                Apply();
-            }
-        }
-
-        private void OnDisable()
-        {
-            Localizer.UnregisterTarget(this);
-
-            //== 기다리던 결과는 버리고, 다시 켜질 때 새로 조회하게 합니다.
-            _requestId++;
-            if (_isPending)
-            {
-                _isPending = false;
-                _isDirty = true;
-            }
-        }
-
-#if UNITY_EDITOR
-        //== 플레이 중 인스펙터에서 항목을 바꾸면 다음 적용 때 반영되게 표시만 합니다.
-        private void OnValidate()
-        {
-            _isDirty = true;
-        }
-#endif
 
         #endregion
 
@@ -219,105 +206,6 @@ namespace Cocoa.Lib.Localization
             _text.SetReference(table, entry);
         }
 
-        private void MarkDirtyAndApply()
-        {
-            _isDirty = true;
-            if (isActiveAndEnabled)
-            {
-                Apply();
-            }
-        }
-
-        private void Apply()
-        {
-            //== 준비 전에는 아무것도 하지 않습니다. 초기화가 끝나 첫 언어가 적용되면 Localizer 가 다시 부릅니다.
-            if (!Localizer.IsReady || _label == null)
-            {
-                return;
-            }
-
-            if (_text == null || _text.IsEmpty)
-            {
-                //== 빈 참조면 글자를 건드리지 않습니다. 기다리던 이전 결과도 버립니다.
-                _requestId++;
-                _isPending = false;
-                MarkApplied(Localizer.CurrentCode);
-                return;
-            }
-
-            TableReference table = _text.TableReference;
-            TableEntryReference entry = _text.TableEntryReference;
-
-#if COCOALIB_LOCALIZATION_PRELOAD
-            try
-            {
-                string text;
-                if (Localizer.TryResolve(table, entry, _arguments, out text))
-                {
-                    SetLabel(text);
-                }
-            }
-            catch (Exception e)
-            {
-                LogErrorOnce(e);
-            }
-
-            //== 찾지 못해도 적용한 것으로 칩니다. 같은 언어에서 다시 켜질 때마다 같은 누락을 다시 찾지 않기 위해서입니다(Refresh 로 강제할 수 있음).
-            MarkApplied(Localizer.CurrentCode);
-#else
-            int requestId = ++_requestId;
-            _isPending = true;
-#if COCOALIB_UNITASK
-            ApplyAsync(requestId, table, entry, _arguments, Localizer.CurrentCode).Forget();
-#else
-            ApplyAsync(requestId, table, entry, _arguments, Localizer.CurrentCode);
-#endif
-#endif
-        }
-
-#if !COCOALIB_LOCALIZATION_PRELOAD
-        //== 결과가 오기 전에 더 새 요청이 생겼거나 꺼졌거나 파괴됐으면 결과를 버립니다. 결과가 null(없음, 실패)이면 글자를 건드리지 않습니다.
-        //== UniTask 가 있으면 UniTaskVoid(Forget), 없으면 async void 입니다. 어느 쪽이든 모든 예외를 안에서 잡으므로 호출부로 새지 않습니다.
-#if COCOALIB_UNITASK
-        private async Cysharp.Threading.Tasks.UniTaskVoid ApplyAsync(int requestId, TableReference table, TableEntryReference entry, object[] args, string code)
-#else
-        private async void ApplyAsync(int requestId, TableReference table, TableEntryReference entry, object[] args, string code)
-#endif
-        {
-            string text;
-            try
-            {
-                StringTask task = Localizer.GetOrNullAsync(table, entry, args);
-                text = await task;
-            }
-            catch (Exception e)
-            {
-                if (this != null && requestId == _requestId)
-                {
-                    _isPending = false;
-                }
-
-                LogErrorOnce(e);
-                return;
-            }
-
-            if (this == null || requestId != _requestId)
-            {
-                return;
-            }
-
-            _isPending = false;
-            SetLabel(text);
-            MarkApplied(code);
-        }
-#endif
-
-        private void MarkApplied(string code)
-        {
-            _appliedCode = code;
-            _isDirty = false;
-        }
-
         //== null(없음)이면 글자를 그대로 두고, 같은 글자면 쓰지 않아 TMP 메시 재생성을 건너뜁니다.
         private void SetLabel(string text)
         {
@@ -330,20 +218,6 @@ namespace Cocoa.Lib.Localization
             {
                 _label.text = text;
             }
-        }
-
-        private void LogErrorOnce(Exception e)
-        {
-            if (_hasLoggedError)
-            {
-                return;
-            }
-
-            _hasLoggedError = true;
-
-            //== 파괴된 뒤에 도착한 예외일 수 있어 name 을 바로 읽지 않습니다(파괴된 오브젝트의 name 은 예외를 던집니다).
-            string objectName = this != null ? name : "(destroyed)";
-            Log.Error($"{LogTag} '{objectName}' 문자열 조회 중 예외 발생: {e}");
         }
 
         #endregion

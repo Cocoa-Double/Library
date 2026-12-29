@@ -9,6 +9,12 @@ using UnityEngine.Localization.Settings;
 
 using Cocoa.Lib.Util;
 
+#if COCOALIB_UNITASK
+using LocalizationTask = Cysharp.Threading.Tasks.UniTask;
+#else
+using LocalizationTask = System.Threading.Tasks.Task;
+#endif
+
 namespace Cocoa.Lib.Localization
 {
     /// <summary>
@@ -203,19 +209,11 @@ namespace Cocoa.Lib.Localization
             }
 
             _requestedCode = code;
-#if COCOALIB_UNITASK
-            RequestAsync(code).Forget();
-#else
-            RequestAsync(code);
-#endif
+            AsyncCompat.Forget(RequestAsync(code));
         }
 
         //== 전환을 기다린 뒤, 실패했으면 지금 언어로 되돌립니다. 성공이면 언어 알림에서 이미 맞춰져 있습니다.
-#if COCOALIB_UNITASK
-        private async Cysharp.Threading.Tasks.UniTaskVoid RequestAsync(string code)
-#else
-        private async void RequestAsync(string code)
-#endif
+        private async LocalizationTask RequestAsync(string code)
         {
             bool changed = false;
             try
@@ -254,31 +252,14 @@ namespace Cocoa.Lib.Localization
             }
 
             _codes.Clear();
-            List<TMP_Dropdown.OptionData> options = _dropdown.options;
+            string[] names = new string[codes.Count];
             for (int i = 0; i < codes.Count; i++)
             {
-                string code = codes[i];
-                string text = GetDisplayName(code);
-                _codes.Add(code);
-                if (i < options.Count && options[i] != null)
-                {
-                    options[i].text = text;
-                }
-                else if (i < options.Count)
-                {
-                    options[i] = new TMP_Dropdown.OptionData(text);
-                }
-                else
-                {
-                    options.Add(new TMP_Dropdown.OptionData(text));
-                }
+                _codes.Add(codes[i]);
+                names[i] = GetDisplayName(codes[i]);
             }
 
-            if (options.Count > codes.Count)
-            {
-                options.RemoveRange(codes.Count, options.Count - codes.Count);
-            }
-
+            TmpUiUtility.SetOptionTexts(_dropdown.options, names, names.Length);
             _isFilled = true;
         }
 
@@ -381,16 +362,7 @@ namespace Cocoa.Lib.Localization
                 return;
             }
 
-            if (label.font != _nameFont)
-            {
-                label.font = _nameFont;
-            }
-
-            Material material = _nameMaterial != null ? _nameMaterial : _nameFont.material;
-            if (material != null && label.fontSharedMaterial != material)
-            {
-                label.fontSharedMaterial = material;
-            }
+            TmpUiUtility.ApplyFont(label, _nameFont, _nameMaterial != null ? _nameMaterial : _nameFont.material);
         }
 
         #endregion

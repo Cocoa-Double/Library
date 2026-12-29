@@ -1,6 +1,8 @@
 using System;
 using UnityEngine;
 
+using Cocoa.Lib.Util;
+
 #if COCOALIB_UNITASK
 using FontGroupTask = Cysharp.Threading.Tasks.UniTask<Cocoa.Lib.Localization.FontGroup>;
 #else
@@ -51,11 +53,7 @@ namespace Cocoa.Lib.Localization
                     progress.Report(request.progress);
                 }
 
-#if COCOALIB_UNITASK
-                await Cysharp.Threading.Tasks.UniTask.Yield();
-#else
-                await System.Threading.Tasks.Task.Yield();
-#endif
+                await AsyncCompat.NextFrame();
             }
 
             if (progress != null)

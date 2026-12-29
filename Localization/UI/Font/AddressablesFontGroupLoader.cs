@@ -69,11 +69,7 @@ namespace Cocoa.Lib.Localization
                     progress.Report(handle.PercentComplete);
                 }
 
-#if COCOALIB_UNITASK
-                await Cysharp.Threading.Tasks.UniTask.Yield();
-#else
-                await System.Threading.Tasks.Task.Yield();
-#endif
+                await AsyncCompat.NextFrame();
             }
 
             if (!handle.IsValid())
