@@ -109,7 +109,7 @@ namespace Cocoa.Lib.SpriteAnimation
     /// 아래 기록 칸은 굽기 도구가 채우며 다시 굽기 필요 판단(요약 값)에는 들어가지 않습니다.
     /// </remarks>
     [Serializable]
-    public sealed class SpriteSheetSource
+    public sealed class SpriteSheetSource : ISpriteSheetSourceFields
     {
         [Tooltip("프레임 이미지가 들어 있는 폴더(Assets/ 로 시작하는 경로).")]
         public string sourceFolder;
@@ -150,6 +150,19 @@ namespace Cocoa.Lib.SpriteAnimation
                     && (images == null || images.Count == 0);
             }
         }
+
+        #region ISpriteSheetSourceFields
+
+        string ISpriteSheetSourceFields.SourceFolder => sourceFolder;
+        bool ISpriteSheetSourceFields.IncludeSubfolders => includeSubfolders;
+        List<string> ISpriteSheetSourceFields.SourceFiles => sourceFiles;
+        List<SpriteSheetImageSource> ISpriteSheetSourceFields.Images => images;
+        string ISpriteSheetSourceFields.SlicedTexture => slicedTexture;
+        string ISpriteSheetSourceFields.ImportSource => importSource;
+        List<string> ISpriteSheetSourceFields.GeneratedClips => generatedClips;
+        List<string> ISpriteSheetSourceFields.ImportedClips => importedClips;
+
+        #endregion
     }
 
     /// <summary>
@@ -160,7 +173,7 @@ namespace Cocoa.Lib.SpriteAnimation
     /// 추가 원본이 없으면 예전과 똑같이 굽고 요약 값도 글자까지 같습니다.
     /// </remarks>
     [Serializable]
-    public sealed class SpriteSheetBakeSettings
+    public sealed class SpriteSheetBakeSettings : ISpriteSheetSourceFields
     {
         [Tooltip("프레임 이미지가 들어 있는 폴더(Assets/ 로 시작하는 경로).")]
         public string sourceFolder;
@@ -252,5 +265,18 @@ namespace Cocoa.Lib.SpriteAnimation
 
         [Tooltip("마지막 굽기에서 원본마다 만든 프레임 수(첫 원본부터). 시트 설정 화면이 보여 줍니다. 굽기 도구가 채웁니다.")]
         public List<int> sourceFrameCounts = new List<int>();
+
+        #region ISpriteSheetSourceFields
+
+        string ISpriteSheetSourceFields.SourceFolder => sourceFolder;
+        bool ISpriteSheetSourceFields.IncludeSubfolders => includeSubfolders;
+        List<string> ISpriteSheetSourceFields.SourceFiles => sourceFiles;
+        List<SpriteSheetImageSource> ISpriteSheetSourceFields.Images => images;
+        string ISpriteSheetSourceFields.SlicedTexture => slicedTexture;
+        string ISpriteSheetSourceFields.ImportSource => importSource;
+        List<string> ISpriteSheetSourceFields.GeneratedClips => generatedClips;
+        List<string> ISpriteSheetSourceFields.ImportedClips => importedClips;
+
+        #endregion
     }
 }

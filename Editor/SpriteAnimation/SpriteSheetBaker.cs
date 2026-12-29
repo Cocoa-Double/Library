@@ -207,32 +207,38 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// <summary>설정이 프레임을 어디서 가져오는지. JSON, 파일 목록, 폴더, 이미지 목록 순서로 봅니다(파일 목록과 폴더에는 이미지 목록이 더해질 수 있음).</summary>
         public static SpriteSheetSourceKind GetSourceKind(SpriteSheetBakeSettings settings)
         {
-            if (settings == null)
+            return GetSourceKind((ISpriteSheetSourceFields)settings);
+        }
+
+        /// <summary>원본 칸(첫 원본 또는 추가 원본)의 종류. JSON, 나눈 텍스처, 파일 목록, 폴더, GIF·격자 순서로 봅니다.</summary>
+        public static SpriteSheetSourceKind GetSourceKind(ISpriteSheetSourceFields source)
+        {
+            if (source == null)
             {
                 return SpriteSheetSourceKind.None;
             }
 
-            if (!string.IsNullOrEmpty(settings.importSource))
+            if (!string.IsNullOrEmpty(source.ImportSource))
             {
                 return SpriteSheetSourceKind.Json;
             }
 
-            if (!string.IsNullOrEmpty(settings.slicedTexture))
+            if (!string.IsNullOrEmpty(source.SlicedTexture))
             {
                 return SpriteSheetSourceKind.Sliced;
             }
 
-            if (settings.sourceFiles != null && settings.sourceFiles.Count > 0)
+            if (source.SourceFiles != null && source.SourceFiles.Count > 0)
             {
                 return SpriteSheetSourceKind.Files;
             }
 
-            if (!string.IsNullOrEmpty(settings.sourceFolder))
+            if (!string.IsNullOrEmpty(source.SourceFolder))
             {
                 return SpriteSheetSourceKind.Folder;
             }
 
-            return settings.images != null && settings.images.Count > 0 ? SpriteSheetSourceKind.Images : SpriteSheetSourceKind.None;
+            return source.Images != null && source.Images.Count > 0 ? SpriteSheetSourceKind.Images : SpriteSheetSourceKind.None;
         }
 
         /// <summary>확장자가 .gif 인지.</summary>
@@ -462,13 +468,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 if (sheet != null && !isOurs && sheet.FindClip(clipName) != null)
                 {
                     timelineOwners = timelineOwners ?? SpriteTimelineBaker.FindAssetsFor(sheet);
-                    bool isTimelineClip = false;
-                    foreach (SpriteTimelineAsset owner in timelineOwners)
-                    {
-                        isTimelineClip |= owner != null && owner.OwnsClip(clipName);
-                    }
-
-                    if (!isTimelineClip)
+                    if (!SpriteTimelineBaker.IsTimelineOutputClip(timelineOwners, clipName))
                     {
                         return $"시트에 이미 애니메이션 '{clipName}' 이 있습니다(다른 곳에서 만든 것). '{Path.GetFileName(image.path)}' 의 애니메이션 이름을 바꾸세요.";
                     }
@@ -887,13 +887,16 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
             }
 
+            //== 이 시트에 결과를 넣는 타임라인 에셋은 굽기마다 한 번만 찾습니다.
+            List<SpriteTimelineAsset> timelineOwners = SpriteTimelineBaker.FindAssetsFor(sheet);
+
             //== 이름을 바꾼 GIF·격자 애니메이션은 스프라이트를 만들기 전에 이름을 바꿔 두어, 같은 스프라이트·기준점·이벤트·목록 위치를 이어 씁니다.
             foreach (ImageResult result in generated)
             {
                 string previous = result.Source.generatedClipName;
                 if (!string.IsNullOrEmpty(previous) && previous != result.ClipName)
                 {
-                    RenameGeneratedClip(sheet, sheetPath, previous, result.ClipName, report);
+                    RenameGeneratedClip(sheet, sheetPath, previous, result.ClipName, timelineOwners, report);
                 }
             }
 
@@ -907,12 +910,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             HashSet<string> currentGenerated = new HashSet<string>(StringComparer.Ordinal);
             foreach (ImageResult result in generated)
             {
-                UpdateGeneratedClip(sheet, result, report);
+                UpdateGeneratedClip(sheet, result, timelineOwners, report);
                 result.Source.generatedClipName = result.ClipName;
                 currentGenerated.Add(result.ClipName);
             }
 
-            RemoveOrphanClips(sheet, previousGenerated, currentGenerated, report);
+            RemoveOrphanClips(sheet, previousGenerated, currentGenerated, timelineOwners, report);
             settings.generatedClips = new List<string>(currentGenerated);
             CleanupSingleSourceRecords(sheet, report);
 
@@ -1365,7 +1368,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// 그 프레임, 다른 애니메이션의 칸 중 그 프레임을 가리키는 것, 그 프레임의 스프라이트 하위 에셋 이름만 바꾸고, 이름 규칙만 맞는 다른 프레임은 건드리지 않습니다.
         /// 새 이름의 애니메이션이 이미 있으면(타임라인이 만든 것 등) 바꾸지 않고, 우리가 만든 예전 애니메이션을 지운 뒤 경고합니다(프레임은 굽기가 새 이름으로 만듦).
         /// </summary>
-        private static void RenameGeneratedClip(SpriteSheetAsset sheet, string sheetPath, string oldName, string newName, Report report)
+        private static void RenameGeneratedClip(SpriteSheetAsset sheet, string sheetPath, string oldName, string newName, List<SpriteTimelineAsset> timelineOwners, Report report)
         {
             SpriteClip clip = sheet.FindClip(oldName);
             if (clip == null)
@@ -1375,7 +1378,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             if (sheet.FindClip(newName) != null)
             {
-                if (!IsTimelineClip(sheet, oldName))
+                if (!SpriteTimelineBaker.IsTimelineOutputClip(timelineOwners, oldName))
                 {
                     sheet.Clips.Remove(clip);
                     sheet.MarkDirty();
@@ -1443,26 +1446,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             report.Warnings.Add($"애니메이션 '{oldName}' 의 이름을 '{newName}' 로 바꿨습니다. 이 이름을 자동 재생하는 씬 오브젝트, 타임라인 블록, 코드의 이름도 고치세요.");
         }
 
-        //== 이 이름의 애니메이션을 타임라인 에셋이 만들었는지.
-        private static bool IsTimelineClip(SpriteSheetAsset sheet, string clipName)
-        {
-            foreach (SpriteTimelineAsset owner in SpriteTimelineBaker.FindAssetsFor(sheet))
-            {
-                if (owner != null && owner.OwnsClip(clipName))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
         //== 원본을 빼서 더는 만들지 않는 GIF·격자 애니메이션을 지웁니다. 우리가 만든 기록에 있고 타임라인이 만들지 않은 것만 지웁니다.
-        private static void RemoveOrphanClips(SpriteSheetAsset sheet, HashSet<string> previous, HashSet<string> current, Report report)
+        private static void RemoveOrphanClips(SpriteSheetAsset sheet, HashSet<string> previous, HashSet<string> current, List<SpriteTimelineAsset> timelineOwners, Report report)
         {
             foreach (string clipName in previous)
             {
-                if (current.Contains(clipName) || IsTimelineClip(sheet, clipName))
+                if (current.Contains(clipName) || SpriteTimelineBaker.IsTimelineOutputClip(timelineOwners, clipName))
                 {
                     continue;
                 }
@@ -1482,7 +1471,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// GIF·격자 이미지의 애니메이션을 만들거나 고칩니다. GIF 는 지연(ms)으로 FPS 와 칸 길이를 정하고(FixedFps 가 0), 격자는 FixedFps 와 칸 길이 1 을 씁니다.
         /// 같은 위치 칸의 이벤트는 남기고, 타임라인 에셋이 만든 같은 이름의 애니메이션이면 그 소유를 풀고 새로 만듭니다(JSON 태그와 같은 규칙).
         /// </summary>
-        private static void UpdateGeneratedClip(SpriteSheetAsset sheet, ImageResult result, Report report)
+        private static void UpdateGeneratedClip(SpriteSheetAsset sheet, ImageResult result, List<SpriteTimelineAsset> timelineOwners, Report report)
         {
             string clipName = result.ClipName;
             List<string> frameNames = result.FrameNames;
@@ -1496,7 +1485,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             float fixedFps = result.FixedFps;
             int baseMs = fixedFps > 0f ? -1 : SpriteSheetImporter.ChooseBaseMs(durations);
             SpriteClip clip = sheet.FindClip(clipName);
-            bool fromTimeline = clip != null && SpriteTimelineBaker.ReleaseClipName(SpriteTimelineBaker.FindAssetsFor(sheet), clipName, report);
+            bool fromTimeline = clip != null && SpriteTimelineBaker.ReleaseClipName(timelineOwners, clipName, report);
             if (clip == null)
             {
                 clip = new SpriteClip { name = clipName, loop = result.Loop };

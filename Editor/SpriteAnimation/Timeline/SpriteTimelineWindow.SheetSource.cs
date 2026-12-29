@@ -129,56 +129,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         //== 원본을 찾을 수 없으면 그 이유, 있으면 null. 굽기가 같은 이유로 멈추는 경우만 봅니다.
         private static string FindMissingSource(SpriteSheetAsset sheet, SpriteSheetSourceKind kind)
         {
-            SpriteSheetBakeSettings settings = sheet.BakeSettings;
-            switch (kind)
-            {
-                case SpriteSheetSourceKind.None:
-                    return "시트에 원본이 없습니다. 시트 설정에서 원본 폴더를 지정하거나 GIF·이미지를 추가하세요.";
-
-                case SpriteSheetSourceKind.Json:
-                    return File.Exists(FileUtil.GetPhysicalPath(settings.importSource)) ? null : $"JSON '{settings.importSource}' 이 없습니다.";
-
-                case SpriteSheetSourceKind.Sliced:
-                    return File.Exists(FileUtil.GetPhysicalPath(settings.slicedTexture)) ? null : $"원본 텍스처 '{settings.slicedTexture}' 이 없습니다.";
-
-                case SpriteSheetSourceKind.Folder:
-                {
-                    string folder = settings.sourceFolder.Replace('\\', '/').TrimEnd('/');
-                    return AssetDatabase.IsValidFolder(folder) ? null : $"원본 폴더 '{folder}' 이 없습니다.";
-                }
-
-                case SpriteSheetSourceKind.Files:
-                    foreach (string path in settings.sourceFiles)
-                    {
-                        if (!string.IsNullOrEmpty(path) && File.Exists(FileUtil.GetPhysicalPath(path.Replace('\\', '/'))))
-                        {
-                            return null;
-                        }
-                    }
-
-                    return HasAnyImageSource(settings) ? null : "목록의 이미지 파일이 하나도 없습니다.";
-
-                default:
-                    return HasAnyImageSource(settings) ? null : "GIF·이미지 원본 파일이 없습니다.";
-            }
-        }
-
-        private static bool HasAnyImageSource(SpriteSheetBakeSettings settings)
-        {
-            if (settings.images == null)
-            {
-                return false;
-            }
-
-            foreach (SpriteSheetImageSource image in settings.images)
-            {
-                if (image != null && !string.IsNullOrEmpty(image.path) && File.Exists(FileUtil.GetPhysicalPath(image.path)))
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            return kind == SpriteSheetSourceKind.None
+                ? "시트에 원본이 없습니다. 시트 설정에서 원본 폴더를 지정하거나 GIF·이미지를 추가하세요."
+                : SpriteSheetBaker.FindMissingSource(sheet.BakeSettings);
         }
 
         #endregion

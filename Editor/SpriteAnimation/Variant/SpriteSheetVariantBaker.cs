@@ -88,8 +88,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         #region Static Fields
 
-        private static List<SpriteSheetVariantAsset> _allAssets;
-        private static int _allAssetGuidCount = -1;
+        private static readonly ProjectAssetCache<SpriteSheetVariantAsset> AllAssets = new ProjectAssetCache<SpriteSheetVariantAsset>();
         private static bool _isRebaking;
 
         #endregion
@@ -111,7 +110,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return result;
             }
 
-            foreach (SpriteSheetVariantAsset variant in GetAllAssets(verify))
+            foreach (SpriteSheetVariantAsset variant in AllAssets.Get(verify))
             {
                 if (variant != null && variant.Source == source)
                 {
@@ -130,7 +129,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return null;
             }
 
-            foreach (SpriteSheetVariantAsset variant in GetAllAssets())
+            foreach (SpriteSheetVariantAsset variant in AllAssets.Get(false))
             {
                 if (variant != null && variant.Output == output)
                 {
@@ -176,7 +175,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return $"결과 시트 '{output.name}' 는 자기 원본(폴더·JSON·이미지)을 가진 시트라, 다시 구우면 결과가 덮입니다. 빈 시트를 결과로 쓰세요.";
             }
 
-            foreach (SpriteSheetVariantAsset other in GetAllAssets())
+            foreach (SpriteSheetVariantAsset other in AllAssets.Get(false))
             {
                 if (other != null && other != variant && other.Output == output)
                 {
@@ -287,7 +286,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             //== 에셋을 고치지 않고 확인만 합니다. 복제한 에셋(기록이 원본 것)은 기록을 버리기 전까지 언제나 다시 굽기 필요입니다.
-            if (IsDuplicatedOwner(variant, AssetDatabase.GetAssetPath(variant))
+            if (DerivedAssetOwnership.IsDuplicatedOwner(variant, AssetDatabase.GetAssetPath(variant))
                 || string.IsNullOrEmpty(variant.BakedSignature) || variant.BakedSheet != variant.Output)
             {
                 return true;
@@ -299,13 +298,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             SpriteSheetAsset output = variant.Output;
-            foreach (string clipName in variant.OwnedClips)
-            {
-                if (output.FindClip(clipName) == null)
-                {
-                    return true;
-                }
-            }
 
             //== 이름 캐시를 믿지 않고 목록을 직접 훑습니다(다른 곳에서 목록을 고친 뒤 MarkDirty 를 부르지 않았을 수 있음).
             HashSet<string> frameNames = new HashSet<string>(StringComparer.Ordinal);
@@ -325,15 +317,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
             }
 
-            foreach (Texture2D page in variant.Pages)
-            {
-                if (page == null)
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            return DerivedAssetOwnership.HasMissingClipsOrPages(variant, output);
         }
 
         #endregion
@@ -363,7 +347,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 foreach (SpriteSheetVariantAsset variant in FindVariantsOf(source, true))
                 {
                     //== 복제한 에셋이라 물려받은 기록을 방금 버렸으면 자동으로 굽지 않습니다(원본과 같은 결과 시트면 Validate 가 막음).
-                    if (EnsureOwnerGuid(variant, AssetDatabase.GetAssetPath(variant)))
+                    if (DerivedAssetOwnership.EnsureOwnerGuid(variant, AssetDatabase.GetAssetPath(variant)))
                     {
                         string message = $"변형 에셋 '{variant.name}' 은 복제한 에셋이라 물려받은 굽기 기록을 버렸고, 자동으로 굽지 않았습니다. 결과 시트를 새로 만든 뒤 구우세요.";
                         Debug.LogWarning("[SpriteSheetVariant] " + message, variant);
@@ -426,22 +410,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return;
             }
 
-            Undo.RecordObject(variant, "결과 시트 바꾸기");
-            string variantPath = AssetDatabase.GetAssetPath(variant);
-            EnsureOwnerGuid(variant, variantPath);
-            SpriteSheetAsset oldOutput = variant.BakedSheet;
-            if (oldOutput != null && (variant.OwnedFrames.Count > 0 || variant.OwnedClips.Count > 0)
-                && EditorUtility.DisplayDialog("결과 시트 바꾸기", $"이전 결과 시트 '{oldOutput.name}' 에 이 변형이 넣은 애니메이션 {variant.OwnedClips.Count} 개, 프레임 {variant.OwnedFrames.Count} 개가 있습니다. 지울까요?\n\n남겨 두면 더는 이 변형이 관리하지 않으며, 그 프레임의 스프라이트는 이 변형 에셋의 하위 에셋이라 다음 굽기에서 다른 그림으로 바뀌거나 사라질 수 있습니다(사라지면 빈 프레임으로 남습니다).", "지우기", "남겨 두기"))
-            {
-                Undo.RecordObject(oldOutput, "결과 시트 바꾸기");
-                RemoveOwned(variant, variantPath, oldOutput);
-                oldOutput.MarkDirty();
-                EditorUtility.SetDirty(oldOutput);
-            }
-
-            variant.ClearOwnedOutput();
-            variant.Output = newOutput;
-            EditorUtility.SetDirty(variant);
+            DerivedAssetOwnership.ChangeTarget(variant, "결과 시트 바꾸기",
+                (oldOutput, clipCount, frameCount) => $"이전 결과 시트 '{oldOutput.name}' 에 이 변형이 넣은 애니메이션 {clipCount} 개, 프레임 {frameCount} 개가 있습니다. 지울까요?\n\n남겨 두면 더는 이 변형이 관리하지 않으며, 그 프레임의 스프라이트는 이 변형 에셋의 하위 에셋이라 다음 굽기에서 다른 그림으로 바뀌거나 사라질 수 있습니다(사라지면 빈 프레임으로 남습니다).",
+                () => variant.Output = newOutput);
         }
 
         /// <summary>
@@ -535,7 +506,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// <summary>변형 에셋 목록 캐시를 비웁니다. .asset 이 임포트·삭제·이동되면 부릅니다.</summary>
         internal static void InvalidateAssetCache()
         {
-            _allAssets = null;
+            AllAssets.Invalidate();
         }
 
         /// <summary>미리보기·색 뽑기용 텍스처 픽셀 캐시를 비웁니다. 인스펙터가 닫힐 때 불러 큰 텍스처를 메모리에 남기지 않습니다.</summary>
@@ -645,7 +616,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             string variantPath = AssetDatabase.GetAssetPath(variant);
-            EnsureOwnerGuid(variant, variantPath);
+            DerivedAssetOwnership.EnsureOwnerGuid(variant, variantPath);
             string guid = variant.OwnerGuid;
             SpriteSheetAsset source = variant.Source;
             SpriteSheetAsset output = variant.Output;
@@ -773,18 +744,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             SpriteSheetAsset previousSheet = variant.BakedSheet;
             UpdateOutput(variant, variantPath, source, output, frames, clips, slotByFrame, report);
 
-            variant.Pages.Clear();
-            variant.Pages.AddRange(pages);
-            variant.BakedSignature = ComputeSignature(variant);
-            EditorUtility.SetDirty(variant);
-            AssetDatabase.SaveAssets();
-
-            Undo.ClearUndo(variant);
-            Undo.ClearUndo(output);
-            if (previousSheet != null && previousSheet != output)
-            {
-                Undo.ClearUndo(previousSheet);
-            }
+            DerivedAssetOwnership.FinishBake(variant, pages, () => ComputeSignature(variant), output, previousSheet);
 
             report.Success = true;
             report.FrameCount = frames.Count;
@@ -805,7 +765,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             HashSet<string> otherFrameNames = new HashSet<string>(StringComparer.Ordinal);
             foreach (SpriteFrame frame in output.Frames)
             {
-                if (frame == null || IsOwnFrame(variant, variantPath, frame))
+                if (frame == null || DerivedAssetOwnership.IsOwnFrame(variant, variantPath, frame))
                 {
                     continue;
                 }
@@ -907,29 +867,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             variant.SetOwnedOutput(output, ownedFrames, ownedClips);
             output.MarkDirty();
             EditorUtility.SetDirty(output);
-        }
-
-        private static bool IsOwnFrame(SpriteSheetVariantAsset variant, string variantPath, SpriteFrame frame)
-        {
-            if (frame.sprite != null)
-            {
-                return AssetDatabase.GetAssetPath(frame.sprite) == variantPath;
-            }
-
-            return variant.OwnsFrame(frame.name);
-        }
-
-        private static void RemoveOwned(SpriteSheetVariantAsset variant, string variantPath, SpriteSheetAsset sheet)
-        {
-            sheet.Frames.RemoveAll(frame => frame != null && IsOwnFrame(variant, variantPath, frame));
-            foreach (string clipName in variant.OwnedClips)
-            {
-                int index = sheet.Clips.FindIndex(clip => clip != null && string.Equals(clip.name, clipName, StringComparison.Ordinal));
-                if (index >= 0)
-                {
-                    sheet.Clips.RemoveAt(index);
-                }
-            }
         }
 
         #endregion
@@ -1155,123 +1092,11 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             writer.DeleteUnused();
         }
 
-        //== 기록된 GUID 가 있고 지금 GUID 와 다른지(복제한 에셋). 에셋을 고치지 않습니다.
-        private static bool IsDuplicatedOwner(SpriteSheetVariantAsset variant, string variantPath)
-        {
-            if (string.IsNullOrEmpty(variantPath) || string.IsNullOrEmpty(variant.OwnerGuid))
-            {
-                return false;
-            }
-
-            string guid = AssetDatabase.AssetPathToGUID(variantPath);
-            return !string.IsNullOrEmpty(guid) && variant.OwnerGuid != guid;
-        }
-
-        //== 에셋을 복제하면 소유 기록과 텍스처 목록이 원본 것을 가리키므로, GUID 가 다르면 물려받은 기록을 버리고 true 를 돌려줍니다.
-        private static bool EnsureOwnerGuid(SpriteSheetVariantAsset variant, string variantPath)
-        {
-            if (string.IsNullOrEmpty(variantPath))
-            {
-                return false;
-            }
-
-            string guid = AssetDatabase.AssetPathToGUID(variantPath);
-            if (string.IsNullOrEmpty(guid) || variant.OwnerGuid == guid)
-            {
-                return false;
-            }
-
-            bool cleared = !string.IsNullOrEmpty(variant.OwnerGuid);
-            if (cleared)
-            {
-                variant.ClearOwnedOutput();
-                variant.Pages.Clear();
-            }
-
-            variant.OwnerGuid = guid;
-            EditorUtility.SetDirty(variant);
-            return cleared;
-        }
-
-        private static List<SpriteSheetVariantAsset> GetAllAssets()
-        {
-            return GetAllAssets(false);
-        }
-
-        //== 캐시가 있으면 검색하지 않습니다. .asset 이 임포트·삭제·이동되면 후처리기가 캐시를 비우고, 지워진 에셋(null)이 섞여 있어도 다시 찾습니다.
-        //== 인스펙터가 그릴 때마다 불러도 프로젝트 검색이 돌지 않게 합니다. verify 면 검색 결과 수가 캐시와 다를 때 다시 만듭니다.
-        private static List<SpriteSheetVariantAsset> GetAllAssets(bool verify)
-        {
-            string[] guids = null;
-            if (_allAssets != null && !_allAssets.Exists(a => a == null))
-            {
-                if (!verify)
-                {
-                    return _allAssets;
-                }
-
-                guids = AssetDatabase.FindAssets("t:" + nameof(SpriteSheetVariantAsset));
-                if (guids.Length == _allAssetGuidCount)
-                {
-                    return _allAssets;
-                }
-            }
-
-            if (guids == null)
-            {
-                guids = AssetDatabase.FindAssets("t:" + nameof(SpriteSheetVariantAsset));
-            }
-
-            _allAssetGuidCount = guids.Length;
-            List<KeyValuePair<string, SpriteSheetVariantAsset>> found = new List<KeyValuePair<string, SpriteSheetVariantAsset>>();
-            HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (string guid in guids)
-            {
-                string path = AssetDatabase.GUIDToAssetPath(guid);
-                SpriteSheetVariantAsset asset = seen.Add(path) ? AssetDatabase.LoadAssetAtPath<SpriteSheetVariantAsset>(path) : null;
-                if (asset != null)
-                {
-                    found.Add(new KeyValuePair<string, SpriteSheetVariantAsset>(path, asset));
-                }
-            }
-
-            found.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
-            _allAssets = found.ConvertAll(pair => pair.Value);
-            return _allAssets;
-        }
-
         private static string FormatFloat(float value)
         {
             return value.ToString("R", CultureInfo.InvariantCulture);
         }
 
         #endregion
-    }
-
-    /// <summary>
-    /// .asset 이 임포트·삭제·이동되면 변형 에셋 목록 캐시를 비웁니다.
-    /// </summary>
-    internal sealed class SpriteSheetVariantAssetPostprocessor : AssetPostprocessor
-    {
-        private static void OnPostprocessAllAssets(string[] importedAssets, string[] deletedAssets, string[] movedAssets, string[] movedFromAssetPaths)
-        {
-            if (HasAsset(importedAssets) || HasAsset(deletedAssets) || HasAsset(movedAssets))
-            {
-                SpriteSheetVariantBaker.InvalidateAssetCache();
-            }
-        }
-
-        private static bool HasAsset(string[] paths)
-        {
-            foreach (string path in paths)
-            {
-                if (path.EndsWith(".asset", StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
     }
 }

@@ -120,8 +120,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private static bool _isRebaking;
 
         //== 프로젝트의 모든 타임라인 에셋(경로 순). .asset 이 임포트·삭제·이동되면 비웁니다.
-        private static List<SpriteTimelineAsset> _allAssets;
-        private static int _allAssetGuidCount = -1;
+        private static readonly ProjectAssetCache<SpriteTimelineAsset> AllAssets = new ProjectAssetCache<SpriteTimelineAsset>();
 
         #endregion
 
@@ -267,7 +266,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             //== 에셋을 고치지 않고 확인만 합니다(인스펙터가 그릴 때 불러도 에셋이 바뀌지 않게). 복제한 에셋은 기록을 버리기 전까지 언제나 다시 굽기 필요입니다.
-            if (IsDuplicatedOwner(asset, AssetDatabase.GetAssetPath(asset)))
+            if (DerivedAssetOwnership.IsDuplicatedOwner(asset, AssetDatabase.GetAssetPath(asset)))
             {
                 return true;
             }
@@ -283,14 +282,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return true;
             }
 
-            foreach (string clipName in asset.OwnedClips)
-            {
-                if (sheet.FindClip(clipName) == null)
-                {
-                    return true;
-                }
-            }
-
             foreach (string frameName in asset.OwnedFrames)
             {
                 SpriteFrame frame = sheet.GetFrame(sheet.FindFrameIndex(frameName));
@@ -300,15 +291,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
             }
 
-            foreach (Texture2D page in asset.Pages)
-            {
-                if (page == null)
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            return DerivedAssetOwnership.HasMissingClipsOrPages(asset, sheet);
         }
 
         /// <summary>이 시트를 대상으로 하는 타임라인 에셋 목록(경로 순). 프로젝트 검색 결과는 .asset 이 바뀔 때까지 캐시합니다.</summary>
@@ -320,7 +303,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return result;
             }
 
-            foreach (SpriteTimelineAsset asset in GetAllAssets())
+            //== 같은 갱신 안에서 방금 만든 에셋도 보이도록 검색 결과 수를 맞춰 봅니다. 반복해서 부르는 곳은 결과를 한 번 받아 넘깁니다.
+            foreach (SpriteTimelineAsset asset in AllAssets.Get(true))
             {
                 if (asset != null && asset.Sheet == sheet)
                 {
@@ -331,18 +315,44 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             return result;
         }
 
-        /// <summary>시트의 이 애니메이션을 owners(그 시트를 대상으로 하는 타임라인 에셋) 중 하나가 만들었는지. 변형 에셋이 타임라인 결과를 옮기지 않는 설정일 때 씁니다.</summary>
-        public static bool IsTimelineOutputClip(List<SpriteTimelineAsset> owners, string clipName)
+        /// <summary>타임라인 에셋이 하나라도 대상으로 하는 시트들. 시트마다 FindAssetsFor 를 부르지 않고 한 번에 모읍니다.</summary>
+        internal static HashSet<SpriteSheetAsset> CollectTargetSheets()
         {
-            foreach (SpriteTimelineAsset owner in owners)
+            HashSet<SpriteSheetAsset> sheets = new HashSet<SpriteSheetAsset>();
+            foreach (SpriteTimelineAsset asset in AllAssets.Get(true))
             {
-                if (owner != null && owner.OwnsClip(clipName))
+                if (asset != null && asset.Sheet != null)
                 {
-                    return true;
+                    sheets.Add(asset.Sheet);
                 }
             }
 
-            return false;
+            return sheets;
+        }
+
+        /// <summary>시트의 이 애니메이션을 owners(그 시트를 대상으로 하는 타임라인 에셋) 중 하나가 만들었는지. 변형 에셋이 타임라인 결과를 옮기지 않는 설정일 때 씁니다.</summary>
+        public static bool IsTimelineOutputClip(List<SpriteTimelineAsset> owners, string clipName)
+        {
+            return FindOwner(owners, clipName, true) != null;
+        }
+
+        /// <summary>owners 중 이 이름의 애니메이션(isClip) 또는 프레임을 만든 첫 타임라인 에셋. 없으면 null.</summary>
+        internal static SpriteTimelineAsset FindOwner(List<SpriteTimelineAsset> owners, string name, bool isClip)
+        {
+            if (owners == null)
+            {
+                return null;
+            }
+
+            foreach (SpriteTimelineAsset owner in owners)
+            {
+                if (owner != null && (isClip ? owner.OwnsClip(name) : owner.OwnsFrame(name)))
+                {
+                    return owner;
+                }
+            }
+
+            return null;
         }
 
         /// <summary>시트의 이 프레임을 타임라인 에셋이 만들었는지. 스프라이트가 타임라인 에셋의 하위 에셋이거나, 스프라이트가 없고 owners 중 하나의 소유 목록에 있으면 그렇습니다.</summary>
@@ -397,7 +407,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                         }
 
                         //== 복제한 에셋이라 물려받은 기록을 방금 버렸으면 자동으로 굽지 않습니다(원본과 같은 이름으로 충돌만 남).
-                        if (EnsureOwnerGuid(asset, AssetDatabase.GetAssetPath(asset)))
+                        if (EnsureOwnerGuid(asset))
                         {
                             gaveUp.Add(asset);
                             string message = $"타임라인 에셋 '{asset.name}' 은 복제한 에셋이라 물려받은 굽기 기록을 버렸고, 자동으로 굽지 않았습니다. 원본과 같은 시트를 가리키면 이름이 충돌하니 시트나 타임라인 이름을 바꾼 뒤 구우세요.";
@@ -454,26 +464,10 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return;
             }
 
-            Undo.RecordObject(asset, "시트 바꾸기");
-            EnsureOwnerGuid(asset, AssetDatabase.GetAssetPath(asset));
-            SpriteSheetAsset oldSheet = asset.BakedSheet;
-            if (oldSheet != null && (asset.OwnedClips.Count > 0 || asset.OwnedFrames.Count > 0))
-            {
-                bool remove = EditorUtility.DisplayDialog(
-                    "시트 바꾸기",
-                    $"이전 시트 '{oldSheet.name}' 에 이 타임라인 에셋이 넣은 애니메이션 {asset.OwnedClips.Count} 개, 프레임 {asset.OwnedFrames.Count} 개가 있습니다. 지울까요?\n\n남겨 두면 더는 이 에셋이 관리하지 않으며, 다음 굽기에서 그 프레임의 스프라이트가 바뀌거나 사라질 수 있습니다.",
-                    "지우기",
-                    "남겨 두기");
-                if (remove)
-                {
-                    Undo.RecordObject(oldSheet, "시트 바꾸기");
-                    RemoveOutput(asset, oldSheet);
-                }
-            }
-
-            asset.ClearOwnedOutput();
-            asset.Sheet = newSheet;
-            EditorUtility.SetDirty(asset);
+            DerivedAssetOwnership.ChangeTarget(asset, "시트 바꾸기",
+                (oldSheet, clipCount, frameCount) => $"이전 시트 '{oldSheet.name}' 에 이 타임라인 에셋이 넣은 애니메이션 {clipCount} 개, 프레임 {frameCount} 개가 있습니다. 지울까요?\n\n남겨 두면 더는 이 에셋이 관리하지 않으며, 다음 굽기에서 그 프레임의 스프라이트가 바뀌거나 사라질 수 있습니다.",
+                () => asset.Sheet = newSheet,
+                MigrateLegacyOwnership);
         }
 
         #endregion
@@ -523,77 +517,31 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// <summary>이 프레임이 이 타임라인 에셋이 만든 것인지. 스프라이트가 이 에셋의 하위 에셋이거나, 스프라이트가 사라졌고 이름이 소유 목록에 있으면(결과 시트가 지금 시트일 때) 그렇습니다.</summary>
         internal static bool IsOwnFrame(SpriteTimelineAsset asset, string assetPath, SpriteFrame frame)
         {
-            if (frame == null)
-            {
-                return false;
-            }
-
-            if (frame.sprite != null)
-            {
-                return AssetDatabase.GetAssetPath(frame.sprite) == assetPath;
-            }
-
-            return asset.OwnsFrame(frame.name);
+            return DerivedAssetOwnership.IsOwnFrame(asset, assetPath, frame);
         }
 
         /// <summary>타임라인 에셋 목록 캐시를 비웁니다. .asset 이 임포트·삭제·이동되면 부릅니다.</summary>
         internal static void InvalidateAssetCache()
         {
-            _allAssets = null;
+            AllAssets.Invalidate();
         }
 
         #endregion
 
         #region Private Helpers - Ownership
 
-        //== 기록된 GUID 가 있고 지금 GUID 와 다른지(복제한 에셋). 에셋을 고치지 않습니다.
-        private static bool IsDuplicatedOwner(SpriteTimelineAsset asset, string assetPath)
-        {
-            if (string.IsNullOrEmpty(assetPath) || string.IsNullOrEmpty(asset.OwnerGuid))
-            {
-                return false;
-            }
-
-            string guid = AssetDatabase.AssetPathToGUID(assetPath);
-            return !string.IsNullOrEmpty(guid) && asset.OwnerGuid != guid;
-        }
-
         //== 에셋을 복제하면 소유 기록과 텍스처 목록이 원본 것을 가리키므로, GUID 가 다르면 물려받은 기록을 버리고 true 를 돌려줍니다.
         //== GUID 가 비어 있는 예전 에셋은 확인할 수 있는 소유만 남깁니다(MigrateLegacyOwnership).
-        private static bool EnsureOwnerGuid(SpriteTimelineAsset asset, string assetPath)
+        private static bool EnsureOwnerGuid(SpriteTimelineAsset asset)
         {
-            if (string.IsNullOrEmpty(assetPath))
-            {
-                return false;
-            }
-
-            string guid = AssetDatabase.AssetPathToGUID(assetPath);
-            if (string.IsNullOrEmpty(guid) || asset.OwnerGuid == guid)
-            {
-                return false;
-            }
-
-            bool cleared = false;
-            if (!string.IsNullOrEmpty(asset.OwnerGuid))
-            {
-                asset.ClearOwnedOutput();
-                asset.Pages.Clear();
-                cleared = true;
-            }
-            else if (asset.OwnedFrames.Count > 0 || asset.OwnedClips.Count > 0)
-            {
-                MigrateLegacyOwnership(asset, assetPath);
-            }
-
-            asset.OwnerGuid = guid;
-            EditorUtility.SetDirty(asset);
-            return cleared;
+            return DerivedAssetOwnership.EnsureOwnerGuid(asset, AssetDatabase.GetAssetPath(asset), MigrateLegacyOwnership);
         }
 
         //== GUID 기록이 없던 때의 소유 목록을 확인합니다. 프레임은 결과 시트(없으면 대상 시트)의 그 프레임 스프라이트가 이 에셋의 하위 에셋일 때만,
         //== 애니메이션은 모든 칸이 그런 프레임일 때만 남기고 나머지는 버립니다.
-        private static void MigrateLegacyOwnership(SpriteTimelineAsset asset, string assetPath)
+        private static void MigrateLegacyOwnership(SpriteSheetDerivedAsset derived, string assetPath)
         {
+            SpriteTimelineAsset asset = (SpriteTimelineAsset)derived;
             SpriteSheetAsset sheet = asset.BakedSheet != null ? asset.BakedSheet : asset.Sheet;
             if (sheet == null)
             {
@@ -640,56 +588,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             asset.SetOwnedOutput(sheet, new List<string>(frames), clips);
         }
 
-        //== 이 에셋이 시트에 넣은 프레임과 애니메이션을 시트에서 뺍니다. 같은 이름의 애니메이션이 여럿이면 첫 번째만 뺍니다.
-        private static void RemoveOutput(SpriteTimelineAsset asset, SpriteSheetAsset sheet)
-        {
-            string assetPath = AssetDatabase.GetAssetPath(asset);
-            EnsureOwnerGuid(asset, assetPath);
-            HashSet<string> ownedFrames = new HashSet<string>(asset.OwnedFrames, StringComparer.Ordinal);
-            sheet.Frames.RemoveAll(frame => frame != null
-                && (frame.sprite != null ? AssetDatabase.GetAssetPath(frame.sprite) == assetPath : ownedFrames.Contains(frame.name)));
-
-            foreach (string clipName in asset.OwnedClips)
-            {
-                int index = sheet.Clips.FindIndex(clip => clip != null && string.Equals(clip.name, clipName, StringComparison.Ordinal));
-                if (index >= 0)
-                {
-                    sheet.Clips.RemoveAt(index);
-                }
-            }
-
-            sheet.MarkDirty();
-            EditorUtility.SetDirty(sheet);
-        }
-
-        //== 캐시는 .asset 변경 알림으로 비우지만, 알림 전(같은 갱신 안에서 방금 만든 에셋 등)에도 맞도록 검색 결과 수가 다르면 다시 만듭니다. 검색은 불러오기보다 가볍습니다.
-        private static List<SpriteTimelineAsset> GetAllAssets()
-        {
-            string[] guids = AssetDatabase.FindAssets("t:" + nameof(SpriteTimelineAsset));
-            if (_allAssets != null && _allAssetGuidCount == guids.Length && !_allAssets.Exists(a => a == null))
-            {
-                return _allAssets;
-            }
-
-            _allAssetGuidCount = guids.Length;
-            List<KeyValuePair<string, SpriteTimelineAsset>> found = new List<KeyValuePair<string, SpriteTimelineAsset>>();
-            HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (string guid in guids)
-            {
-                string path = AssetDatabase.GUIDToAssetPath(guid);
-                SpriteTimelineAsset asset = seen.Add(path) ? AssetDatabase.LoadAssetAtPath<SpriteTimelineAsset>(path) : null;
-                if (asset != null)
-                {
-                    found.Add(new KeyValuePair<string, SpriteTimelineAsset>(path, asset));
-                }
-            }
-
-            //== 정렬 키(경로)는 찾을 때 한 번만 구합니다.
-            found.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
-            _allAssets = found.ConvertAll(pair => pair.Value);
-            return _allAssets;
-        }
-
         #endregion
 
         #region Private Helpers - Bake
@@ -708,7 +606,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 throw new SpriteBakeException("대상 시트가 없습니다. Sheet 를 지정하세요.");
             }
 
-            EnsureOwnerGuid(asset, assetPath);
+            EnsureOwnerGuid(asset);
             string guid = asset.OwnerGuid;
 
             //== 다른 곳에서 시트를 고친 뒤 이름 캐시와 재생용 시간표가 남아 있을 수 있으므로 비우고 시작합니다.
@@ -838,19 +736,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             SpriteSheetAsset previousSheet = asset.BakedSheet;
             UpdateSheet(asset, assetPath, sheet, outputs, clips, keptClips, report);
 
-            asset.Pages.Clear();
-            asset.Pages.AddRange(pages);
-            asset.BakedSignature = ComputeSignature(asset) + (hasFailures ? PartialSuffix : string.Empty);
-            EditorUtility.SetDirty(asset);
-            AssetDatabase.SaveAssets();
-
-            //== 굽기는 Undo 로 되돌릴 수 없으므로, Undo 가 소유 기록만 되돌려 시트와 어긋나지 않게 두 에셋의 Undo 기록을 지웁니다.
-            Undo.ClearUndo(asset);
-            Undo.ClearUndo(sheet);
-            if (previousSheet != null && previousSheet != sheet)
-            {
-                Undo.ClearUndo(previousSheet);
-            }
+            DerivedAssetOwnership.FinishBake(asset, pages, () => ComputeSignature(asset) + (hasFailures ? PartialSuffix : string.Empty), sheet, previousSheet);
 
             report.Success = true;
             report.FrameCount = outputs.Count;
@@ -1445,41 +1331,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private static string FormatFloat(float value)
         {
             return value.ToString("R", CultureInfo.InvariantCulture);
-        }
-
-        #endregion
-    }
-
-    /// <summary>
-    /// .asset 이 임포트·삭제·이동되면 타임라인 에셋 목록 캐시를 비웁니다.
-    /// </summary>
-    internal sealed class SpriteTimelineAssetPostprocessor : AssetPostprocessor
-    {
-        #region Unity Messages
-
-        private static void OnPostprocessAllAssets(string[] importedAssets, string[] deletedAssets, string[] movedAssets, string[] movedFromAssetPaths)
-        {
-            if (HasAsset(importedAssets) || HasAsset(deletedAssets) || HasAsset(movedAssets))
-            {
-                SpriteTimelineBaker.InvalidateAssetCache();
-            }
-        }
-
-        #endregion
-
-        #region Private Helpers
-
-        private static bool HasAsset(string[] paths)
-        {
-            foreach (string path in paths)
-            {
-                if (path.EndsWith(".asset", StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-
-            return false;
         }
 
         #endregion

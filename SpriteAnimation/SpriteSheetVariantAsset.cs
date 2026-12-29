@@ -24,7 +24,7 @@ namespace Cocoa.Lib.SpriteAnimation
     /// <para>실행 중에는 데이터만 담고 아무 일도 하지 않습니다.</para>
     /// </remarks>
     [CreateAssetMenu(fileName = "SpriteSheetVariant", menuName = "Cocoa/Lib/Sprite Sheet Variant", order = 216)]
-    public sealed class SpriteSheetVariantAsset : ScriptableObject
+    public sealed class SpriteSheetVariantAsset : SpriteSheetDerivedAsset
     {
         #region Serialized Fields
 
@@ -40,30 +40,6 @@ namespace Cocoa.Lib.SpriteAnimation
 
         [Tooltip("색 바꾸기 규칙. 위에서부터 보고, 한 픽셀에는 처음 맞는 규칙 하나만 적용합니다.")]
         [SerializeField] private List<SpriteColorSwapRule> _colorRules = new List<SpriteColorSwapRule>();
-
-        [Tooltip("구운 텍스처. 에디터 굽기 도구가 채웁니다.")]
-        [SerializeField] private List<Texture2D> _pages = new List<Texture2D>();
-
-        //== 마지막으로 구웠을 때의 원본, 규칙, 텍스처 내용 요약. 다시 구워야 하는지 판단하는 데 씁니다.
-        [SerializeField] private string _bakedSignature;
-
-        //== 결과를 마지막으로 넣은 시트. 소유 목록은 이 시트에서만 뜻이 있습니다.
-        [SerializeField] private SpriteSheetAsset _bakedSheet;
-
-        //== 소유 목록을 기록한 에셋의 GUID. 복제한 에셋은 GUID 가 달라 물려받은 소유 목록을 버립니다.
-        [SerializeField] private string _ownerGuid;
-
-        //== 이 에셋이 결과 시트에 넣은 프레임과 애니메이션 이름. 다시 구울 때 이것만 바꿉니다.
-        [SerializeField] private List<string> _ownedFrames = new List<string>();
-
-        [SerializeField] private List<string> _ownedClips = new List<string>();
-
-        #endregion
-
-        #region Fields
-
-        [NonSerialized] private HashSet<string> _ownedFrameSet;
-        [NonSerialized] private HashSet<string> _ownedClipSet;
 
         #endregion
 
@@ -96,142 +72,10 @@ namespace Cocoa.Lib.SpriteAnimation
             get { return _colorRules; }
         }
 
-        /// <summary>구운 텍스처 목록. 에디터 굽기 도구가 채웁니다.</summary>
-        public List<Texture2D> Pages
+        /// <summary>결과를 넣을 시트(Output). 소유 확인의 기준입니다.</summary>
+        public override SpriteSheetAsset OwnershipSheet
         {
-            get { return _pages; }
-        }
-
-        /// <summary>마지막으로 구웠을 때의 요약. 에디터 굽기 도구가 씁니다.</summary>
-        public string BakedSignature
-        {
-            get { return _bakedSignature; }
-            set { _bakedSignature = value; }
-        }
-
-        /// <summary>결과를 마지막으로 넣은 시트. 없으면 null.</summary>
-        public SpriteSheetAsset BakedSheet
-        {
-            get { return _bakedSheet; }
-        }
-
-        /// <summary>소유 목록을 기록한 에셋의 GUID. 에디터 굽기 도구가 씁니다.</summary>
-        public string OwnerGuid
-        {
-            get { return _ownerGuid; }
-            set { _ownerGuid = value; }
-        }
-
-        /// <summary>이 에셋이 결과 시트에 넣은 프레임 이름.</summary>
-        public IReadOnlyList<string> OwnedFrames
-        {
-            get { return _ownedFrames; }
-        }
-
-        /// <summary>이 에셋이 결과 시트에 넣은 애니메이션 이름.</summary>
-        public IReadOnlyList<string> OwnedClips
-        {
-            get { return _ownedClips; }
-        }
-
-        #endregion
-
-        #region Unity Messages
-
-        private void OnEnable()
-        {
-            InvalidateCaches();
-        }
-
-        private void OnValidate()
-        {
-            InvalidateCaches();
-        }
-
-        #endregion
-
-        #region Public API
-
-        /// <summary>지금 결과 시트에서 이 이름의 애니메이션을 이 에셋이 만들었는지. 결과를 넣은 시트와 지금 결과 시트가 다르면 false.</summary>
-        public bool OwnsClip(string clipName)
-        {
-            if (clipName == null || _bakedSheet == null || _bakedSheet != _output)
-            {
-                return false;
-            }
-
-            EnsureOwnedCache();
-            return _ownedClipSet.Contains(clipName);
-        }
-
-        /// <summary>지금 결과 시트에서 이 이름의 프레임을 이 에셋이 만들었는지(이름 기준). 결과를 넣은 시트와 지금 결과 시트가 다르면 false.</summary>
-        public bool OwnsFrame(string frameName)
-        {
-            if (frameName == null || _bakedSheet == null || _bakedSheet != _output)
-            {
-                return false;
-            }
-
-            EnsureOwnedCache();
-            return _ownedFrameSet.Contains(frameName);
-        }
-
-        /// <summary>굽기 결과를 기록합니다. 에디터 굽기 도구가 씁니다.</summary>
-        public void SetOwnedOutput(SpriteSheetAsset bakedSheet, List<string> frames, List<string> clips)
-        {
-            _bakedSheet = bakedSheet;
-            _ownedFrames.Clear();
-            CopyInto(frames, _ownedFrames);
-            _ownedClips.Clear();
-            CopyInto(clips, _ownedClips);
-            InvalidateCaches();
-        }
-
-        /// <summary>소유 기록(결과 시트, 소유 이름, 요약)을 지웁니다. 텍스처 목록은 지우지 않습니다.</summary>
-        public void ClearOwnedOutput()
-        {
-            _bakedSheet = null;
-            _bakedSignature = null;
-            _ownedFrames.Clear();
-            _ownedClips.Clear();
-            InvalidateCaches();
-        }
-
-        /// <summary>소유 이름 캐시를 비웁니다. Undo 나 에디터 도구가 목록을 직접 바꾼 뒤 부릅니다.</summary>
-        public void InvalidateCaches()
-        {
-            _ownedFrameSet = null;
-            _ownedClipSet = null;
-        }
-
-        #endregion
-
-        #region Private Helpers
-
-        private void EnsureOwnedCache()
-        {
-            if (_ownedFrameSet == null)
-            {
-                _ownedFrameSet = new HashSet<string>(_ownedFrames, StringComparer.Ordinal);
-            }
-
-            if (_ownedClipSet == null)
-            {
-                _ownedClipSet = new HashSet<string>(_ownedClips, StringComparer.Ordinal);
-            }
-        }
-
-        private static void CopyInto(List<string> source, List<string> destination)
-        {
-            if (source == null)
-            {
-                return;
-            }
-
-            for (int i = 0; i < source.Count; i++)
-            {
-                destination.Add(source[i]);
-            }
+            get { return _output; }
         }
 
         #endregion

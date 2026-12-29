@@ -731,15 +731,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         //== 이 이름의 애니메이션(isClip) 또는 프레임을 만든 타임라인 에셋. 없으면 null.
         private SpriteTimelineAsset FindTimelineOwner(string name, bool isClip)
         {
-            foreach (SpriteTimelineAsset owner in _timelineOwners)
-            {
-                if (owner != null && (isClip ? owner.OwnsClip(name) : owner.OwnsFrame(name)))
-                {
-                    return owner;
-                }
-            }
-
-            return null;
+            return SpriteTimelineBaker.FindOwner(_timelineOwners, name, isClip);
         }
 
         private static void DrawSeparator(Rect rect)

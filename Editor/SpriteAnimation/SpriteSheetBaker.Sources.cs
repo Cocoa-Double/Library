@@ -128,51 +128,65 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// </summary>
         public static SpriteSheetSourceKind GetSourceKind(SpriteSheetSource source)
         {
-            if (source == null)
-            {
-                return SpriteSheetSourceKind.None;
-            }
-
-            if (!string.IsNullOrEmpty(source.importSource))
-            {
-                return SpriteSheetSourceKind.Json;
-            }
-
-            if (!string.IsNullOrEmpty(source.slicedTexture))
-            {
-                return SpriteSheetSourceKind.Sliced;
-            }
-
-            if (source.sourceFiles != null && source.sourceFiles.Count > 0)
-            {
-                return SpriteSheetSourceKind.Files;
-            }
-
-            if (!string.IsNullOrEmpty(source.sourceFolder))
-            {
-                return SpriteSheetSourceKind.Folder;
-            }
-
-            return source.images != null && source.images.Count > 0 ? SpriteSheetSourceKind.Images : SpriteSheetSourceKind.None;
+            return GetSourceKind((ISpriteSheetSourceFields)source);
         }
 
         /// <summary>원본 칸의 짧은 설명(종류와 대표 경로). 화면과 오류 안내에 씁니다.</summary>
-        public static string DescribeSource(SpriteSheetSource source)
+        public static string DescribeSource(ISpriteSheetSourceFields source)
         {
             switch (GetSourceKind(source))
             {
                 case SpriteSheetSourceKind.Json:
-                    return $"JSON '{Path.GetFileName(source.importSource)}'";
+                    return $"JSON '{Path.GetFileName(source.ImportSource)}'";
                 case SpriteSheetSourceKind.Sliced:
-                    return $"나눈 텍스처 '{Path.GetFileName(source.slicedTexture)}'";
+                    return $"나눈 텍스처 '{Path.GetFileName(source.SlicedTexture)}'";
                 case SpriteSheetSourceKind.Files:
-                    return $"이미지 {source.sourceFiles.Count} 장";
+                    return $"이미지 {source.SourceFiles.Count} 장";
                 case SpriteSheetSourceKind.Folder:
-                    return $"폴더 '{source.sourceFolder}'";
+                    return $"폴더 '{source.SourceFolder}'";
                 case SpriteSheetSourceKind.Images:
-                    return $"GIF·격자 {source.images.Count} 개";
+                    return $"GIF·격자 {source.Images.Count} 개";
                 default:
                     return "(비어 있음)";
+            }
+        }
+
+        /// <summary>
+        /// 원본 칸(첫 원본 또는 추가 원본)의 파일·폴더를 찾을 수 없으면 그 이유, 있으면 null. 굽기가 같은 이유로 멈추는 경우만 봅니다.
+        /// 파일 목록은 하나라도 있거나 GIF·격자 이미지가 하나라도 있으면 괜찮습니다. 빈 원본은 null 입니다(부른 쪽이 따로 알림).
+        /// </summary>
+        public static string FindMissingSource(ISpriteSheetSourceFields source)
+        {
+            switch (GetSourceKind(source))
+            {
+                case SpriteSheetSourceKind.None:
+                    return null;
+
+                case SpriteSheetSourceKind.Json:
+                    return File.Exists(FileUtil.GetPhysicalPath(source.ImportSource)) ? null : $"JSON '{source.ImportSource}' 이 없습니다.";
+
+                case SpriteSheetSourceKind.Sliced:
+                    return File.Exists(FileUtil.GetPhysicalPath(source.SlicedTexture)) ? null : $"원본 텍스처 '{source.SlicedTexture}' 이 없습니다.";
+
+                case SpriteSheetSourceKind.Folder:
+                {
+                    string folder = NormalizeFolder(source.SourceFolder);
+                    return AssetDatabase.IsValidFolder(folder) ? null : $"원본 폴더 '{folder}' 이 없습니다.";
+                }
+
+                case SpriteSheetSourceKind.Files:
+                    foreach (string path in source.SourceFiles)
+                    {
+                        if (!string.IsNullOrEmpty(path) && File.Exists(FileUtil.GetPhysicalPath(path.Replace('\\', '/'))))
+                        {
+                            return null;
+                        }
+                    }
+
+                    return HasAnyImageFile(source) ? null : "목록의 이미지 파일이 하나도 없습니다.";
+
+                default:
+                    return HasAnyImageFile(source) ? null : "GIF·이미지 원본 파일이 없습니다.";
             }
         }
 
@@ -189,52 +203,10 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             for (int i = 0; i < extras.Count; i++)
             {
-                SpriteSheetSource source = extras[i];
-                string label = $"원본 {i + 2}";
-                switch (GetSourceKind(source))
+                string missing = FindMissingSource(extras[i]);
+                if (missing != null)
                 {
-                    case SpriteSheetSourceKind.Json:
-                        if (!File.Exists(FileUtil.GetPhysicalPath(source.importSource)))
-                        {
-                            return $"{label}: JSON '{source.importSource}' 이 없습니다.";
-                        }
-
-                        break;
-
-                    case SpriteSheetSourceKind.Sliced:
-                        if (!File.Exists(FileUtil.GetPhysicalPath(source.slicedTexture)))
-                        {
-                            return $"{label}: 원본 텍스처 '{source.slicedTexture}' 이 없습니다.";
-                        }
-
-                        break;
-
-                    case SpriteSheetSourceKind.Folder:
-                    {
-                        string folder = NormalizeFolder(source.sourceFolder);
-                        if (!AssetDatabase.IsValidFolder(folder))
-                        {
-                            return $"{label}: 원본 폴더 '{folder}' 이 없습니다.";
-                        }
-
-                        break;
-                    }
-
-                    case SpriteSheetSourceKind.Files:
-                    {
-                        bool any = false;
-                        foreach (string path in source.sourceFiles)
-                        {
-                            any |= !string.IsNullOrEmpty(path) && File.Exists(FileUtil.GetPhysicalPath(path.Replace('\\', '/')));
-                        }
-
-                        if (!any)
-                        {
-                            return $"{label}: 목록의 이미지 파일이 하나도 없습니다.";
-                        }
-
-                        break;
-                    }
+                    return $"원본 {i + 2}: {missing}";
                 }
             }
 
@@ -319,24 +291,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         public static HashSet<string> CollectRecordedClips(SpriteSheetSource source)
         {
             HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
-            if (source == null)
-            {
-                return names;
-            }
-
-            AddAll(names, source.generatedClips);
-            AddAll(names, source.importedClips);
-            if (source.images != null)
-            {
-                foreach (SpriteSheetImageSource image in source.images)
-                {
-                    if (image != null && !string.IsNullOrEmpty(image.generatedClipName))
-                    {
-                        names.Add(image.generatedClipName);
-                    }
-                }
-            }
-
+            AddRecordedClips(names, source);
             return names;
         }
 
@@ -397,7 +352,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             SpriteSheetBakeSettings settings = sheet.BakeSettings;
             List<SourceView> views = new List<SourceView>();
             SpriteSheetSourceKind firstKind = GetSourceKind(settings);
-            views.Add(new SourceView { Index = 0, Settings = settings, Kind = firstKind, Label = $"원본 1 ({DescribeFirstSource(settings, firstKind)})" });
+            views.Add(new SourceView { Index = 0, Settings = settings, Kind = firstKind, Label = $"원본 1 ({DescribeSource(settings)})" });
             if (settings.extraSources == null)
             {
                 return views;
@@ -422,20 +377,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             return views;
-        }
-
-        private static string DescribeFirstSource(SpriteSheetBakeSettings settings, SpriteSheetSourceKind kind)
-        {
-            SpriteSheetSource first = new SpriteSheetSource
-            {
-                sourceFolder = kind == SpriteSheetSourceKind.Folder ? settings.sourceFolder : null,
-                sourceFiles = kind == SpriteSheetSourceKind.Files ? settings.sourceFiles : null,
-                images = settings.images,
-                slicedTexture = kind == SpriteSheetSourceKind.Sliced ? settings.slicedTexture : null,
-                importSource = kind == SpriteSheetSourceKind.Json ? settings.importSource : null,
-            };
-
-            return DescribeSource(first);
         }
 
         //== 시트 설정을 복사하고 원본 칸과 기록을 추가 원본의 것으로 바꿉니다. 목록은 원본 항목의 것을 그대로 가리켜, 굽기가 고친 기록(이미지의 마지막 이름 등)이 항목에 남습니다.
@@ -527,6 +468,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             Progress.Show("배치 중", 0.6f);
             List<Vector2Int> pageSizes = AtlasPacker.Pack(uniques, extrude, padding, maxSize, settings.powerOfTwo);
 
+            //== 이 시트에 결과를 넣는 타임라인 에셋은 굽기마다 한 번만 찾습니다.
+            List<SpriteTimelineAsset> timelineOwners = SpriteTimelineBaker.FindAssetsFor(sheet);
+
             //== 이름을 바꾼 GIF·격자 애니메이션은 스프라이트를 만들기 전에 이름을 바꿔 둡니다(한 원본 굽기와 같음).
             foreach (SourceView view in views)
             {
@@ -535,7 +479,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     string previous = result.Source.generatedClipName;
                     if (!string.IsNullOrEmpty(previous) && previous != result.ClipName)
                     {
-                        RenameGeneratedClip(sheet, sheetPath, previous, result.ClipName, report);
+                        RenameGeneratedClip(sheet, sheetPath, previous, result.ClipName, timelineOwners, report);
                     }
                 }
             }
@@ -566,7 +510,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             UpdateSourceFrames(sheet, views, uniques, jsonSprites, report);
 
             //== 7. 애니메이션: GIF·격자, JSON 태그·이름 묶음, 사라진 이름 정리.
-            UpdateSourceClips(sheet, views, emptyBefore, report);
+            UpdateSourceClips(sheet, views, emptyBefore, timelineOwners, report);
 
             //== 8. 페이지와 기록, 요약.
             List<Texture2D> pages = new List<Texture2D>(ownPages);
@@ -889,10 +833,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         //== 원본들의 애니메이션을 만들거나 고치고, 전에 원본들이 만들었는데 이번에는 아무 원본도 만들지 않은 이름을 지웁니다. 기록은 원본마다 남깁니다.
         //== emptyBefore 가 있으면(기록이 없던 예전 JSON 시트) 그 가운데 이번에도 아무 원본이 만들지 않은 빈 애니메이션을 한 번 정리합니다.
-        private static void UpdateSourceClips(SpriteSheetAsset sheet, List<SourceView> views, HashSet<SpriteClip> emptyBefore, Report report)
+        private static void UpdateSourceClips(SpriteSheetAsset sheet, List<SourceView> views, HashSet<SpriteClip> emptyBefore, List<SpriteTimelineAsset> owners, Report report)
         {
             SpriteSheetBakeSettings settings = sheet.BakeSettings;
-            List<SpriteTimelineAsset> owners = SpriteTimelineBaker.FindAssetsFor(sheet);
 
             //== 이전 기록: 모든 원본의 기록(빈 원본과 기록만 남은 항목 포함)과 각 이미지의 마지막 이름.
             //== 아래에서 기록 목록을 고치므로 지금 값을 복사해 둡니다.
@@ -917,7 +860,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 List<string> generated = new List<string>();
                 foreach (ImageResult result in view.Generated)
                 {
-                    UpdateGeneratedClip(sheet, result, report);
+                    UpdateGeneratedClip(sheet, result, owners, report);
                     result.Source.generatedClipName = result.ClipName;
                     generated.Add(result.ClipName);
                     produced.Add(result.ClipName);
@@ -1136,22 +1079,55 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private static HashSet<string> CollectRecordedClips(SpriteSheetBakeSettings settings)
         {
             HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
-            AddAll(names, settings.generatedClips);
-            AddAll(names, settings.importedClips);
-            foreach (SpriteSheetImageSource image in settings.images ?? new List<SpriteSheetImageSource>())
+            AddRecordedClips(names, settings);
+            foreach (SpriteSheetSource extra in settings.extraSources ?? new List<SpriteSheetSource>())
+            {
+                AddRecordedClips(names, extra);
+            }
+
+            return names;
+        }
+
+        //== 원본 칸 하나의 기록(GIF·격자 기록, 각 이미지의 마지막 이름, JSON 기록)을 더합니다.
+        private static void AddRecordedClips(HashSet<string> names, ISpriteSheetSourceFields source)
+        {
+            if (source == null)
+            {
+                return;
+            }
+
+            AddAll(names, source.GeneratedClips);
+            AddAll(names, source.ImportedClips);
+            if (source.Images == null)
+            {
+                return;
+            }
+
+            foreach (SpriteSheetImageSource image in source.Images)
             {
                 if (image != null && !string.IsNullOrEmpty(image.generatedClipName))
                 {
                     names.Add(image.generatedClipName);
                 }
             }
+        }
 
-            foreach (SpriteSheetSource extra in settings.extraSources ?? new List<SpriteSheetSource>())
+        private static bool HasAnyImageFile(ISpriteSheetSourceFields source)
+        {
+            if (source.Images == null)
             {
-                names.UnionWith(CollectRecordedClips(extra));
+                return false;
             }
 
-            return names;
+            foreach (SpriteSheetImageSource image in source.Images)
+            {
+                if (image != null && !string.IsNullOrEmpty(image.path) && File.Exists(FileUtil.GetPhysicalPath(image.path)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static void AddAll(HashSet<string> names, List<string> values)

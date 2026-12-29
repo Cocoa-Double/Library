@@ -566,7 +566,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             bool isTagged = document.Tags.Count > 0;
             foreach (string name in previousImported)
             {
-                if (string.IsNullOrEmpty(name) || keep.Contains(name) || IsOwnedByTimeline(timelineOwners, name))
+                if (string.IsNullOrEmpty(name) || keep.Contains(name) || SpriteTimelineBaker.IsTimelineOutputClip(timelineOwners, name))
                 {
                     continue;
                 }
@@ -605,7 +605,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             for (int i = sheet.Clips.Count - 1; i >= 0; i--)
             {
                 SpriteClip clip = sheet.Clips[i];
-                if (clip == null || string.IsNullOrEmpty(clip.name) || !emptyBefore.Contains(clip) || keep.Contains(clip.name) || IsOwnedByTimeline(timelineOwners, clip.name) || !HasOnlyMissingFrames(sheet, clip))
+                if (clip == null || string.IsNullOrEmpty(clip.name) || !emptyBefore.Contains(clip) || keep.Contains(clip.name) || SpriteTimelineBaker.IsTimelineOutputClip(timelineOwners, clip.name) || !HasOnlyMissingFrames(sheet, clip))
                 {
                     continue;
                 }
@@ -670,19 +670,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             return true;
-        }
-
-        private static bool IsOwnedByTimeline(List<SpriteTimelineAsset> timelineOwners, string clipName)
-        {
-            foreach (SpriteTimelineAsset asset in timelineOwners)
-            {
-                if (asset != null && asset.OwnsClip(clipName))
-                {
-                    return true;
-                }
-            }
-
-            return false;
         }
 
         //== 태그 하나를 애니메이션으로 옮깁니다. 가장 흔한 프레임 길이를 1 칸으로 보고 FPS 를 정합니다. 프레임을 하나도 못 만들어 건너뛰면 false.

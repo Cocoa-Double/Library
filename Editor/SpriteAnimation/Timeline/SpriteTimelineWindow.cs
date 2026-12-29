@@ -418,9 +418,10 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             _projectSheets.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.name, b.name));
+            HashSet<SpriteSheetAsset> timelineTargets = SpriteTimelineBaker.CollectTargetSheets();
             foreach (SpriteSheetAsset sheet in _projectSheets)
             {
-                bool hasTimeline = SpriteTimelineBaker.FindAssetsFor(sheet).Count > 0;
+                bool hasTimeline = timelineTargets.Contains(sheet);
                 _projectSheetButtons.Add(new GUIContent(hasTimeline ? "타임라인 열기" : "타임라인 만들기", AssetDatabase.GetAssetPath(sheet)));
             }
         }
