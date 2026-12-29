@@ -538,18 +538,15 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             List<Unique> uniques = Deduplicate(packed, settings.removeDuplicates);
             int extrude = Mathf.Max(0, settings.extrude);
             int padding = Mathf.Max(0, settings.padding);
-            int maxSize = Mathf.Clamp(Mathf.NextPowerOfTwo(Mathf.Max(64, settings.maxSize) + 1) / 2, 64, 8192);
-            foreach (Unique unique in uniques)
+            int maxSize = AtlasPacker.ClampMaxSize(settings.maxSize);
+            report.Error = AtlasPacker.FindOversize(uniques, extrude, padding, maxSize);
+            if (report.Error != null)
             {
-                if (unique.Width + extrude * 2 + padding > maxSize || unique.Height + extrude * 2 + padding > maxSize)
-                {
-                    report.Error = $"'{unique.Name}' ({unique.Width}x{unique.Height}) 가 최대 크기 {maxSize} 보다 큽니다. Max Size 를 늘리세요.";
-                    return;
-                }
+                return;
             }
 
             ShowProgress("배치 중", 0.6f);
-            List<Vector2Int> pageSizes = Pack(uniques, extrude, padding, maxSize, settings.powerOfTwo);
+            List<Vector2Int> pageSizes = AtlasPacker.Pack(uniques, extrude, padding, maxSize, settings.powerOfTwo);
 
             //== 이름을 바꾼 GIF·격자 애니메이션은 스프라이트를 만들기 전에 이름을 바꿔 둡니다(한 원본 굽기와 같음).
             foreach (SourceView view in views)
@@ -817,9 +814,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             float pixelsPerUnit = settings.pixelsPerUnit > 0f ? settings.pixelsPerUnit : 100f;
             foreach (Unique unique in uniques)
             {
-                Rect rect = new Rect(unique.Cell.x + extrude, unique.Cell.y + extrude, unique.Width, unique.Height);
-                Vector2 pivot = new Vector2(unique.PivotInTrim.x / unique.Width, unique.PivotInTrim.y / unique.Height);
-                unique.Sprite = PlaceSprite(sheet, existing, used, pages[unique.Page], rect, pivot, pixelsPerUnit, unique.Name);
+                unique.Sprite = PlaceSprite(sheet, existing, used, pages[unique.Page], unique.GetSpriteRect(extrude), unique.GetNormalizedPivot(), pixelsPerUnit, unique.Name);
             }
 
             Dictionary<string, Sprite> jsonSprites = new Dictionary<string, Sprite>(StringComparer.Ordinal);

@@ -516,7 +516,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return null;
             }
 
-            Color32[] pixels = Crop(texture, rect);
+            Color32[] pixels = PixelOps.CopyRect(texture.Pixels, texture.Width, rect);
             width = rect.width;
             height = rect.height;
             pivot = sprite.pivot;
@@ -751,7 +751,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     builds.Add(new PageBuild { Source = texture, SourcePath = texturePath, Pixels = copy, Width = pixels.Width, Height = pixels.Height });
                 }
 
-                Color32[] result = Crop(pixels, rect);
+                Color32[] result = PixelOps.CopyRect(pixels.Pixels, pixels.Width, rect);
                 changedPixels += SpriteColorSwap.Apply(variant.ColorRules, frame.name, result, rect.width, rect.height, sprite.pivot);
 
                 //== 같은 자리를 이미 같은 결과가 차지했으면 그 스프라이트를 함께 쓰고, 다른 결과면 덧붙임 텍스처로 보냅니다.
@@ -761,7 +761,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 {
                     foreach (Slot candidate in candidates)
                     {
-                        if (SamePixels(candidate.Pixels, result) && candidate.Pivot == sprite.pivot && Mathf.Approximately(candidate.PixelsPerUnit, sprite.pixelsPerUnit))
+                        if (PixelOps.SamePixels(candidate.Pixels, result) && candidate.Pivot == sprite.pivot && Mathf.Approximately(candidate.PixelsPerUnit, sprite.pixelsPerUnit))
                         {
                             slot = candidate;
                             break;
@@ -789,7 +789,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
                     if (candidates.Count == 0)
                     {
-                        Blit(builds[page].Pixels, builds[page].Width, rect.x, rect.y, result, rect.width, rect.height);
+                        PixelOps.Blit(builds[page].Pixels, builds[page].Width, rect.x, rect.y, result, rect.width, rect.height);
                     }
                     else
                     {
@@ -1035,45 +1035,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             return rect.x >= 0 && rect.y >= 0 && rect.xMax <= texture.Width && rect.yMax <= texture.Height;
         }
 
-        private static Color32[] Crop(TexturePixels texture, RectInt rect)
-        {
-            Color32[] pixels = new Color32[rect.width * rect.height];
-            for (int y = 0; y < rect.height; y++)
-            {
-                Array.Copy(texture.Pixels, (rect.y + y) * texture.Width + rect.x, pixels, y * rect.width, rect.width);
-            }
-
-            return pixels;
-        }
-
-        private static void Blit(Color32[] page, int pageWidth, int x0, int y0, Color32[] pixels, int width, int height)
-        {
-            for (int y = 0; y < height; y++)
-            {
-                Array.Copy(pixels, y * width, page, (y0 + y) * pageWidth + x0, width);
-            }
-        }
-
-        private static bool SamePixels(Color32[] a, Color32[] b)
-        {
-            if (a.Length != b.Length)
-            {
-                return false;
-            }
-
-            for (int i = 0; i < a.Length; i++)
-            {
-                Color32 x = a[i];
-                Color32 y = b[i];
-                if (x.r != y.r || x.g != y.g || x.b != y.b || x.a != y.a)
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
-
         //== 덧붙임 그림을 높이 순으로 줄 쌓기(shelf)로 놓습니다. 그림 사이에 1 픽셀 띄웁니다. 한 장에 넘치면 다음 장을 씁니다.
         private static void PackOverflows(List<Overflow> overflows, List<PageBuild> builds)
         {
@@ -1130,7 +1091,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     Slot slot = overflows[start + i].Slot;
                     slot.Page = pageIndex;
                     slot.Rect = cells[i];
-                    Blit(page.Pixels, width, cells[i].x, cells[i].y, slot.Pixels, cells[i].width, cells[i].height);
+                    PixelOps.Blit(page.Pixels, width, cells[i].x, cells[i].y, slot.Pixels, cells[i].width, cells[i].height);
                 }
             }
         }

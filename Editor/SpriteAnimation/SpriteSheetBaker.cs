@@ -165,18 +165,10 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             public Vector2 PivotPixel;
         }
 
-        private sealed class Unique
+        //== 텍스처에 들어갈 그림 하나. Pivot 은 잘라 낸 그림 기준이고, 크기·피벗·픽셀이 같은 프레임(Names)은 함께 씁니다.
+        private sealed class Unique : AtlasItem
         {
-            public string Name;
-            public Color32[] Pixels;
-            public int Width;
-            public int Height;
-            public Vector2 PivotInTrim;
-            public ulong Hash;
             public readonly List<string> Names = new List<string>();
-            public int Page;
-            public RectInt Cell;
-            public Sprite Sprite;
         }
 
         #endregion
@@ -916,19 +908,15 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             //== 3. 배치
             int extrude = Mathf.Max(0, settings.extrude);
             int padding = Mathf.Max(0, settings.padding);
-            //== 적은 값보다 크지 않은 2 의 거듭제곱으로 맞춥니다(3000 → 2048).
-            int maxSize = Mathf.Clamp(Mathf.NextPowerOfTwo(Mathf.Max(64, settings.maxSize) + 1) / 2, 64, 8192);
-            foreach (Unique unique in uniques)
+            int maxSize = AtlasPacker.ClampMaxSize(settings.maxSize);
+            report.Error = AtlasPacker.FindOversize(uniques, extrude, padding, maxSize);
+            if (report.Error != null)
             {
-                if (unique.Width + extrude * 2 + padding > maxSize || unique.Height + extrude * 2 + padding > maxSize)
-                {
-                    report.Error = $"'{unique.Name}' ({unique.Width}x{unique.Height}) 가 최대 크기 {maxSize} 보다 큽니다. Max Size 를 늘리세요.";
-                    return;
-                }
+                return;
             }
 
             ShowProgress("배치 중", 0.6f);
-            List<Vector2Int> pageSizes = Pack(uniques, extrude, padding, maxSize, settings.powerOfTwo);
+            List<Vector2Int> pageSizes = AtlasPacker.Pack(uniques, extrude, padding, maxSize, settings.powerOfTwo);
 
             //== 이 굽기 전에 GIF·격자로 만든 애니메이션 이름(기록 목록과 지금 원본들의 예전 이름). 원본이 빠진 애니메이션을 지우는 데 씁니다.
             HashSet<string> previousGenerated = new HashSet<string>(settings.generatedClips ?? new List<string>(), StringComparer.Ordinal);
@@ -1127,66 +1115,22 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 PivotPixel = Vector2.Scale(pivot, new Vector2(width, height)),
             };
 
-            //== 알파가 기준보다 큰 픽셀을 감싸는 가장 작은 사각형으로 자릅니다. 완전히 투명하면 1x1 로 남깁니다.
-            int minX = 0;
-            int minY = 0;
-            int maxX = width - 1;
-            int maxY = height - 1;
-            if (settings.trim)
+            //== 알파가 기준보다 큰 픽셀을 감싸는 가장 작은 사각형으로 자릅니다. 완전히 투명하면 피벗 자리의 1x1 로 남깁니다.
+            RectInt bounds = new RectInt(0, 0, width, height);
+            if (settings.trim && !PixelOps.TryFindOpaqueBounds(pixels, width, height, Mathf.Clamp(settings.alphaThreshold, 0, 254), out bounds))
             {
-                int threshold = Mathf.Clamp(settings.alphaThreshold, 0, 254);
-                minX = width;
-                minY = height;
-                maxX = -1;
-                maxY = -1;
-                for (int y = 0; y < height; y++)
-                {
-                    int row = y * width;
-                    for (int x = 0; x < width; x++)
-                    {
-                        if (pixels[row + x].a <= threshold)
-                        {
-                            continue;
-                        }
-
-                        minX = Mathf.Min(minX, x);
-                        maxX = Mathf.Max(maxX, x);
-                        minY = Mathf.Min(minY, y);
-                        maxY = Mathf.Max(maxY, y);
-                    }
-                }
-
-                if (maxX < 0)
-                {
-                    minX = Mathf.Clamp(Mathf.RoundToInt(source.PivotPixel.x), 0, width - 1);
-                    minY = Mathf.Clamp(Mathf.RoundToInt(source.PivotPixel.y), 0, height - 1);
-                    maxX = minX;
-                    maxY = minY;
-                }
-            }
-
-            int trimmedWidth = maxX - minX + 1;
-            int trimmedHeight = maxY - minY + 1;
-            Color32[] trimmed = new Color32[trimmedWidth * trimmedHeight];
-            for (int y = 0; y < trimmedHeight; y++)
-            {
-                Array.Copy(pixels, (minY + y) * width + minX, trimmed, y * trimmedWidth, trimmedWidth);
+                bounds = new RectInt(Mathf.Clamp(Mathf.RoundToInt(source.PivotPixel.x), 0, width - 1), Mathf.Clamp(Mathf.RoundToInt(source.PivotPixel.y), 0, height - 1), 1, 1);
             }
 
             //== 잘라 낸 뒤 남은 투명 픽셀의 색은 지워 압축과 필터링에서 테두리 색이 번지지 않게 합니다.
-            for (int i = 0; i < trimmed.Length; i++)
-            {
-                if (trimmed[i].a == 0)
-                {
-                    trimmed[i] = default;
-                }
-            }
+            Color32[] trimmed = PixelOps.CopyRect(pixels, width, bounds);
+            PixelOps.ClearTransparentRgb(trimmed);
 
             source.Pixels = trimmed;
-            source.Width = trimmedWidth;
-            source.Height = trimmedHeight;
-            source.TrimX = minX;
-            source.TrimY = minY;
+            source.Width = bounds.width;
+            source.Height = bounds.height;
+            source.TrimX = bounds.x;
+            source.TrimY = bounds.y;
             return source;
         }
 
@@ -1658,13 +1602,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             foreach (Source source in sources)
             {
                 Vector2 pivotInTrim = source.PivotPixel - new Vector2(source.TrimX, source.TrimY);
-                ulong hash = Hash(source.Pixels, source.Width, source.Height, pivotInTrim);
+                ulong hash = PixelOps.Hash(source.Pixels, source.Width, source.Height, pivotInTrim);
                 Unique match = null;
                 if (removeDuplicates && byHash.TryGetValue(hash, out List<Unique> candidates))
                 {
                     foreach (Unique candidate in candidates)
                     {
-                        if (candidate.Width == source.Width && candidate.Height == source.Height && candidate.PivotInTrim == pivotInTrim && SamePixels(candidate.Pixels, source.Pixels))
+                        if (candidate.Width == source.Width && candidate.Height == source.Height && candidate.Pivot == pivotInTrim && PixelOps.SamePixels(candidate.Pixels, source.Pixels))
                         {
                             match = candidate;
                             break;
@@ -1680,7 +1624,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                         Pixels = source.Pixels,
                         Width = source.Width,
                         Height = source.Height,
-                        PivotInTrim = pivotInTrim,
+                        Pivot = pivotInTrim,
                         Hash = hash,
                     };
                     uniques.Add(match);
@@ -1699,170 +1643,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             return uniques;
         }
 
-        private static ulong Hash(Color32[] pixels, int width, int height, Vector2 pivot)
-        {
-            //== FNV-1a 64 비트.
-            ulong hash = 14695981039346656037UL;
-            void Mix(uint value)
-            {
-                hash ^= value;
-                hash *= 1099511628211UL;
-            }
-
-            Mix((uint)width);
-            Mix((uint)height);
-            Mix((uint)pivot.x.GetHashCode());
-            Mix((uint)pivot.y.GetHashCode());
-            for (int i = 0; i < pixels.Length; i++)
-            {
-                Color32 c = pixels[i];
-                Mix((uint)(c.r | (c.g << 8) | (c.b << 16) | (c.a << 24)));
-            }
-
-            return hash;
-        }
-
-        private static bool SamePixels(Color32[] a, Color32[] b)
-        {
-            if (a.Length != b.Length)
-            {
-                return false;
-            }
-
-            for (int i = 0; i < a.Length; i++)
-            {
-                if (a[i].r != b[i].r || a[i].g != b[i].g || a[i].b != b[i].b || a[i].a != b[i].a)
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
-
-        //== 큰 것부터 놓습니다. 남은 것이 모두 들어가는 가장 작은 크기를 찾고, 최대 크기에도 다 안 들어가면 들어가는 만큼 한 장을 채운 뒤 다음 장으로 넘어갑니다.
-        private static List<Vector2Int> Pack(List<Unique> uniques, int extrude, int padding, int maxSize, bool powerOfTwo)
-        {
-            List<Unique> remaining = new List<Unique>(uniques);
-            remaining.Sort((a, b) =>
-            {
-                int side = Mathf.Max(b.Width, b.Height).CompareTo(Mathf.Max(a.Width, a.Height));
-                if (side != 0)
-                {
-                    return side;
-                }
-
-                int area = (b.Width * b.Height).CompareTo(a.Width * a.Height);
-                return area != 0 ? area : NaturalStringComparer.Instance.Compare(a.Name, b.Name);
-            });
-
-            List<Vector2Int> candidates = new List<Vector2Int>();
-            for (int w = 32; w <= maxSize; w *= 2)
-            {
-                for (int h = 32; h <= maxSize; h *= 2)
-                {
-                    if (h <= w * 2 && w <= h * 2)
-                    {
-                        candidates.Add(new Vector2Int(w, h));
-                    }
-                }
-            }
-
-            candidates.Sort((a, b) =>
-            {
-                int area = (a.x * a.y).CompareTo(b.x * b.y);
-                return area != 0 ? area : b.x.CompareTo(a.x);
-            });
-
-            List<Vector2Int> pageSizes = new List<Vector2Int>();
-            while (remaining.Count > 0)
-            {
-                int page = pageSizes.Count;
-                List<Unique> placed = null;
-                Vector2Int size = new Vector2Int(maxSize, maxSize);
-
-                //== 남은 칸 넓이의 합보다 작거나 가장 큰 칸이 들어가지 않는 크기는 모두 넣을 수 없으므로 시도하지 않습니다(결과는 같음).
-                long totalArea = 0;
-                int largestWidth = 0;
-                int largestHeight = 0;
-                foreach (Unique unique in remaining)
-                {
-                    int cellWidth = unique.Width + extrude * 2 + padding;
-                    int cellHeight = unique.Height + extrude * 2 + padding;
-                    totalArea += (long)cellWidth * cellHeight;
-                    largestWidth = Mathf.Max(largestWidth, cellWidth);
-                    largestHeight = Mathf.Max(largestHeight, cellHeight);
-                }
-
-                foreach (Vector2Int candidate in candidates)
-                {
-                    if ((long)candidate.x * candidate.y < totalArea || candidate.x < largestWidth || candidate.y < largestHeight)
-                    {
-                        continue;
-                    }
-
-                    if (TryPack(remaining, candidate, extrude, padding, page, true, out placed))
-                    {
-                        size = candidate;
-                        break;
-                    }
-                }
-
-                if (placed == null)
-                {
-                    TryPack(remaining, size, extrude, padding, page, false, out placed);
-                }
-
-                foreach (Unique unique in placed)
-                {
-                    remaining.Remove(unique);
-                }
-
-                //== 2 의 거듭제곱이 아니어도 되면 실제로 쓴 영역만큼 4 의 배수로 줄여 블록 압축이 되게 합니다.
-                if (!powerOfTwo)
-                {
-                    int usedWidth = 4;
-                    int usedHeight = 4;
-                    foreach (Unique unique in placed)
-                    {
-                        usedWidth = Mathf.Max(usedWidth, unique.Cell.xMax);
-                        usedHeight = Mathf.Max(usedHeight, unique.Cell.yMax);
-                    }
-
-                    size = new Vector2Int(Mathf.Min(size.x, (usedWidth + 3) / 4 * 4), Mathf.Min(size.y, (usedHeight + 3) / 4 * 4));
-                }
-
-                pageSizes.Add(size);
-            }
-
-            return pageSizes;
-        }
-
-        private static bool TryPack(List<Unique> items, Vector2Int size, int extrude, int padding, int page, bool requireAll, out List<Unique> placed)
-        {
-            MaxRectsPacker packer = new MaxRectsPacker(size.x, size.y);
-            List<Unique> result = new List<Unique>(items.Count);
-            foreach (Unique unique in items)
-            {
-                int cellWidth = unique.Width + extrude * 2 + padding;
-                int cellHeight = unique.Height + extrude * 2 + padding;
-                if (packer.TryInsert(cellWidth, cellHeight, out RectInt cell))
-                {
-                    unique.Cell = cell;
-                    unique.Page = page;
-                    result.Add(unique);
-                }
-                else if (requireAll)
-                {
-                    placed = null;
-                    return false;
-                }
-            }
-
-            placed = result;
-            return true;
-        }
-
         private static List<Texture2D> WritePages(SpriteSheetAsset sheet, string sheetPath, List<Unique> uniques, List<Vector2Int> pageSizes, int extrude, SpriteSheetBakeSettings settings, Report report)
         {
             string stamp = PageStampPrefix + AssetDatabase.AssetPathToGUID(sheetPath);
@@ -1874,14 +1654,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             {
                 ShowProgress($"텍스처 쓰는 중 {page + 1}/{pageSizes.Count}", 0.7f + 0.2f * page / pageSizes.Count);
                 Vector2Int size = pageSizes[page];
-                Color32[] pixels = new Color32[size.x * size.y];
-                foreach (Unique unique in uniques)
-                {
-                    if (unique.Page == page)
-                    {
-                        Blit(unique, pixels, size.x, extrude);
-                    }
-                }
+                Color32[] pixels = AtlasPacker.RenderPage(uniques, page, size, extrude);
 
                 //== 예전에 구운 텍스처가 있으면 같은 파일에 덮어써 참조와 임포트 설정을 유지합니다.
                 //== 이 시트의 표시가 있는 텍스처(또는 표시가 없지만 시트 목록에 있는 예전 텍스처)만 덮어씁니다. JSON 원본 텍스처 등 다른 파일은 건드리지 않습니다.
@@ -2004,24 +1777,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
         }
 
-        //== 프레임을 칸에 복사하고, 가장자리 픽셀을 extrude 만큼 바깥으로 늘립니다.
-        private static void Blit(Unique unique, Color32[] page, int pageWidth, int extrude)
-        {
-            int originX = unique.Cell.x;
-            int originY = unique.Cell.y;
-            int width = unique.Width;
-            int height = unique.Height;
-            for (int y = -extrude; y < height + extrude; y++)
-            {
-                int sourceY = Mathf.Clamp(y, 0, height - 1);
-                int destRow = (originY + extrude + y) * pageWidth + originX + extrude;
-                for (int x = -extrude; x < width + extrude; x++)
-                {
-                    page[destRow + x] = unique.Pixels[sourceY * width + Mathf.Clamp(x, 0, width - 1)];
-                }
-            }
-        }
-
         //== 타임라인 굽기도 같은 설정을 씁니다. newCompression 은 처음 만들 때만 정하는 압축이고, userData 를 주면 임포터에 그 표시를 남깁니다(타임라인 텍스처 소유 확인).
         internal static void ConfigureImporter(string pagePath, Vector2Int size, SpriteSheetBakeSettings settings, bool isNew, TextureImporterCompression newCompression = TextureImporterCompression.Compressed, string userData = null)
         {
@@ -2040,7 +1795,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             string physicalPath = FileUtil.GetPhysicalPath(pagePath);
             bool isNew = !File.Exists(physicalPath);
             //== 파일이 같아도 아직 임포트되지 않은 파일(에셋 데이터베이스가 모름)이면 임포트합니다.
-            if (!isNew && SameBytes(File.ReadAllBytes(physicalPath), bytes) && !string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(pagePath)))
+            if (!isNew && PixelOps.SameBytes(File.ReadAllBytes(physicalPath), bytes) && !string.IsNullOrEmpty(AssetDatabase.AssetPathToGUID(pagePath)))
             {
                 return false;
             }
@@ -2063,24 +1818,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             {
                 UnityEngine.Object.DestroyImmediate(texture);
             }
-        }
-
-        internal static bool SameBytes(byte[] a, byte[] b)
-        {
-            if (a.Length != b.Length)
-            {
-                return false;
-            }
-
-            for (int i = 0; i < a.Length; i++)
-            {
-                if (a[i] != b[i])
-                {
-                    return false;
-                }
-            }
-
-            return true;
         }
 
         //== 값이 다를 때만 쓰고, 바뀐 것이 있으면 true(부른 쪽이 다시 임포트).
@@ -2180,9 +1917,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             foreach (Unique unique in uniques)
             {
                 Texture2D texture = pages[unique.Page];
-                Rect rect = new Rect(unique.Cell.x + extrude, unique.Cell.y + extrude, unique.Width, unique.Height);
-                Vector2 pivot = new Vector2(unique.PivotInTrim.x / unique.Width, unique.PivotInTrim.y / unique.Height);
-                Sprite created = Sprite.Create(texture, rect, pivot, pixelsPerUnit, 0, SpriteMeshType.FullRect);
+                Sprite created = Sprite.Create(texture, unique.GetSpriteRect(extrude), unique.GetNormalizedPivot(), pixelsPerUnit, 0, SpriteMeshType.FullRect);
                 string spriteName = unique.Name.Replace('/', '.');
                 created.name = spriteName;
 

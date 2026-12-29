@@ -97,8 +97,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 Split(free, used);
             }
 
-            _free.AddRange(_newFree);
             Prune();
+            _free.AddRange(_newFree);
         }
 
         //== 겹친 빈 공간에서 놓인 사각형의 위, 아래, 왼쪽, 오른쪽에 남는 부분을 새 빈 공간으로 만듭니다.
@@ -125,27 +125,50 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
         }
 
-        //== 다른 빈 공간 안에 완전히 들어가는 빈 공간은 지웁니다.
+        //== 다른 빈 공간 안에 완전히 들어가는 빈 공간은 지웁니다. 같은 공간이 둘이면 뒤의 것을 남깁니다.
+        //== 남은 빈 공간(_free)끼리는 지난 정리로 이미 서로 포함하지 않으므로, 새로 쪼갠 공간(_newFree)이 들어간 짝만 봅니다.
+        //== 남는 공간과 순서는 모든 짝을 보던 예전 방식과 같아 배치 결과가 바뀌지 않습니다.
         private void Prune()
         {
-            for (int i = 0; i < _free.Count; i++)
+            for (int k = _newFree.Count - 1; k >= 0; k--)
             {
-                for (int j = i + 1; j < _free.Count; j++)
+                RectInt rect = _newFree[k];
+                bool redundant = false;
+                for (int m = 0; m < _newFree.Count && !redundant; m++)
                 {
-                    if (Contains(_free[j], _free[i]))
-                    {
-                        _free.RemoveAt(i);
-                        i--;
-                        break;
-                    }
+                    //== 다른 새 공간이 더 크게 감싸거나, 같은 공간이 뒤에 또 있으면 지웁니다.
+                    redundant = m != k && Contains(_newFree[m], rect) && (m > k || !Contains(rect, _newFree[m]));
+                }
 
-                    if (Contains(_free[i], _free[j]))
-                    {
-                        _free.RemoveAt(j);
-                        j--;
-                    }
+                for (int i = 0; i < _free.Count && !redundant; i++)
+                {
+                    redundant = Contains(_free[i], rect) && !Contains(rect, _free[i]);
+                }
+
+                if (redundant)
+                {
+                    _newFree.RemoveAt(k);
                 }
             }
+
+            //== 새 공간에 들어가는(같은 것 포함) 남은 공간은 지웁니다. 새 공간이 목록 뒤에 붙으므로 같은 공간이면 앞의 것이 지워집니다.
+            if (_newFree.Count > 0)
+            {
+                _free.RemoveAll(IsInsideNew);
+            }
+        }
+
+        private bool IsInsideNew(RectInt rect)
+        {
+            for (int i = 0; i < _newFree.Count; i++)
+            {
+                if (Contains(_newFree[i], rect))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static bool Overlaps(RectInt a, RectInt b)

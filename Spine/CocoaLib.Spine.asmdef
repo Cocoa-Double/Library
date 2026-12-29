@@ -5,6 +5,7 @@
         "CocoaLib",
         "spine-csharp",
         "spine-unity",
+        "UnityEngine.UI",
         "UniTask"
     ],
     "includePlatforms": [],

@@ -316,7 +316,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     }
                     else
                     {
-                        result.Bounds = Union(result.Bounds, rect);
+                        result.Bounds = PixelOps.Union(result.Bounds, rect);
                     }
                 }
             }
@@ -834,15 +834,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         internal static string GetLayerName(SpriteTimelineLayer layer, int index)
         {
             return layer != null && !string.IsNullOrEmpty(layer.name) ? layer.name : $"레이어 {index}";
-        }
-
-        private static RectInt Union(RectInt a, RectInt b)
-        {
-            int xMin = Math.Min(a.xMin, b.xMin);
-            int yMin = Math.Min(a.yMin, b.yMin);
-            int xMax = Math.Max(a.xMax, b.xMax);
-            int yMax = Math.Max(a.yMax, b.yMax);
-            return new RectInt(xMin, yMin, xMax - xMin, yMax - yMin);
         }
 
         #endregion
