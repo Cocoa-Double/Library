@@ -291,7 +291,7 @@ namespace Cocoa.Lib.Event
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"[EventBus] {eventType.Name} 핸들러에서 예외 발생: {e}", LogColor.Red);
+                    Log.Error($"[EventBus] {eventType.Name} 핸들러에서 예외 발생: {e}");
                 }
             }
         }

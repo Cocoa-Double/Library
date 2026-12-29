@@ -342,7 +342,7 @@ namespace Cocoa.Lib.Desktop
         {
             if (_current != null && _current != this)
             {
-                Log.Warning($"[DesktopWindow] 이미 활성 인스턴스({_current.name})가 있어 '{name}' 를 끕니다. 씬마다 하나만 두거나 Persist Across Scenes 를 쓰세요.", LogColor.Yellow);
+                Log.Warning($"[DesktopWindow] 이미 활성 인스턴스({_current.name})가 있어 '{name}' 를 끕니다. 씬마다 하나만 두거나 Persist Across Scenes 를 쓰세요.");
                 enabled = false;
                 return;
             }
@@ -352,7 +352,7 @@ namespace Cocoa.Lib.Desktop
             {
                 if (transform.parent != null)
                 {
-                    Log.Warning("[DesktopWindow] Persist Across Scenes 는 최상위 오브젝트에서만 동작합니다. 부모에서 떼어 냅니다.", LogColor.Yellow);
+                    Log.Warning("[DesktopWindow] Persist Across Scenes 는 최상위 오브젝트에서만 동작합니다. 부모에서 떼어 냅니다.");
                     transform.SetParent(null, true);
                 }
 
@@ -558,7 +558,7 @@ namespace Cocoa.Lib.Desktop
             //== 창 핸들을 먼저 찾아 두어야 메시지 스레드가 트레이 아이콘(실행 파일 아이콘)과 맨 위 유지 대상을 압니다.
             if (!_host.IsValid)
             {
-                Log.Warning("[DesktopWindow] 유니티 창을 아직 찾지 못했습니다. 다음 프레임부터 다시 찾습니다.", LogColor.Yellow);
+                Log.Warning("[DesktopWindow] 유니티 창을 아직 찾지 못했습니다. 다음 프레임부터 다시 찾습니다.");
             }
 
             if (!DesktopMessageThread.Start())
@@ -696,12 +696,12 @@ namespace Cocoa.Lib.Desktop
                 string previousName = _runtime.startupValueName;
                 if (!string.IsNullOrEmpty(previousName) && previousName != valueName && !DesktopStartup.RemoveValue(previousName))
                 {
-                    Log.Warning($"[DesktopWindow] 예전 자동 실행 값 '{previousName}' 을 지우지 못했습니다.", LogColor.Yellow);
+                    Log.Warning($"[DesktopWindow] 예전 자동 실행 값 '{previousName}' 을 지우지 못했습니다.");
                 }
 
                 if (!DesktopStartup.Reapply(_runtime.launchOnStartup))
                 {
-                    Log.Warning("[DesktopWindow] 자동 실행 설정을 레지스트리에 맞추지 못했습니다. 레지스트리 상태를 따릅니다.", LogColor.Yellow);
+                    Log.Warning("[DesktopWindow] 자동 실행 설정을 레지스트리에 맞추지 못했습니다. 레지스트리 상태를 따릅니다.");
                     _runtime.launchOnStartup = DesktopStartup.IsEnabled;
                 }
             }
@@ -709,7 +709,7 @@ namespace Cocoa.Lib.Desktop
             {
                 if (!DesktopStartup.Reapply(true))
                 {
-                    Log.Warning("[DesktopWindow] 첫 실행 자동 실행 등록에 실패했습니다.", LogColor.Yellow);
+                    Log.Warning("[DesktopWindow] 첫 실행 자동 실행 등록에 실패했습니다.");
                     _runtime.launchOnStartup = DesktopStartup.IsEnabled;
                 }
             }
@@ -743,7 +743,7 @@ namespace Cocoa.Lib.Desktop
             if (!_warnedHiddenWithoutTray)
             {
                 _warnedHiddenWithoutTray = true;
-                Log.Warning("[DesktopWindow] 트레이 아이콘이 없어(꺼짐 또는 등록 실패) 작업 표시줄 숨김을 적용하지 않습니다.", LogColor.Yellow);
+                Log.Warning("[DesktopWindow] 트레이 아이콘이 없어(꺼짐 또는 등록 실패) 작업 표시줄 숨김을 적용하지 않습니다.");
             }
 
             return false;

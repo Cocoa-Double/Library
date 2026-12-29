@@ -88,7 +88,7 @@ namespace Cocoa.Lib.Localization
 
             if (handle.Status != AsyncOperationStatus.Succeeded)
             {
-                Log.Warning($"[AddressablesFontGroupLoader] '{key}' 폰트 그룹을 읽지 못했습니다: {handle.OperationException}", LogColor.Yellow);
+                Log.Warning($"[AddressablesFontGroupLoader] '{key}' 폰트 그룹을 읽지 못했습니다: {handle.OperationException}");
                 _handles.Remove(key);
                 Addressables.Release(handle);
                 return null;

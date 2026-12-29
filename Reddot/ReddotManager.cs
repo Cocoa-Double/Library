@@ -792,7 +792,7 @@ namespace Cocoa.Lib.Reddot
         {
             if (!IsMainThread())
             {
-                Log.Error("[ReddotManager] 메인 스레드가 아닌 곳에서 불렸습니다. 서버 콜백이라면 메인 스레드로 넘긴 뒤 부르세요(UniTask.SwitchToMainThread 등).", LogColor.Red);
+                Log.Error("[ReddotManager] 메인 스레드가 아닌 곳에서 불렸습니다. 서버 콜백이라면 메인 스레드로 넘긴 뒤 부르세요(UniTask.SwitchToMainThread 등).");
                 return false;
             }
 
@@ -817,7 +817,7 @@ namespace Cocoa.Lib.Reddot
         {
             if (string.IsNullOrEmpty(key))
             {
-                Log.Warning("[ReddotManager] 빈 키는 쓸 수 없습니다.", LogColor.Yellow);
+                Log.Warning("[ReddotManager] 빈 키는 쓸 수 없습니다.");
                 return null;
             }
 
@@ -864,7 +864,7 @@ namespace Cocoa.Lib.Reddot
             //== 부모가 이미 자식의 아래에 있으면 순환이라 개수가 끝없이 오르므로 거부합니다.
             if (parent == child || IsDescendant(child, parent))
             {
-                Log.Error($"[ReddotManager] '{child.Key}' → '{parent.Key}' 를 이으면 순환이 생겨 무시합니다.", LogColor.Red);
+                Log.Error($"[ReddotManager] '{child.Key}' → '{parent.Key}' 를 이으면 순환이 생겨 무시합니다.");
                 return false;
             }
 
@@ -1275,7 +1275,7 @@ namespace Cocoa.Lib.Reddot
 
             if (!IsMainThread())
             {
-                Log.Error("[ReddotManager] 메인 스레드가 아닌 곳에서 묶음을 닫으려 했습니다. 묶음은 연 스레드(메인 스레드)에서 닫으세요.", LogColor.Red);
+                Log.Error("[ReddotManager] 메인 스레드가 아닌 곳에서 묶음을 닫으려 했습니다. 묶음은 연 스레드(메인 스레드)에서 닫으세요.");
                 return;
             }
 
@@ -1290,7 +1290,7 @@ namespace Cocoa.Lib.Reddot
             int leakedCount = _openBatches.Count - index - 1;
             if (leakedCount > 0)
             {
-                Log.Warning($"[ReddotManager] 닫히지 않은 안쪽 묶음 {leakedCount} 개를 바깥 묶음과 함께 닫습니다. BeginBatch 는 using 으로 감싸세요.", LogColor.Yellow);
+                Log.Warning($"[ReddotManager] 닫히지 않은 안쪽 묶음 {leakedCount} 개를 바깥 묶음과 함께 닫습니다. BeginBatch 는 using 으로 감싸세요.");
             }
 
             _openBatches.RemoveRange(index, _openBatches.Count - index);
@@ -1421,7 +1421,7 @@ namespace Cocoa.Lib.Reddot
                 }
                 catch (Exception exception)
                 {
-                    Log.Error($"[ReddotManager] Changed 구독자에서 예외 발생: {exception}", LogColor.Red);
+                    Log.Error($"[ReddotManager] Changed 구독자에서 예외 발생: {exception}");
                 }
             }
         }
@@ -1434,7 +1434,7 @@ namespace Cocoa.Lib.Reddot
             }
             catch (Exception exception)
             {
-                Log.Error($"[ReddotManager] '{key}' 구독자에서 예외 발생: {exception}", LogColor.Red);
+                Log.Error($"[ReddotManager] '{key}' 구독자에서 예외 발생: {exception}");
             }
         }
 
@@ -1525,7 +1525,7 @@ namespace Cocoa.Lib.Reddot
                 return;
             }
 
-            Log.Warning($"[ReddotManager] '{node.Key}' 는 자기 개수가 0 이고 아래 레드닷 때문에 켜져 있어 줄어들지 않습니다. 묶음 전체를 끄려면 Clear 를 쓰세요.", LogColor.Yellow);
+            Log.Warning($"[ReddotManager] '{node.Key}' 는 자기 개수가 0 이고 아래 레드닷 때문에 켜져 있어 줄어들지 않습니다. 묶음 전체를 끄려면 Clear 를 쓰세요.");
         }
 
         [System.Diagnostics.Conditional("UNITY_EDITOR"), System.Diagnostics.Conditional("DEVELOPMENT_BUILD")]
@@ -1547,7 +1547,7 @@ namespace Cocoa.Lib.Reddot
                 return;
             }
 
-            Log.Warning($"[ReddotManager] '{key}' 는 레드닷 목록({_registry.name})에 없어 부모로 올라가지 않습니다. 오타가 아닌지 확인하세요.", LogColor.Yellow);
+            Log.Warning($"[ReddotManager] '{key}' 는 레드닷 목록({_registry.name})에 없어 부모로 올라가지 않습니다. 오타가 아닌지 확인하세요.");
         }
 
         #endregion

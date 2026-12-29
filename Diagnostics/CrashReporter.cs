@@ -240,7 +240,7 @@ namespace Cocoa.Lib.Diagnostics
         {
             if (Instance != null && Instance != this)
             {
-                Log.Warning("[CrashReporter] 이미 동작 중인 인스턴스가 있어 이 컴포넌트를 지웁니다.", LogColor.Yellow);
+                Log.Warning("[CrashReporter] 이미 동작 중인 인스턴스가 있어 이 컴포넌트를 지웁니다.");
                 Destroy(this);
                 return;
             }
@@ -249,7 +249,7 @@ namespace Cocoa.Lib.Diagnostics
 
             if (transform.parent != null)
             {
-                Log.Warning("[CrashReporter] 루트 오브젝트가 아니라 씬 전환 때 함께 사라질 수 있습니다. 루트 오브젝트에 붙이세요.", LogColor.Yellow);
+                Log.Warning("[CrashReporter] 루트 오브젝트가 아니라 씬 전환 때 함께 사라질 수 있습니다. 루트 오브젝트에 붙이세요.");
             }
             else
             {
@@ -272,7 +272,7 @@ namespace Cocoa.Lib.Diagnostics
             catch (Exception exception)
             {
                 //== 진단 기능 때문에 게임 시작이 막히면 안 됩니다. 1 을 이미 썼다면 0 으로 되돌려 다음 실행이 오탐하지 않게 합니다.
-                Log.Error($"[CrashReporter] 초기화 실패. 이번 실행에서는 동작하지 않습니다.\n{exception}", LogColor.Red);
+                Log.Error($"[CrashReporter] 초기화 실패. 이번 실행에서는 동작하지 않습니다.\n{exception}");
                 Shutdown(true);
             }
 #endif
@@ -408,7 +408,7 @@ namespace Cocoa.Lib.Diagnostics
         {
             if (_isSending && Time.realtimeSinceStartup - _sendStartedTime > SendTimeoutSeconds)
             {
-                Log.Warning("[CrashReporter] 전송 구현이 결과를 알리지 않아 다시 보낼 수 있게 풉니다. 그 보고서는 다음 실행에서 다시 보냅니다.", LogColor.Yellow);
+                Log.Warning("[CrashReporter] 전송 구현이 결과를 알리지 않아 다시 보낼 수 있게 풉니다. 그 보고서는 다음 실행에서 다시 보냅니다.");
                 _isSending = false;
 
                 //== 늦게라도 성공했을 수 있어 같은 실행에서 다시 보내지 않고, 늘 응답하지 않는 경우에 대비해 실패로 셉니다.
@@ -469,7 +469,7 @@ namespace Cocoa.Lib.Diagnostics
             }
             catch (Exception exception)
             {
-                Log.Error($"[CrashReporter] 전송 구현에서 예외 발생.\n{exception}", LogColor.Red);
+                Log.Error($"[CrashReporter] 전송 구현에서 예외 발생.\n{exception}");
                 if (!isCompleted && generation == _sendGeneration)
                 {
                     isCompleted = true;
@@ -504,7 +504,7 @@ namespace Cocoa.Lib.Diagnostics
             SessionMarker.State previous = SessionMarker.Read(_markerPath);
             if (!TryAcquireInstanceLock() || (previous.IsValid && IsOtherInstanceAlive(previous.ProcessId)))
             {
-                Log.Warning($"[CrashReporter] 다른 실행이 동작 중이라 이 실행에서는 비정상 종료 감지를 하지 않습니다.", LogColor.Yellow);
+                Log.Warning($"[CrashReporter] 다른 실행이 동작 중이라 이 실행에서는 비정상 종료 감지를 하지 않습니다.");
                 ReleaseInstanceLock();
                 _directory = null;
                 _markerPath = null;
@@ -532,7 +532,7 @@ namespace Cocoa.Lib.Diagnostics
                 }
                 catch (Exception exception)
                 {
-                    Log.Warning($"[CrashReporter] 감지한 표시를 지우지 못했습니다: {exception.Message}", LogColor.Yellow);
+                    Log.Warning($"[CrashReporter] 감지한 표시를 지우지 못했습니다: {exception.Message}");
                 }
             }
             else if (File.Exists(sessionLogPath))
@@ -559,7 +559,7 @@ namespace Cocoa.Lib.Diagnostics
 
             if (_newReports.Count > 0)
             {
-                Log.Warning($"[CrashReporter] 직전 실행이 비정상 종료됐습니다. 보고서: {_newReports[0]}", LogColor.Yellow);
+                Log.Warning($"[CrashReporter] 직전 실행이 비정상 종료됐습니다. 보고서: {_newReports[0]}");
             }
         }
 
@@ -584,7 +584,7 @@ namespace Cocoa.Lib.Diagnostics
                 }
                 catch (Exception exception)
                 {
-                    Log.Warning($"[CrashReporter] 세션 로그 닫기 실패: {exception.Message}", LogColor.Yellow);
+                    Log.Warning($"[CrashReporter] 세션 로그 닫기 실패: {exception.Message}");
                 }
 
                 _logWriter = null;
@@ -607,7 +607,7 @@ namespace Cocoa.Lib.Diagnostics
             }
             catch (Exception exception)
             {
-                Log.Error($"[CrashReporter] 실행 중 표시 기록 실패.\n{exception}", LogColor.Red);
+                Log.Error($"[CrashReporter] 실행 중 표시 기록 실패.\n{exception}");
             }
         }
 
@@ -620,7 +620,7 @@ namespace Cocoa.Lib.Diagnostics
             catch (Exception exception)
             {
                 //== 디스크가 가득 찬 경우 등. 로그 하나 때문에 생명주기 처리가 끊기면 안 됩니다.
-                Log.Warning($"[CrashReporter] 세션 로그 내보내기 실패: {exception.Message}", LogColor.Yellow);
+                Log.Warning($"[CrashReporter] 세션 로그 내보내기 실패: {exception.Message}");
             }
         }
 
@@ -724,7 +724,7 @@ namespace Cocoa.Lib.Diagnostics
             }
             catch (Exception exception)
             {
-                Log.Error($"[CrashReporter] 보고서 준비 실패.\n{exception}", LogColor.Red);
+                Log.Error($"[CrashReporter] 보고서 준비 실패.\n{exception}");
                 return null;
             }
         }
@@ -734,7 +734,7 @@ namespace Cocoa.Lib.Diagnostics
         {
             if (!IsActive)
             {
-                Log.Warning($"[CrashReporter] 동작 중이 아니라 보고서를 만들지 않습니다: {reason}", LogColor.Yellow);
+                Log.Warning($"[CrashReporter] 동작 중이 아니라 보고서를 만들지 않습니다: {reason}");
                 return null;
             }
 
@@ -777,7 +777,7 @@ namespace Cocoa.Lib.Diagnostics
             }
             catch (Exception exception)
             {
-                Log.Error($"[CrashReporter] 보고서 만들기 실패.\n{exception}", LogColor.Red);
+                Log.Error($"[CrashReporter] 보고서 만들기 실패.\n{exception}");
                 DeleteDirectory(reportDirectory);
                 return null;
             }
@@ -826,7 +826,7 @@ namespace Cocoa.Lib.Diagnostics
                 }
                 catch (Exception exception)
                 {
-                    Log.Warning($"[CrashReporter] 보고서 '{directories[i]}' 를 읽지 못해 지웁니다.\n{exception}", LogColor.Yellow);
+                    Log.Warning($"[CrashReporter] 보고서 '{directories[i]}' 를 읽지 못해 지웁니다.\n{exception}");
                     DeleteDirectory(directories[i]);
                 }
             }
@@ -900,7 +900,7 @@ namespace Cocoa.Lib.Diagnostics
 
             if (data.sendAttempts >= Math.Max(1, _maxSendAttempts))
             {
-                Log.Warning($"[CrashReporter] 보고서 {report.ReportId} 를 {data.sendAttempts}번 보내지 못해 버립니다.", LogColor.Yellow);
+                Log.Warning($"[CrashReporter] 보고서 {report.ReportId} 를 {data.sendAttempts}번 보내지 못해 버립니다.");
                 _pendingReports.Remove(report);
                 DeleteDirectory(report.Directory);
                 return;
@@ -912,10 +912,10 @@ namespace Cocoa.Lib.Diagnostics
             }
             catch (Exception exception)
             {
-                Log.Warning($"[CrashReporter] 전송 실패 횟수 기록 실패: {exception.Message}", LogColor.Yellow);
+                Log.Warning($"[CrashReporter] 전송 실패 횟수 기록 실패: {exception.Message}");
             }
 
-            Log.Warning($"[CrashReporter] 보고서 {report.ReportId} 전송 실패({data.sendAttempts}번째). 다음 실행에서 다시 보냅니다.", LogColor.Yellow);
+            Log.Warning($"[CrashReporter] 보고서 {report.ReportId} 전송 실패({data.sendAttempts}번째). 다음 실행에서 다시 보냅니다.");
         }
 
         private void RaiseCrashDetected(CrashReport report)
@@ -935,7 +935,7 @@ namespace Cocoa.Lib.Diagnostics
                 }
                 catch (Exception exception)
                 {
-                    Log.Error($"[CrashReporter] CrashDetected 구독자에서 예외 발생: {exception}", LogColor.Red);
+                    Log.Error($"[CrashReporter] CrashDetected 구독자에서 예외 발생: {exception}");
                 }
             }
         }
@@ -987,7 +987,7 @@ namespace Cocoa.Lib.Diagnostics
             }
             catch (Exception exception)
             {
-                Log.Warning($"[CrashReporter] 멈춤 감시 스레드를 시작하지 못했습니다: {exception.Message}", LogColor.Yellow);
+                Log.Warning($"[CrashReporter] 멈춤 감시 스레드를 시작하지 못했습니다: {exception.Message}");
                 _watchdog = null;
             }
         }
@@ -1120,7 +1120,7 @@ namespace Cocoa.Lib.Diagnostics
             }
             catch (Exception exception)
             {
-                Log.Warning($"[CrashReporter] '{source}' 보존 실패: {exception.Message}", LogColor.Yellow);
+                Log.Warning($"[CrashReporter] '{source}' 보존 실패: {exception.Message}");
             }
         }
 
@@ -1135,7 +1135,7 @@ namespace Cocoa.Lib.Diagnostics
             }
             catch (Exception exception)
             {
-                Log.Warning($"[CrashReporter] '{path}' 삭제 실패.\n{exception}", LogColor.Yellow);
+                Log.Warning($"[CrashReporter] '{path}' 삭제 실패.\n{exception}");
             }
         }
 

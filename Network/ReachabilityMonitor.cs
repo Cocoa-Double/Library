@@ -147,7 +147,7 @@ namespace Cocoa.Lib.Network
             }
             catch (Exception e)
             {
-                Log.Warning($"[ReachabilityMonitor] 확인 요청을 만들지 못했습니다: {e.Message}", LogColor.Yellow);
+                Log.Warning($"[ReachabilityMonitor] 확인 요청을 만들지 못했습니다: {e.Message}");
             }
 
             //== 결과를 알리기 전에 비워 둡니다. 결과를 받은 쪽이 바로 다시 확인해도 새 요청을 시작할 수 있습니다.
@@ -198,7 +198,7 @@ namespace Cocoa.Lib.Network
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"[ReachabilityMonitor] Changed 구독자에서 예외 발생: {e}", LogColor.Red);
+                    Log.Error($"[ReachabilityMonitor] Changed 구독자에서 예외 발생: {e}");
                 }
             }
         }

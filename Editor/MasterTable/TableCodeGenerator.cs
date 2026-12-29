@@ -439,7 +439,7 @@ namespace Cocoa.Lib.Editor.MasterTable
                 //== "A B" 와 "A-B" 는 정제 후 둘 다 "A_B" 가 됩니다. 서로 다른 기획 값이 한 멤버로 합쳐지는 것을 드러냅니다.
                 if (firstSource != trimmed)
                 {
-                    Log.Warning($"[TableGen] enum {enumTypeName} 에서 '{firstSource}' 와 '{trimmed}' 가 같은 멤버 {member} 로 합쳐집니다.", LogColor.Yellow);
+                    Log.Warning($"[TableGen] enum {enumTypeName} 에서 '{firstSource}' 와 '{trimmed}' 가 같은 멤버 {member} 로 합쳐집니다.");
                 }
             }
 

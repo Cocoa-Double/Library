@@ -144,7 +144,7 @@ namespace Cocoa.Lib.Security
             LastDetection = new CheatDetection(_name, amount, detail, DateTime.UtcNow);
             Stop();
 
-            Log.Warning($"[{_name}] 치트 감지: {detail}", LogColor.Yellow);
+            Log.Warning($"[{_name}] 치트 감지: {detail}");
             InvokeSafely(_detected, LastDetection, nameof(Detected));
         }
 
@@ -165,7 +165,7 @@ namespace Cocoa.Lib.Security
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"[{_name}] {eventName} 구독자에서 예외 발생: {e}", LogColor.Red);
+                    Log.Error($"[{_name}] {eventName} 구독자에서 예외 발생: {e}");
                 }
             }
         }

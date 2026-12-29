@@ -171,14 +171,14 @@ namespace Cocoa.Lib.Sound
 
             if (_recordByKey.ContainsKey(addressableKey) || _pendingKeys.Contains(addressableKey))
             {
-                Log.Warning($"[AddressableSoundLoader] '{addressableKey}' 는 이미 로드했거나 로드 중이라 건너뜁니다.", LogColor.Yellow);
+                Log.Warning($"[AddressableSoundLoader] '{addressableKey}' 는 이미 로드했거나 로드 중이라 건너뜁니다.");
                 return false;
             }
 
             //== 어차피 등록이 거부될 ID 라면 로드부터 하지 않습니다.
             if (_soundManager.IsClipRegistered(clipId))
             {
-                Log.Warning($"[AddressableSoundLoader] '{clipId}' 는 SoundManager 에 이미 등록되어 '{addressableKey}' 로드를 건너뜁니다.", LogColor.Yellow);
+                Log.Warning($"[AddressableSoundLoader] '{clipId}' 는 SoundManager 에 이미 등록되어 '{addressableKey}' 로드를 건너뜁니다.");
                 return false;
             }
 
@@ -262,7 +262,7 @@ namespace Cocoa.Lib.Sound
             //== 중복 검사는 로드 전에 합니다. 로드 후에 거부하면 방금 잡은 라벨 참조가 그대로 남습니다.
             if (_recordByLabel.ContainsKey(label) || _pendingLabels.Contains(label))
             {
-                Log.Warning($"[AddressableSoundLoader] 라벨 '{label}' 은 이미 로드했거나 로드 중이라 건너뜁니다.", LogColor.Yellow);
+                Log.Warning($"[AddressableSoundLoader] 라벨 '{label}' 은 이미 로드했거나 로드 중이라 건너뜁니다.");
                 return 0;
             }
 
@@ -310,7 +310,7 @@ namespace Cocoa.Lib.Sound
 
             if (clipIds.Count == 0)
             {
-                Log.Warning($"[AddressableSoundLoader] 라벨 '{label}' 에서 등록한 클립이 없어 바로 해제합니다.", LogColor.Yellow);
+                Log.Warning($"[AddressableSoundLoader] 라벨 '{label}' 에서 등록한 클립이 없어 바로 해제합니다.");
                 _assetLoader.ReleaseByLabel<AudioClip>(label);
                 return 0;
             }
@@ -405,7 +405,7 @@ namespace Cocoa.Lib.Sound
                 return true;
             }
 
-            Log.Warning("[AddressableSoundLoader] SoundManager 가 파괴되어 로드하지 않습니다.", LogColor.Yellow);
+            Log.Warning("[AddressableSoundLoader] SoundManager 가 파괴되어 로드하지 않습니다.");
             return false;
         }
 

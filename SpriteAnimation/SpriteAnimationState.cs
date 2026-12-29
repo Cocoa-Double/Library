@@ -592,7 +592,7 @@ namespace Cocoa.Lib.SpriteAnimation
             //== 콜백 안에서 Update 하면 방금 Play 한 재생이 핸들을 돌려주기도 전에 시작해 이어 건 콜백이 첫 이벤트를 놓칩니다.
             if (_isUpdating || _callbackDepth > 0)
             {
-                Log.Warning("[SpriteAnimation] 콜백 안에서 Update 를 다시 불러 무시합니다.", LogColor.Yellow);
+                Log.Warning("[SpriteAnimation] 콜백 안에서 Update 를 다시 불러 무시합니다.");
                 return;
             }
 
@@ -1020,7 +1020,7 @@ namespace Cocoa.Lib.SpriteAnimation
 
             if (trackIndex < 0 || trackIndex >= MaxTracks)
             {
-                Log.Warning($"[SpriteAnimation] 트랙 {trackIndex} 는 쓸 수 없습니다(0~{MaxTracks - 1}). '{animationName}' 을 재생하지 않습니다.", LogColor.Yellow);
+                Log.Warning($"[SpriteAnimation] 트랙 {trackIndex} 는 쓸 수 없습니다(0~{MaxTracks - 1}). '{animationName}' 을 재생하지 않습니다.");
                 Resolve(entry, SpritePlayResult.AnimationNotFound);
                 return new SpriteAnimHandle(this, entry.Id);
             }
@@ -1029,7 +1029,7 @@ namespace Cocoa.Lib.SpriteAnimation
             if (entry.Clip == null)
             {
                 string sheetName = _sheet != null ? _sheet.name : "(시트 없음)";
-                Log.Warning($"[SpriteAnimation] '{sheetName}' 에 애니메이션 '{animationName}' 이 없거나 프레임이 비어 있습니다.", LogColor.Yellow);
+                Log.Warning($"[SpriteAnimation] '{sheetName}' 에 애니메이션 '{animationName}' 이 없거나 프레임이 비어 있습니다.");
                 Resolve(entry, SpritePlayResult.AnimationNotFound);
                 return new SpriteAnimHandle(this, entry.Id);
             }
@@ -1482,7 +1482,7 @@ namespace Cocoa.Lib.SpriteAnimation
             }
             catch (Exception exception)
             {
-                Log.Error($"[SpriteAnimation] owner 술어에서 예외 발생: {exception}", LogColor.Red);
+                Log.Error($"[SpriteAnimation] owner 술어에서 예외 발생: {exception}");
                 return false;
             }
             finally
@@ -1642,7 +1642,7 @@ namespace Cocoa.Lib.SpriteAnimation
         {
             if (_sheet != null && !_sheet.HasEvent(entry.ClipName, eventName))
             {
-                Log.Warning($"[SpriteAnimation] 애니메이션 '{entry.ClipName}' 에 이벤트 '{eventName}' 이 없습니다. 콜백이 호출되지 않습니다.", LogColor.Yellow);
+                Log.Warning($"[SpriteAnimation] 애니메이션 '{entry.ClipName}' 에 이벤트 '{eventName}' 이 없습니다. 콜백이 호출되지 않습니다.");
             }
         }
 
@@ -1659,7 +1659,7 @@ namespace Cocoa.Lib.SpriteAnimation
                 }
                 catch (Exception exception)
                 {
-                    Log.Error($"[SpriteAnimation] 콜백에서 예외 발생: {exception}", LogColor.Red);
+                    Log.Error($"[SpriteAnimation] 콜백에서 예외 발생: {exception}");
                 }
                 finally
                 {
@@ -1681,7 +1681,7 @@ namespace Cocoa.Lib.SpriteAnimation
                 }
                 catch (Exception exception)
                 {
-                    Log.Error($"[SpriteAnimation] 콜백에서 예외 발생: {exception}", LogColor.Red);
+                    Log.Error($"[SpriteAnimation] 콜백에서 예외 발생: {exception}");
                 }
                 finally
                 {
@@ -1714,7 +1714,7 @@ namespace Cocoa.Lib.SpriteAnimation
                 }
                 catch (Exception exception)
                 {
-                    Log.Error($"[SpriteAnimation] 콜백에서 예외 발생: {exception}", LogColor.Red);
+                    Log.Error($"[SpriteAnimation] 콜백에서 예외 발생: {exception}");
                 }
                 finally
                 {
@@ -1732,7 +1732,7 @@ namespace Cocoa.Lib.SpriteAnimation
             }
             catch (Exception exception)
             {
-                Log.Error($"[SpriteAnimation] 콜백에서 예외 발생: {exception}", LogColor.Red);
+                Log.Error($"[SpriteAnimation] 콜백에서 예외 발생: {exception}");
             }
             finally
             {
@@ -1749,7 +1749,7 @@ namespace Cocoa.Lib.SpriteAnimation
             }
             catch (Exception exception)
             {
-                Log.Error($"[SpriteAnimation] 콜백에서 예외 발생: {exception}", LogColor.Red);
+                Log.Error($"[SpriteAnimation] 콜백에서 예외 발생: {exception}");
             }
             finally
             {

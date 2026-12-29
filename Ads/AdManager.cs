@@ -349,7 +349,7 @@ namespace Cocoa.Lib.Ads
 
                     if (!succeeded)
                     {
-                        Log.Warning($"[AdManager] {provider.Name} 초기화 실패. 다음 공급자로 넘어갑니다.", LogColor.Yellow);
+                        Log.Warning($"[AdManager] {provider.Name} 초기화 실패. 다음 공급자로 넘어갑니다.");
                     }
                 }
                 catch (OperationCanceledException)
@@ -358,7 +358,7 @@ namespace Cocoa.Lib.Ads
                 }
                 catch (Exception exception)
                 {
-                    Log.Error($"[AdManager] {provider.Name} 초기화 중 예외 발생.\n{exception}", LogColor.Red);
+                    Log.Error($"[AdManager] {provider.Name} 초기화 중 예외 발생.\n{exception}");
                 }
             }
 
@@ -443,7 +443,7 @@ namespace Cocoa.Lib.Ads
             }
             catch (Exception exception)
             {
-                Log.Error($"[AdManager] '{placement}' 광고를 보여 주는 중 예외 발생.\n{exception}", LogColor.Red);
+                Log.Error($"[AdManager] '{placement}' 광고를 보여 주는 중 예외 발생.\n{exception}");
                 return Complete(new AdResult(AdShowStatus.Failed, format, placement));
             }
             finally
@@ -478,7 +478,7 @@ namespace Cocoa.Lib.Ads
                     return status;
                 }
 
-                Log.Warning($"[AdManager] {provider.Name} 가 '{placement}' 광고 결과를 {ShowTimeout.TotalSeconds:F0}초 안에 알리지 않았습니다.", LogColor.Yellow);
+                Log.Warning($"[AdManager] {provider.Name} 가 '{placement}' 광고 결과를 {ShowTimeout.TotalSeconds:F0}초 안에 알리지 않았습니다.");
                 return AdShowStatus.Timeout;
             }
         }
@@ -555,7 +555,7 @@ namespace Cocoa.Lib.Ads
                 }
                 catch (Exception exception)
                 {
-                    Log.Warning($"[AdManager] {provider.Name} 준비 상태 확인 실패: {exception.Message}", LogColor.Yellow);
+                    Log.Warning($"[AdManager] {provider.Name} 준비 상태 확인 실패: {exception.Message}");
                 }
             }
 
@@ -576,7 +576,7 @@ namespace Cocoa.Lib.Ads
                 }
                 catch (Exception exception)
                 {
-                    Log.Warning($"[AdManager] {provider.Name} 로드 요청 실패: {exception.Message}", LogColor.Yellow);
+                    Log.Warning($"[AdManager] {provider.Name} 로드 요청 실패: {exception.Message}");
                 }
             }
         }
@@ -597,7 +597,7 @@ namespace Cocoa.Lib.Ads
                     }
                     catch (Exception exception)
                     {
-                        Log.Error($"[AdManager] AdCompleted 구독자에서 예외 발생: {exception}", LogColor.Red);
+                        Log.Error($"[AdManager] AdCompleted 구독자에서 예외 발생: {exception}");
                     }
                 }
             }
@@ -622,7 +622,7 @@ namespace Cocoa.Lib.Ads
                 }
                 catch (Exception exception)
                 {
-                    Log.Error($"[AdManager] AdShowing 구독자에서 예외 발생: {exception}", LogColor.Red);
+                    Log.Error($"[AdManager] AdShowing 구독자에서 예외 발생: {exception}");
                 }
             }
         }
@@ -644,7 +644,7 @@ namespace Cocoa.Lib.Ads
                 }
                 catch (Exception exception)
                 {
-                    Log.Error($"[AdManager] RevenuePaid 구독자에서 예외 발생: {exception}", LogColor.Red);
+                    Log.Error($"[AdManager] RevenuePaid 구독자에서 예외 발생: {exception}");
                 }
             }
         }
@@ -670,7 +670,7 @@ namespace Cocoa.Lib.Ads
             }
             catch (Exception exception)
             {
-                Log.Warning($"[AdManager] 시각 공급자에서 예외 발생, 기기 시계를 씁니다: {exception.Message}", LogColor.Yellow);
+                Log.Warning($"[AdManager] 시각 공급자에서 예외 발생, 기기 시계를 씁니다: {exception.Message}");
             }
 
             nowUnixMs = new DateTimeOffset(nowUtc).ToUnixTimeMilliseconds();
@@ -729,7 +729,7 @@ namespace Cocoa.Lib.Ads
             }
             catch (Exception exception)
             {
-                Log.Warning($"[AdManager] 대기 시간 기록을 읽지 못해 비웁니다: {exception.Message}", LogColor.Yellow);
+                Log.Warning($"[AdManager] 대기 시간 기록을 읽지 못해 비웁니다: {exception.Message}");
                 _lastShownUnixMsByPlacement.Clear();
             }
         }
@@ -770,7 +770,7 @@ namespace Cocoa.Lib.Ads
             }
             catch (Exception exception)
             {
-                Log.Warning($"[AdManager] 대기 시간 기록 저장 실패: {exception.Message}", LogColor.Yellow);
+                Log.Warning($"[AdManager] 대기 시간 기록 저장 실패: {exception.Message}");
             }
         }
 

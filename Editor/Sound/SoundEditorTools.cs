@@ -119,7 +119,7 @@ namespace Cocoa.Lib.Editor.Sound
             string parent = NormalizePath(parentFolder);
             if (!AssetDatabase.IsValidFolder(parent))
             {
-                Log.Warning($"[SoundEditorTools] '{parent}' 는 유효한 폴더가 아닙니다.", LogColor.Yellow);
+                Log.Warning($"[SoundEditorTools] '{parent}' 는 유효한 폴더가 아닙니다.");
                 return null;
             }
 
@@ -262,7 +262,7 @@ namespace Cocoa.Lib.Editor.Sound
             string error = AssetDatabase.MoveAsset(currentPath, newPath);
             if (!string.IsNullOrEmpty(error))
             {
-                Log.Error($"[SoundEditorTools] '{currentPath}' 이동 실패: {error}", LogColor.Red);
+                Log.Error($"[SoundEditorTools] '{currentPath}' 이동 실패: {error}");
                 return false;
             }
 

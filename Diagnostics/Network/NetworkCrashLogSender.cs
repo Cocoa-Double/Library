@@ -132,7 +132,7 @@ namespace Cocoa.Lib.Diagnostics
             }
             catch (Exception exception)
             {
-                Log.Error($"[NetworkCrashLogSender] 보고서 {report.ReportId} 전송 중 예외 발생.\n{exception}", LogColor.Red);
+                Log.Error($"[NetworkCrashLogSender] 보고서 {report.ReportId} 전송 중 예외 발생.\n{exception}");
             }
 
             onCompleted?.Invoke(isSuccess);

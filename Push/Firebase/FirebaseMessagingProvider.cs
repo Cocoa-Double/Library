@@ -44,7 +44,7 @@ namespace Cocoa.Lib.Push
             DependencyStatus status = await FirebaseApp.CheckAndFixDependenciesAsync().AsUniTask();
             if (status != DependencyStatus.Available)
             {
-                Log.Error($"[FirebaseMessagingProvider] Firebase 의존성을 해결하지 못했습니다: {status}", LogColor.Red);
+                Log.Error($"[FirebaseMessagingProvider] Firebase 의존성을 해결하지 못했습니다: {status}");
                 return false;
             }
 
@@ -72,7 +72,7 @@ namespace Cocoa.Lib.Push
             catch (Exception e)
             {
                 //== 예외는 사용자의 거부가 아니므로 Denied 가 아니라 Unknown 입니다.
-                Log.Warning($"[FirebaseMessagingProvider] 권한 요청 중 예외 발생: {e.Message}", LogColor.Yellow);
+                Log.Warning($"[FirebaseMessagingProvider] 권한 요청 중 예외 발생: {e.Message}");
                 return PushPermissionStatus.Unknown;
             }
         }
@@ -136,7 +136,7 @@ namespace Cocoa.Lib.Push
             catch (Exception e)
             {
                 string action = subscribe ? "구독" : "구독 해제";
-                Log.Error($"[FirebaseMessagingProvider] '{topic}' {action} 실패: {e.Message}", LogColor.Red);
+                Log.Error($"[FirebaseMessagingProvider] '{topic}' {action} 실패: {e.Message}");
                 return TopicResult.ProviderError;
             }
         }

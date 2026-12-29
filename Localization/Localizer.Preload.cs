@@ -513,7 +513,7 @@ namespace Cocoa.Lib.Localization
             }
 
             _warnedNotReady = true;
-            Log.Warning($"{LogTag} 초기화 전에 조회했습니다. 키를 그대로 돌려줍니다. InitializeAsync 가 끝난 뒤(IsReady) 조회하세요.", LogColor.Yellow);
+            Log.Warning($"{LogTag} 초기화 전에 조회했습니다. 키를 그대로 돌려줍니다. InitializeAsync 가 끝난 뒤(IsReady) 조회하세요.");
         }
 
         [Conditional("UNITY_EDITOR")]
@@ -523,7 +523,7 @@ namespace Cocoa.Lib.Localization
             string name = table ?? "null";
             if (_warnedTables.Add(name))
             {
-                Log.Warning($"{LogTag} 미리 읽지 않은 테이블입니다: '{name}'. LocalizationOptions.PreloadTables 에 추가하세요. 키를 그대로 돌려줍니다.", LogColor.Yellow);
+                Log.Warning($"{LogTag} 미리 읽지 않은 테이블입니다: '{name}'. LocalizationOptions.PreloadTables 에 추가하세요. 키를 그대로 돌려줍니다.");
             }
         }
 
@@ -538,7 +538,7 @@ namespace Cocoa.Lib.Localization
 
             LanguageSnapshot snapshot = _active;
             string location = snapshot != null && snapshot.HasFallback ? $"현재 언어({_currentCode})와 대체 언어 모두에" : $"현재 언어({_currentCode})에";
-            Log.Warning($"{LogTag} '{table}' 테이블에 '{key}' 가 {location} 없습니다. 키를 그대로 돌려줍니다.", LogColor.Yellow);
+            Log.Warning($"{LogTag} '{table}' 테이블에 '{key}' 가 {location} 없습니다. 키를 그대로 돌려줍니다.");
         }
 
         [Conditional("UNITY_EDITOR")]
@@ -547,7 +547,7 @@ namespace Cocoa.Lib.Localization
         {
             if (_warnedTableGuids.Add(guid))
             {
-                Log.Warning($"{LogTag} 미리 읽지 않은 테이블입니다(GUID {guid}). LocalizationOptions.PreloadTables 에 추가하세요.", LogColor.Yellow);
+                Log.Warning($"{LogTag} 미리 읽지 않은 테이블입니다(GUID {guid}). LocalizationOptions.PreloadTables 에 추가하세요.");
             }
         }
 
@@ -565,7 +565,7 @@ namespace Cocoa.Lib.Localization
 
             if (entry.ReferenceType == TableEntryReference.Type.Id && _warnedIds.Add((data.Name, entry.KeyId)))
             {
-                Log.Warning($"{LogTag} '{data.Name}' 테이블에 키 ID {entry.KeyId} 항목이 없습니다.", LogColor.Yellow);
+                Log.Warning($"{LogTag} '{data.Name}' 테이블에 키 ID {entry.KeyId} 항목이 없습니다.");
             }
         }
 
@@ -575,7 +575,7 @@ namespace Cocoa.Lib.Localization
         {
             if (_warnedFormats.Add((table, key)))
             {
-                Log.Warning($"{LogTag} '{table}/{key}' 서식 적용 실패, 원문을 돌려줍니다: {message}", LogColor.Yellow);
+                Log.Warning($"{LogTag} '{table}/{key}' 서식 적용 실패, 원문을 돌려줍니다: {message}");
             }
         }
 
@@ -652,7 +652,7 @@ namespace Cocoa.Lib.Localization
                     StringTable secondary = fallback != null ? GetLoadedTable(handles[primaryIndex + 1], names[i], fallback) : null;
                     if (primary == null && secondary == null)
                     {
-                        Log.Warning($"{LogTag} '{names[i]}' 테이블을 현재 언어({locale.Identifier.Code})에서도 대체 언어에서도 읽지 못했습니다.", LogColor.Yellow);
+                        Log.Warning($"{LogTag} '{names[i]}' 테이블을 현재 언어({locale.Identifier.Code})에서도 대체 언어에서도 읽지 못했습니다.");
                         continue;
                     }
 
@@ -799,7 +799,7 @@ namespace Cocoa.Lib.Localization
             }
             catch (Exception e)
             {
-                Log.Error($"{LogTag} 문자열 테이블 목록 요청 실패({locale.Identifier.Code}): {e}", LogColor.Red);
+                Log.Error($"{LogTag} 문자열 테이블 목록 요청 실패({locale.Identifier.Code}): {e}");
                 return;
             }
 
@@ -856,7 +856,7 @@ namespace Cocoa.Lib.Localization
             }
             catch (Exception e)
             {
-                Log.Error($"{LogTag} '{tableName}' 테이블 요청 실패({locale.Identifier.Code}): {e}", LogColor.Red);
+                Log.Error($"{LogTag} '{tableName}' 테이블 요청 실패({locale.Identifier.Code}): {e}");
                 return default;
             }
         }
@@ -909,7 +909,7 @@ namespace Cocoa.Lib.Localization
 
             if (handle.Status != AsyncOperationStatus.Succeeded)
             {
-                Log.Warning($"{LogTag} '{tableName}' 테이블 적재 실패({locale.Identifier.Code}): {handle.OperationException}", LogColor.Yellow);
+                Log.Warning($"{LogTag} '{tableName}' 테이블 적재 실패({locale.Identifier.Code}): {handle.OperationException}");
                 return null;
             }
 

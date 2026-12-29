@@ -137,14 +137,14 @@ namespace Cocoa.Lib.UI
         {
             if (ui == null)
             {
-                Log.Warning("[UIStack] null UI 는 등록할 수 없습니다.", LogColor.Yellow);
+                Log.Warning("[UIStack] null UI 는 등록할 수 없습니다.");
                 return;
             }
 
             List<IUI> stack = GetStack(layer);
             if (stack == null)
             {
-                Log.Error($"[UIStack] 정의되지 않은 레이어입니다. (layer: {(int)layer})", LogColor.Red);
+                Log.Error($"[UIStack] 정의되지 않은 레이어입니다. (layer: {(int)layer})");
                 return;
             }
 
@@ -238,7 +238,7 @@ namespace Cocoa.Lib.UI
                 //== 그 상태로 두면 Back 이 영영 진행되지 않으므로 여기서 직접 정리합니다.
                 if (_layerByUI.ContainsKey(top))
                 {
-                    Log.Warning($"[UIStack] {top.GetType().Name} 의 Hide 가 Close 를 호출하지 않아 직접 제거합니다.", LogColor.Yellow);
+                    Log.Warning($"[UIStack] {top.GetType().Name} 의 Hide 가 Close 를 호출하지 않아 직접 제거합니다.");
                     Close(top);
                 }
 
@@ -263,7 +263,7 @@ namespace Cocoa.Lib.UI
         {
             if (condition == null)
             {
-                Log.Error("[UIStack] null 차단 조건은 등록할 수 없습니다.", LogColor.Red);
+                Log.Error("[UIStack] null 차단 조건은 등록할 수 없습니다.");
                 return;
             }
 
@@ -398,7 +398,7 @@ namespace Cocoa.Lib.UI
                 catch (Exception e)
                 {
                     //== 조건 하나가 던진 예외로 Back 이 통째로 막히지 않도록 막지 않음으로 처리합니다.
-                    Log.Error($"[UIStack] 차단 조건 평가 중 예외 발생: {e}", LogColor.Red);
+                    Log.Error($"[UIStack] 차단 조건 평가 중 예외 발생: {e}");
                     blocked = false;
                 }
 
@@ -443,7 +443,7 @@ namespace Cocoa.Lib.UI
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"[UIStack] {eventName} 구독자에서 예외 발생: {e}", LogColor.Red);
+                    Log.Error($"[UIStack] {eventName} 구독자에서 예외 발생: {e}");
                 }
             }
         }

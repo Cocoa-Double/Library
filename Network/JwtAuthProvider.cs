@@ -208,7 +208,7 @@ namespace Cocoa.Lib.Network
             }
             catch (Exception e)
             {
-                Log.Warning($"[JwtAuthProvider] 토큰 갱신 핸들러에서 예외 발생: {e}", LogColor.Yellow);
+                Log.Warning($"[JwtAuthProvider] 토큰 갱신 핸들러에서 예외 발생: {e}");
                 result = AuthRefreshResult.Fail();
             }
 

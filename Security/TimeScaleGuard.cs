@@ -40,7 +40,7 @@ namespace Cocoa.Lib.Security
         {
             if (float.IsNaN(timeScale) || float.IsInfinity(timeScale) || timeScale < 0f)
             {
-                Log.Error($"[TimeScaleGuard] 잘못된 timeScale: {timeScale}", LogColor.Red);
+                Log.Error($"[TimeScaleGuard] 잘못된 timeScale: {timeScale}");
                 return;
             }
 

@@ -72,7 +72,7 @@ namespace Cocoa.Lib.Editor.MasterTable
             for (int i = 0; i < _entries.Count; i++)
             {
                 Entry entry = _entries[i];
-                Log.Warning($"[TableGen] '{tableName}' 의 {entry.FieldName} 컬럼에서 {entry.Reason} 값 {entry.Count}개를 기본값으로 채웠습니다.{BuildSamples(entry)}", LogColor.Yellow);
+                Log.Warning($"[TableGen] '{tableName}' 의 {entry.FieldName} 컬럼에서 {entry.Reason} 값 {entry.Count}개를 기본값으로 채웠습니다.{BuildSamples(entry)}");
             }
 
             _entryByKey.Clear();

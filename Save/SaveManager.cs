@@ -208,7 +208,7 @@ namespace Cocoa.Lib.Save
         {
             if (string.IsNullOrEmpty(key))
             {
-                Log.Error("[SaveManager] 키가 비어 있습니다.", LogColor.Red);
+                Log.Error("[SaveManager] 키가 비어 있습니다.");
                 return SaveResult.Failed;
             }
 
@@ -220,7 +220,7 @@ namespace Cocoa.Lib.Save
             }
             catch (Exception exception)
             {
-                Log.Error($"[SaveManager] '{key}' 저장 실패.\n{exception}", LogColor.Red);
+                Log.Error($"[SaveManager] '{key}' 저장 실패.\n{exception}");
                 return SaveResult.Failed;
             }
         }
@@ -233,7 +233,7 @@ namespace Cocoa.Lib.Save
         {
             if (string.IsNullOrEmpty(key))
             {
-                Log.Error("[SaveManager] 키가 비어 있습니다.", LogColor.Red);
+                Log.Error("[SaveManager] 키가 비어 있습니다.");
                 return LoadResult<T>.Fail(SaveStatus.Failed);
             }
 
@@ -258,7 +258,7 @@ namespace Cocoa.Lib.Save
                 LoadResult<T> restored = Decode<T>(key, backup);
                 if (restored.IsSuccess)
                 {
-                    Log.Warning($"[SaveManager] '{key}' 가 손상되어 직전 백업에서 복원했습니다.", LogColor.Yellow);
+                    Log.Warning($"[SaveManager] '{key}' 가 손상되어 직전 백업에서 복원했습니다.");
                     return restored;
                 }
             }
@@ -312,7 +312,7 @@ namespace Cocoa.Lib.Save
                 }
                 else
                 {
-                    Log.Warning($"[SaveManager] LoadAll<{typeof(T).Name}>: '{keys[i]}' 를 건너뜁니다 ({loaded.Status}).", LogColor.Yellow);
+                    Log.Warning($"[SaveManager] LoadAll<{typeof(T).Name}>: '{keys[i]}' 를 건너뜁니다 ({loaded.Status}).");
                 }
             }
 
@@ -351,7 +351,7 @@ namespace Cocoa.Lib.Save
         {
             if (string.IsNullOrEmpty(key))
             {
-                Log.Error("[SaveManager] MarkDirty: 키가 비어 있습니다.", LogColor.Red);
+                Log.Error("[SaveManager] MarkDirty: 키가 비어 있습니다.");
                 return;
             }
 
@@ -409,7 +409,7 @@ namespace Cocoa.Lib.Save
                 catch (Exception exception)
                 {
                     //== 직렬화 실패는 다시 시도해도 같은 결과라 보류분에서 뺍니다. 남겨 두면 기록할 때마다 같은 예외가 반복됩니다.
-                    Log.Error($"[SaveManager] '{key}' 직렬화 실패로 자동 저장을 포기합니다.\n{exception}", LogColor.Red);
+                    Log.Error($"[SaveManager] '{key}' 직렬화 실패로 자동 저장을 포기합니다.\n{exception}");
                     _pendingByKey.Remove(key);
                     allWritten = false;
                     continue;
@@ -476,20 +476,20 @@ namespace Cocoa.Lib.Save
             }
             catch (Exception exception)
             {
-                Log.Warning($"[SaveManager] '{key}' 봉투를 해석하지 못했습니다.\n{exception}", LogColor.Yellow);
+                Log.Warning($"[SaveManager] '{key}' 봉투를 해석하지 못했습니다.\n{exception}");
                 return LoadResult<T>.Fail(SaveStatus.Corrupted);
             }
 
             if (envelope == null || envelope.payload == null)
             {
-                Log.Warning($"[SaveManager] '{key}' 봉투가 비어 있습니다.", LogColor.Yellow);
+                Log.Warning($"[SaveManager] '{key}' 봉투가 비어 있습니다.");
                 return LoadResult<T>.Fail(SaveStatus.Corrupted);
             }
 
             //== 더 새 버전의 앱이 쓴 세이브를 옛 형식으로 읽으면 모르는 필드가 버려지고, 그대로 다시 저장하면 데이터가 사라집니다.
             if (envelope.version > _version)
             {
-                Log.Error($"[SaveManager] '{key}' 는 버전 {envelope.version} 세이브라 현재 버전 {_version} 에서 읽지 않습니다.", LogColor.Red);
+                Log.Error($"[SaveManager] '{key}' 는 버전 {envelope.version} 세이브라 현재 버전 {_version} 에서 읽지 않습니다.");
                 return LoadResult<T>.Fail(SaveStatus.UnsupportedVersion);
             }
 
@@ -500,7 +500,7 @@ namespace Cocoa.Lib.Save
                 if (!_migratorByVersion.TryGetValue(current, out migrator))
                 {
                     //== 변환 없이 진행하면 옛 형식이 새 타입에 억지로 들어가 값이 조용히 기본값이 됩니다.
-                    Log.Error($"[SaveManager] '{key}' 의 버전 {current} → {current + 1} 마이그레이터가 없습니다.", LogColor.Red);
+                    Log.Error($"[SaveManager] '{key}' 의 버전 {current} → {current + 1} 마이그레이터가 없습니다.");
                     return LoadResult<T>.Fail(SaveStatus.UnsupportedVersion);
                 }
 
@@ -510,7 +510,7 @@ namespace Cocoa.Lib.Save
                 }
                 catch (Exception exception)
                 {
-                    Log.Error($"[SaveManager] '{key}' 의 버전 {current} → {current + 1} 마이그레이션 실패.\n{exception}", LogColor.Red);
+                    Log.Error($"[SaveManager] '{key}' 의 버전 {current} → {current + 1} 마이그레이션 실패.\n{exception}");
                     return LoadResult<T>.Fail(SaveStatus.Failed);
                 }
             }
@@ -521,7 +521,7 @@ namespace Cocoa.Lib.Save
             }
             catch (Exception exception)
             {
-                Log.Warning($"[SaveManager] '{key}' 본문을 {typeof(T).Name} 으로 해석하지 못했습니다.\n{exception}", LogColor.Yellow);
+                Log.Warning($"[SaveManager] '{key}' 본문을 {typeof(T).Name} 으로 해석하지 못했습니다.\n{exception}");
                 return LoadResult<T>.Fail(SaveStatus.Corrupted);
             }
         }

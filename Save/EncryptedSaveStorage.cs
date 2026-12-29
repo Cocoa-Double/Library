@@ -125,7 +125,7 @@ namespace Cocoa.Lib.Save
         {
             if (!TryGetCipher(_keyProvider, ref _primary, out AuthenticatedCipher cipher))
             {
-                Log.Error($"[EncryptedSaveStorage] 키를 받을 수 없어 '{key}' 를 저장하지 않습니다.", LogColor.Red);
+                Log.Error($"[EncryptedSaveStorage] 키를 받을 수 없어 '{key}' 를 저장하지 않습니다.");
                 return false;
             }
 
@@ -137,7 +137,7 @@ namespace Cocoa.Lib.Save
             catch (Exception exception)
             {
                 //== 평문으로 흘려 저장하지 않습니다. 이번 저장은 실패로 돌려 호출하는 쪽이 다시 시도하게 합니다.
-                Log.Error($"[EncryptedSaveStorage] '{key}' 암호화 실패.\n{exception}", LogColor.Red);
+                Log.Error($"[EncryptedSaveStorage] '{key}' 암호화 실패.\n{exception}");
                 return false;
             }
         }
@@ -152,7 +152,7 @@ namespace Cocoa.Lib.Save
 
             if (!TryGetCipher(_keyProvider, ref _primary, out AuthenticatedCipher cipher))
             {
-                Log.Error($"[EncryptedSaveStorage] 키를 받을 수 없어 '{key}' 를 읽지 않습니다.", LogColor.Red);
+                Log.Error($"[EncryptedSaveStorage] 키를 받을 수 없어 '{key}' 를 읽지 않습니다.");
                 return false;
             }
 
@@ -164,12 +164,12 @@ namespace Cocoa.Lib.Save
             ISaveBackupStorage backupStorage = _inner as ISaveBackupStorage;
             if (backupStorage != null && backupStorage.TryReadBackup(key, out string backup) && backup != raw && TryOpenAny(cipher, key, backup, out data))
             {
-                Log.Warning($"[EncryptedSaveStorage] '{key}' 본 데이터가 서명과 맞지 않아 백업에서 읽었습니다.", LogColor.Yellow);
+                Log.Warning($"[EncryptedSaveStorage] '{key}' 본 데이터가 서명과 맞지 않아 백업에서 읽었습니다.");
                 return true;
             }
 
             data = null;
-            Log.Error($"[EncryptedSaveStorage] '{key}' 가 서명과 맞지 않습니다. 조작, 손상, 다른 계정의 파일 중 하나입니다.", LogColor.Red);
+            Log.Error($"[EncryptedSaveStorage] '{key}' 가 서명과 맞지 않습니다. 조작, 손상, 다른 계정의 파일 중 하나입니다.");
             RaiseIntegrityFailed(key);
             return false;
         }
@@ -215,7 +215,7 @@ namespace Cocoa.Lib.Save
 
             if (_fallbackKeyProvider != null && TryGetCipher(_fallbackKeyProvider, ref _fallback, out AuthenticatedCipher fallback) && TryOpen(fallback, key, raw, out data))
             {
-                Log.Warning($"[EncryptedSaveStorage] '{key}' 를 이전 키로 열었습니다. 다음 저장부터 현재 키로 암호화합니다.", LogColor.Yellow);
+                Log.Warning($"[EncryptedSaveStorage] '{key}' 를 이전 키로 열었습니다. 다음 저장부터 현재 키로 암호화합니다.");
                 return true;
             }
 
@@ -266,7 +266,7 @@ namespace Cocoa.Lib.Save
             }
             catch (Exception exception)
             {
-                Log.Error($"[EncryptedSaveStorage] 키 공급자에서 예외 발생.\n{exception}", LogColor.Red);
+                Log.Error($"[EncryptedSaveStorage] 키 공급자에서 예외 발생.\n{exception}");
                 return false;
             }
 
@@ -279,7 +279,7 @@ namespace Cocoa.Lib.Save
                 }
                 catch (ArgumentException exception)
                 {
-                    Log.Error($"[EncryptedSaveStorage] 쓸 수 없는 키입니다. {exception.Message}", LogColor.Red);
+                    Log.Error($"[EncryptedSaveStorage] 쓸 수 없는 키입니다. {exception.Message}");
                     slot = null;
                     return false;
                 }
@@ -306,7 +306,7 @@ namespace Cocoa.Lib.Save
                 }
                 catch (Exception exception)
                 {
-                    Log.Error($"[EncryptedSaveStorage] IntegrityFailed 구독자에서 예외 발생: {exception}", LogColor.Red);
+                    Log.Error($"[EncryptedSaveStorage] IntegrityFailed 구독자에서 예외 발생: {exception}");
                 }
             }
         }

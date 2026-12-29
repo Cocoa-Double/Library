@@ -222,7 +222,7 @@ namespace Cocoa.Lib.Editor.MasterTable
             }
 
             //== 접두사 표에 없는 타입입니다. 헤더 규칙이 늘어났는데 여기가 따라오지 않은 상황입니다.
-            Log.Error($"[TableGen] 지원하지 않는 필드 타입입니다: {type.Name} ({fieldName} 컬럼)", LogColor.Red);
+            Log.Error($"[TableGen] 지원하지 않는 필드 타입입니다: {type.Name} ({fieldName} 컬럼)");
             return Activator.CreateInstance(type);
         }
 
@@ -266,7 +266,7 @@ namespace Cocoa.Lib.Editor.MasterTable
                 return;
             }
 
-            Log.Warning($"[TableGen] {fieldName} 컬럼의 {reason} 값 '{text}' 을 기본값으로 채웠습니다.", LogColor.Yellow);
+            Log.Warning($"[TableGen] {fieldName} 컬럼의 {reason} 값 '{text}' 을 기본값으로 채웠습니다.");
         }
 
         #endregion

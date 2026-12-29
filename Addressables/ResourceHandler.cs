@@ -248,7 +248,7 @@ namespace Cocoa.Lib.Assets
             }
             catch (Exception e)
             {
-                Log.Error($"[ResourceHandler] '{key}' 의 onLoaded 콜백에서 예외 발생: {e}", LogColor.Red);
+                Log.Error($"[ResourceHandler] '{key}' 의 onLoaded 콜백에서 예외 발생: {e}");
             }
         }
 
@@ -301,7 +301,7 @@ namespace Cocoa.Lib.Assets
             }
             catch (Exception e)
             {
-                Log.Error($"[ResourceHandler] '{key}' 의 onInstantiated 콜백에서 예외 발생: {e}", LogColor.Red);
+                Log.Error($"[ResourceHandler] '{key}' 의 onInstantiated 콜백에서 예외 발생: {e}");
             }
         }
 
@@ -342,7 +342,7 @@ namespace Cocoa.Lib.Assets
             }
             catch (Exception e)
             {
-                Log.Error($"[ResourceHandler] '{key}' 의 onInstantiated 콜백에서 예외 발생: {e}", LogColor.Red);
+                Log.Error($"[ResourceHandler] '{key}' 의 onInstantiated 콜백에서 예외 발생: {e}");
             }
         }
 
@@ -353,7 +353,7 @@ namespace Cocoa.Lib.Assets
             {
                 if (logWhenUnhandled)
                 {
-                    Log.Error($"[ResourceHandler] '{key}' 요청 실패: {exception.Message}", LogColor.Red);
+                    Log.Error($"[ResourceHandler] '{key}' 요청 실패: {exception.Message}");
                 }
 
                 return;
@@ -365,7 +365,7 @@ namespace Cocoa.Lib.Assets
             }
             catch (Exception e)
             {
-                Log.Error($"[ResourceHandler] '{key}' 의 onFailed 콜백에서 예외 발생: {e}", LogColor.Red);
+                Log.Error($"[ResourceHandler] '{key}' 의 onFailed 콜백에서 예외 발생: {e}");
             }
         }
 

@@ -183,7 +183,7 @@ namespace Cocoa.Lib.Assets
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"[AssetGroupManager] '{group}' 그룹의 '{tracked.Key}' 해제 실패: {e}", LogColor.Red);
+                    Log.Error($"[AssetGroupManager] '{group}' 그룹의 '{tracked.Key}' 해제 실패: {e}");
                 }
             }
 
@@ -380,7 +380,7 @@ namespace Cocoa.Lib.Assets
             }
             catch (Exception e)
             {
-                Log.Error($"[AssetGroupManager] '{key}' 콜백에서 예외 발생: {e}", LogColor.Red);
+                Log.Error($"[AssetGroupManager] '{key}' 콜백에서 예외 발생: {e}");
             }
         }
 
@@ -391,7 +391,7 @@ namespace Cocoa.Lib.Assets
             {
                 if (logWhenUnhandled)
                 {
-                    Log.Error($"[AssetGroupManager] '{key}' 요청 실패: {exception.Message}", LogColor.Red);
+                    Log.Error($"[AssetGroupManager] '{key}' 요청 실패: {exception.Message}");
                 }
 
                 return;
@@ -403,7 +403,7 @@ namespace Cocoa.Lib.Assets
             }
             catch (Exception e)
             {
-                Log.Error($"[AssetGroupManager] '{key}' 의 onFailed 콜백에서 예외 발생: {e}", LogColor.Red);
+                Log.Error($"[AssetGroupManager] '{key}' 의 onFailed 콜백에서 예외 발생: {e}");
             }
         }
 

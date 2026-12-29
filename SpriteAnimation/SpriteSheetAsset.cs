@@ -384,7 +384,7 @@ namespace Cocoa.Lib.SpriteAnimation
         private void WarnMissingFrame(SpriteClip clip, SpriteClipFrame source)
         {
             string frameName = source != null ? source.frame : "(비어 있음)";
-            Log.Warning($"[SpriteSheet] '{name}' 의 애니메이션 '{clip.name}' 이 시트에 없는 프레임 '{frameName}' 을 씁니다. 그 칸은 비어 보입니다.", LogColor.Yellow);
+            Log.Warning($"[SpriteSheet] '{name}' 의 애니메이션 '{clip.name}' 이 시트에 없는 프레임 '{frameName}' 을 씁니다. 그 칸은 비어 보입니다.");
         }
 
         #endregion

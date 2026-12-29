@@ -101,7 +101,7 @@ namespace Cocoa.Lib.Security
                 handlers = _detected;
             }
 
-            Log.Warning($"[TamperDetector] 메모리 변조 감지: {info}", LogColor.Yellow);
+            Log.Warning($"[TamperDetector] 메모리 변조 감지: {info}");
 
             if (handlers == null)
             {
@@ -118,7 +118,7 @@ namespace Cocoa.Lib.Security
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"[TamperDetector] Detected 구독자에서 예외 발생: {e}", LogColor.Red);
+                    Log.Error($"[TamperDetector] Detected 구독자에서 예외 발생: {e}");
                 }
             }
         }

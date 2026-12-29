@@ -142,7 +142,7 @@ namespace Cocoa.Lib.Util
 
             if (_recordByKey.ContainsKey(key) || _pendingKeys.Contains(key))
             {
-                Log.Warning($"[FactoryLoader<{typeof(T).Name}>] '{key}' 는 이미 로드했거나 로드 중이라 건너뜁니다.", LogColor.Yellow);
+                Log.Warning($"[FactoryLoader<{typeof(T).Name}>] '{key}' 는 이미 로드했거나 로드 중이라 건너뜁니다.");
                 return false;
             }
 
@@ -210,7 +210,7 @@ namespace Cocoa.Lib.Util
 
             if (skippedCount > 0)
             {
-                Log.Warning($"[FactoryLoader<{typeof(T).Name}>] 중복이거나 이미 로드했거나 로드 중인 키 {skippedCount} 개를 건너뜁니다.", LogColor.Yellow);
+                Log.Warning($"[FactoryLoader<{typeof(T).Name}>] 중복이거나 이미 로드했거나 로드 중인 키 {skippedCount} 개를 건너뜁니다.");
             }
 
             if (uniqueKeys.Count == 0)
@@ -269,7 +269,7 @@ namespace Cocoa.Lib.Util
 
             if (_recordByLabel.ContainsKey(label) || _pendingLabels.Contains(label))
             {
-                Log.Warning($"[FactoryLoader<{typeof(T).Name}>] 라벨 '{label}' 은 이미 로드했거나 로드 중이라 건너뜁니다.", LogColor.Yellow);
+                Log.Warning($"[FactoryLoader<{typeof(T).Name}>] 라벨 '{label}' 은 이미 로드했거나 로드 중이라 건너뜁니다.");
                 return 0;
             }
 
@@ -310,7 +310,7 @@ namespace Cocoa.Lib.Util
             //== 성공한 라벨 로드는 항목이 0 개여도 참조를 하나 잡습니다. 추적하지 않을 거라면 여기서 돌려줘야 합니다.
             if (registered.Count == 0)
             {
-                Log.Warning($"[FactoryLoader<{typeof(T).Name}>] 라벨 '{label}' 에서 등록할 프리팹이 없어 바로 해제합니다.", LogColor.Yellow);
+                Log.Warning($"[FactoryLoader<{typeof(T).Name}>] 라벨 '{label}' 에서 등록할 프리팹이 없어 바로 해제합니다.");
                 _assetLoader.ReleaseByLabel<GameObject>(label);
                 return 0;
             }
@@ -353,7 +353,7 @@ namespace Cocoa.Lib.Util
 
             if (!_factory.IsExist(id))
             {
-                Log.Error($"[FactoryLoader<{typeof(T).Name}>] '{key}' 를 로드했지만 Factory 에 ID '{id}' 가 없습니다. 프리팹의 FactoryObject.ID 를 확인하세요.", LogColor.Red);
+                Log.Error($"[FactoryLoader<{typeof(T).Name}>] '{key}' 를 로드했지만 Factory 에 ID '{id}' 가 없습니다. 프리팹의 FactoryObject.ID 를 확인하세요.");
                 return false;
             }
 
@@ -511,19 +511,19 @@ namespace Cocoa.Lib.Util
             data = prefab.GetComponent<T>();
             if (data == null)
             {
-                Log.Error($"[FactoryLoader<{typeof(T).Name}>] '{source}' 의 프리팹 '{prefab.name}' 에 {typeof(T).Name} 컴포넌트가 없습니다.", LogColor.Red);
+                Log.Error($"[FactoryLoader<{typeof(T).Name}>] '{source}' 의 프리팹 '{prefab.name}' 에 {typeof(T).Name} 컴포넌트가 없습니다.");
                 return false;
             }
 
             if (string.IsNullOrEmpty(data.ID))
             {
-                Log.Error($"[FactoryLoader<{typeof(T).Name}>] '{source}' 의 프리팹 '{prefab.name}' 의 ID 가 비어 있습니다.", LogColor.Red);
+                Log.Error($"[FactoryLoader<{typeof(T).Name}>] '{source}' 의 프리팹 '{prefab.name}' 의 ID 가 비어 있습니다.");
                 return false;
             }
 
             if (_factory.IsExist(data.ID))
             {
-                Log.Warning($"[FactoryLoader<{typeof(T).Name}>] Factory 에 ID '{data.ID}' 가 이미 있어 '{source}' 의 '{prefab.name}' 을 등록하지 않습니다.", LogColor.Yellow);
+                Log.Warning($"[FactoryLoader<{typeof(T).Name}>] Factory 에 ID '{data.ID}' 가 이미 있어 '{source}' 의 '{prefab.name}' 을 등록하지 않습니다.");
                 return false;
             }
 

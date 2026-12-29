@@ -118,7 +118,7 @@ namespace Cocoa.Lib.Util
             //== GameObject 를 만들어야 하므로 메인 스레드가 아니면 시작하지 않습니다. 네트워크 콜백 스레드에서 불려도 예외로 끊기지 않게 합니다.
             if (_mainThreadId != 0 && Thread.CurrentThread.ManagedThreadId != _mainThreadId)
             {
-                Log.Warning("[SystemPower] 메인 스레드가 아니라 시작하지 않습니다. 메인 스레드에서 다시 불러 주세요.", LogColor.Yellow);
+                Log.Warning("[SystemPower] 메인 스레드가 아니라 시작하지 않습니다. 메인 스레드에서 다시 불러 주세요.");
                 return;
             }
 
@@ -156,7 +156,7 @@ namespace Cocoa.Lib.Util
             catch (Exception e)
             {
                 //== 드라이버 없이 등록만 남으면 이벤트가 영영 발생하지 않으므로 시작 전 상태로 되돌립니다.
-                Log.Error($"[SystemPower] 드라이버 생성 실패: {e}", LogColor.Red);
+                Log.Error($"[SystemPower] 드라이버 생성 실패: {e}");
                 Stop();
             }
         }
@@ -257,7 +257,7 @@ namespace Cocoa.Lib.Util
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"[SystemPower] {eventName} 구독자에서 예외 발생: {e}", LogColor.Red);
+                    Log.Error($"[SystemPower] {eventName} 구독자에서 예외 발생: {e}");
                 }
             }
         }
@@ -307,12 +307,12 @@ namespace Cocoa.Lib.Util
                     return true;
                 }
 
-                Log.Warning($"[SystemPower] 절전 알림 등록 실패: 오류 코드 {result}", LogColor.Yellow);
+                Log.Warning($"[SystemPower] 절전 알림 등록 실패: 오류 코드 {result}");
             }
             catch (Exception e)
             {
                 //== Windows 7 이하는 이 함수가 없어 EntryPointNotFoundException 이 납니다.
-                Log.Warning($"[SystemPower] 절전 알림을 지원하지 않는 환경입니다: {e.Message}", LogColor.Yellow);
+                Log.Warning($"[SystemPower] 절전 알림을 지원하지 않는 환경입니다: {e.Message}");
             }
 
             FreeParameters();
@@ -331,7 +331,7 @@ namespace Cocoa.Lib.Util
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"[SystemPower] 절전 알림 해제 실패: {e.Message}", LogColor.Red);
+                    Log.Error($"[SystemPower] 절전 알림 해제 실패: {e.Message}");
                 }
 
                 _registration = IntPtr.Zero;

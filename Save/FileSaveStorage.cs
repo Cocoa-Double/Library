@@ -108,7 +108,7 @@ namespace Cocoa.Lib.Save
             }
             catch (Exception exception)
             {
-                Log.Error($"[FileSaveStorage] '{key}' 쓰기 실패.\n{exception}", LogColor.Red);
+                Log.Error($"[FileSaveStorage] '{key}' 쓰기 실패.\n{exception}");
                 return false;
             }
         }
@@ -130,7 +130,7 @@ namespace Cocoa.Lib.Save
             //== 본 파일이 없거나 읽히지 않으면 백업으로 넘어갑니다. 기존 파일을 백업으로 옮긴 직후에 종료되면 본 파일이 없는 상태가 됩니다.
             if (TryReadFile(mainPath + BackupSuffix, out data))
             {
-                Log.Warning($"[FileSaveStorage] '{key}' 본 파일을 읽지 못해 백업에서 읽었습니다.", LogColor.Yellow);
+                Log.Warning($"[FileSaveStorage] '{key}' 본 파일을 읽지 못해 백업에서 읽었습니다.");
                 return true;
             }
 
@@ -163,7 +163,7 @@ namespace Cocoa.Lib.Save
             }
             catch (Exception exception)
             {
-                Log.Error($"[FileSaveStorage] '{key}' 삭제 실패.\n{exception}", LogColor.Red);
+                Log.Error($"[FileSaveStorage] '{key}' 삭제 실패.\n{exception}");
                 return false;
             }
         }
@@ -191,7 +191,7 @@ namespace Cocoa.Lib.Save
             }
             catch (Exception exception)
             {
-                Log.Error($"[FileSaveStorage] 키 목록 조회 실패.\n{exception}", LogColor.Red);
+                Log.Error($"[FileSaveStorage] 키 목록 조회 실패.\n{exception}");
             }
 
             return keys;
@@ -209,7 +209,7 @@ namespace Cocoa.Lib.Save
             }
             catch (Exception exception)
             {
-                Log.Error($"[FileSaveStorage] 전체 삭제 실패.\n{exception}", LogColor.Red);
+                Log.Error($"[FileSaveStorage] 전체 삭제 실패.\n{exception}");
             }
         }
 
@@ -261,7 +261,7 @@ namespace Cocoa.Lib.Save
             }
             catch (Exception exception)
             {
-                Log.Warning($"[FileSaveStorage] '{path}' 읽기 실패.\n{exception}", LogColor.Yellow);
+                Log.Warning($"[FileSaveStorage] '{path}' 읽기 실패.\n{exception}");
                 return false;
             }
         }
@@ -281,7 +281,7 @@ namespace Cocoa.Lib.Save
                 return true;
             }
 
-            Log.Error($"[FileSaveStorage] '{key}' 는 쓸 수 없는 키입니다. 문자, 숫자, '_', '-', '.' 만 허용합니다.", LogColor.Red);
+            Log.Error($"[FileSaveStorage] '{key}' 는 쓸 수 없는 키입니다. 문자, 숫자, '_', '-', '.' 만 허용합니다.");
             return false;
         }
 

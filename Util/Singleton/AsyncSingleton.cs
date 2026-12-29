@@ -30,7 +30,7 @@ namespace Cocoa.Lib.Util
             catch (Exception e)
             {
                 //== async void 는 예외를 호출부로 전달하지 못합니다.
-                Log.Error($"[AsyncSingleton] {typeof(T).Name} 초기화 실패: {e}", LogColor.Red);
+                Log.Error($"[AsyncSingleton] {typeof(T).Name} 초기화 실패: {e}");
                 return;
             }
 

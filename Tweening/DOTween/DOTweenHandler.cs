@@ -134,7 +134,7 @@ namespace Cocoa.Lib.Tweening
         {
             if (tween == null || !tween.active)
             {
-                Log.Warning("[DOTweenHandler] null 이거나 비활성인 트윈은 등록할 수 없습니다.", LogColor.Yellow);
+                Log.Warning("[DOTweenHandler] null 이거나 비활성인 트윈은 등록할 수 없습니다.");
                 return TweenHandle.None;
             }
 
@@ -170,7 +170,7 @@ namespace Cocoa.Lib.Tweening
         {
             if (owner == null)
             {
-                Log.Warning("[DOTweenHandler] owner 가 null 이라 수명을 묶을 수 없습니다.", LogColor.Yellow);
+                Log.Warning("[DOTweenHandler] owner 가 null 이라 수명을 묶을 수 없습니다.");
                 return TweenHandle.None;
             }
 

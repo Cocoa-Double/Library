@@ -419,7 +419,7 @@ namespace Cocoa.Lib.Assets
                 return (asset, primaryKey);
             }
 
-            Log.Warning($"[AssetLoader] '{primaryKey}' 로드에 실패해 대체 키 '{fallbackKey}' 로 다시 시도합니다.", LogColor.Yellow);
+            Log.Warning($"[AssetLoader] '{primaryKey}' 로드에 실패해 대체 키 '{fallbackKey}' 로 다시 시도합니다.");
 
             asset = await LoadAsync<T>(fallbackKey, cancellationToken);
             if (asset != null)
@@ -538,7 +538,7 @@ namespace Cocoa.Lib.Assets
             TComponent component = instance.GetComponent<TComponent>();
             if (component == null)
             {
-                Log.Error($"[AssetLoader] 프리팹 '{key}' 에 {typeof(TComponent).Name} 컴포넌트가 없습니다.", LogColor.Red);
+                Log.Error($"[AssetLoader] 프리팹 '{key}' 에 {typeof(TComponent).Name} 컴포넌트가 없습니다.");
                 Object.Destroy(instance);
 
                 //== null 을 받은 호출자는 Release 하지 않으므로 여기서 프리팹 참조를 돌려줍니다.
@@ -591,7 +591,7 @@ namespace Cocoa.Lib.Assets
             if (!_entryByKey.TryGetValue(key, out AssetEntry entry))
             {
                 //== 대부분 Release 를 두 번 부른 경우입니다. 그대로 두면 다른 곳이 들고 있는 참조를 줄이게 되므로 알립니다.
-                Log.Warning($"[AssetLoader] 캐시에 없는 '{key}' 를 해제하려 했습니다. Release 가 중복 호출됐는지 확인하세요.", LogColor.Yellow);
+                Log.Warning($"[AssetLoader] 캐시에 없는 '{key}' 를 해제하려 했습니다. Release 가 중복 호출됐는지 확인하세요.");
                 return false;
             }
 
@@ -794,7 +794,7 @@ namespace Cocoa.Lib.Assets
             }
             catch (Exception e)
             {
-                Log.Error($"[AssetLoader] '{key}' 로드 요청이 실패했습니다: {e.Message}", LogColor.Red);
+                Log.Error($"[AssetLoader] '{key}' 로드 요청이 실패했습니다: {e.Message}");
                 return null;
             }
         }
@@ -846,7 +846,7 @@ namespace Cocoa.Lib.Assets
             //== 로드를 기다리는 동안 부모가 파괴됐으면 SetParent 에서 예외가 납니다. 참조 연산자가 아닌 Unity 의 == 로 파괴 여부를 봅니다.
             if (!ReferenceEquals(parent, null) && parent == null)
             {
-                Log.Warning($"[AssetLoader] '{key}' 를 로드하는 동안 부모가 파괴되어 인스턴스를 만들지 않습니다.", LogColor.Yellow);
+                Log.Warning($"[AssetLoader] '{key}' 를 로드하는 동안 부모가 파괴되어 인스턴스를 만들지 않습니다.");
                 ReleaseEntry(entry);
                 return (null, null);
             }
@@ -949,7 +949,7 @@ namespace Cocoa.Lib.Assets
                 RemoveEntry(entry);
 
                 //== 실패 로그는 여기서 한 번만 남깁니다. 상위 계층(ResourceHandler, AssetGroupManager, 브리지)은 같은 실패를 다시 기록하지 않습니다.
-                Log.Error($"[AssetLoader] '{entry.Key}' 로드 실패: {exception.Message}", LogColor.Red);
+                Log.Error($"[AssetLoader] '{entry.Key}' 로드 실패: {exception.Message}");
                 RaiseLoadFailed(entry.Key, exception);
                 return;
             }
@@ -1002,7 +1002,7 @@ namespace Cocoa.Lib.Assets
 
             if (entry.RefCount <= 0)
             {
-                Log.Warning($"[AssetLoader] '{entry.Key}' 의 참조가 이미 0 입니다. Release 가 중복 호출됐는지 확인하세요.", LogColor.Yellow);
+                Log.Warning($"[AssetLoader] '{entry.Key}' 의 참조가 이미 0 입니다. Release 가 중복 호출됐는지 확인하세요.");
                 return false;
             }
 
@@ -1061,7 +1061,7 @@ namespace Cocoa.Lib.Assets
             }
             catch (Exception e)
             {
-                Log.Error($"[AssetLoader] '{entry.Key}' 핸들 반납 실패: {e.Message}", LogColor.Red);
+                Log.Error($"[AssetLoader] '{entry.Key}' 핸들 반납 실패: {e.Message}");
             }
         }
 
@@ -1102,7 +1102,7 @@ namespace Cocoa.Lib.Assets
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"[AssetLoader] {nameof(AssetLoaded)} 구독자에서 예외 발생: {e}", LogColor.Red);
+                    Log.Error($"[AssetLoader] {nameof(AssetLoaded)} 구독자에서 예외 발생: {e}");
                 }
             }
         }
@@ -1123,7 +1123,7 @@ namespace Cocoa.Lib.Assets
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"[AssetLoader] {nameof(AssetReleased)} 구독자에서 예외 발생: {e}", LogColor.Red);
+                    Log.Error($"[AssetLoader] {nameof(AssetReleased)} 구독자에서 예외 발생: {e}");
                 }
             }
         }
@@ -1144,7 +1144,7 @@ namespace Cocoa.Lib.Assets
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"[AssetLoader] {nameof(AssetLoadFailed)} 구독자에서 예외 발생: {e}", LogColor.Red);
+                    Log.Error($"[AssetLoader] {nameof(AssetLoadFailed)} 구독자에서 예외 발생: {e}");
                 }
             }
         }

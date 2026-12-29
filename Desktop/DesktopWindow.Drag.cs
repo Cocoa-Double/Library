@@ -128,7 +128,7 @@ namespace Cocoa.Lib.Desktop
                 target = target != null ? target : _overlayDragTarget;
                 if (target == null || !TryGetDesktopRect(target, out RectInt rect))
                 {
-                    Log.Warning("[DesktopWindow] Overlay 모드에서 끌 대상이 없습니다. BeginDrag 에 Transform 을 넘기거나 Overlay Drag Target 을 지정하세요.", LogColor.Yellow);
+                    Log.Warning("[DesktopWindow] Overlay 모드에서 끌 대상이 없습니다. BeginDrag 에 Transform 을 넘기거나 Overlay Drag Target 을 지정하세요.");
                     return false;
                 }
 

@@ -423,7 +423,7 @@ namespace Cocoa.Lib.Ads
                 }
                 catch (Exception exception)
                 {
-                    Log.Error($"[AppLovinMaxProvider] RevenuePaid 구독자에서 예외 발생: {exception}", LogColor.Red);
+                    Log.Error($"[AppLovinMaxProvider] RevenuePaid 구독자에서 예외 발생: {exception}");
                 }
             }
         }
@@ -455,7 +455,7 @@ namespace Cocoa.Lib.Ads
             slot.IsLoaded = false;
             slot.RetryAttempt++;
             double delaySeconds = Math.Pow(2d, Math.Min(MaxRetryExponent, slot.RetryAttempt));
-            Log.Warning($"[AppLovinMaxProvider] {slot.Format} 로드 실패({errorInfo?.Code}: {errorInfo?.Message}). {delaySeconds}초 뒤 다시 시도합니다.", LogColor.Yellow);
+            Log.Warning($"[AppLovinMaxProvider] {slot.Format} 로드 실패({errorInfo?.Code}: {errorInfo?.Message}). {delaySeconds}초 뒤 다시 시도합니다.");
             RetryLoadAsync(slot.Format, delaySeconds).Forget();
         }
 
@@ -466,7 +466,7 @@ namespace Cocoa.Lib.Ads
                 return;
             }
 
-            Log.Warning($"[AppLovinMaxProvider] {slot.Format} 표시 실패({errorInfo?.Code}: {errorInfo?.Message}).", LogColor.Yellow);
+            Log.Warning($"[AppLovinMaxProvider] {slot.Format} 표시 실패({errorInfo?.Code}: {errorInfo?.Message}).");
             slot.IsLoaded = false;
             slot.ShowSource?.TrySetResult(AdShowStatus.Failed);
             Load(slot.Format);
@@ -481,7 +481,7 @@ namespace Cocoa.Lib.Ads
             }
             catch (Exception exception)
             {
-                Log.Warning($"[AppLovinMaxProvider] 로드 재시도 실패: {exception.Message}", LogColor.Yellow);
+                Log.Warning($"[AppLovinMaxProvider] 로드 재시도 실패: {exception.Message}");
             }
         }
 

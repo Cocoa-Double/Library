@@ -79,19 +79,19 @@ namespace Cocoa.Lib.Util
                 T fObject = _innerDatas[i];
                 if (fObject == null)
                 {
-                    Log.Error($"[Factory<{typeof(T).Name}>] _innerDatas[{i}] is null", LogColor.Red);
+                    Log.Error($"[Factory<{typeof(T).Name}>] _innerDatas[{i}] is null");
                     continue;
                 }
 
                 if (string.IsNullOrEmpty(fObject.ID))
                 {
-                    Log.Error($"[Factory<{typeof(T).Name}>] _innerDatas[{i}] has empty ID", LogColor.Red);
+                    Log.Error($"[Factory<{typeof(T).Name}>] _innerDatas[{i}] has empty ID");
                     continue;
                 }
 
                 if (_database.ContainsKey(fObject.ID))
                 {
-                    Log.Error($"[Factory<{typeof(T).Name}>] Duplicate ID '{fObject.ID}' at index {i}", LogColor.Red);
+                    Log.Error($"[Factory<{typeof(T).Name}>] Duplicate ID '{fObject.ID}' at index {i}");
                     continue;
                 }
 
@@ -133,7 +133,7 @@ namespace Cocoa.Lib.Util
         {
             if (data == null || string.IsNullOrEmpty(data.ID))
             {
-                Log.Error($"[Factory<{typeof(T).Name}>] InsertNewData: invalid data", LogColor.Red);
+                Log.Error($"[Factory<{typeof(T).Name}>] InsertNewData: invalid data");
                 return;
             }
 
@@ -243,7 +243,7 @@ namespace Cocoa.Lib.Util
 
             if (!_database.TryGetValue(id, out T prefab))
             {
-                Log.Error($"[Factory<{typeof(T).Name}>] Preload: unregistered ID '{id}'", LogColor.Red);
+                Log.Error($"[Factory<{typeof(T).Name}>] Preload: unregistered ID '{id}'");
                 return;
             }
 
@@ -316,7 +316,7 @@ namespace Cocoa.Lib.Util
                 }
                 else
                 {
-                    Log.Error($"[Factory<{typeof(T).Name}>] EnsureCount: '{id}' is not of type {typeof(TItem).Name}", LogColor.Red);
+                    Log.Error($"[Factory<{typeof(T).Name}>] EnsureCount: '{id}' is not of type {typeof(TItem).Name}");
                     instance.Return();
                     return;
                 }
@@ -403,14 +403,14 @@ namespace Cocoa.Lib.Util
             //== 프리팹은 항목이 함께 들고 있으므로 사전은 한 번만 찾습니다.
             if (!_pool.TryGetValue(id, out PoolEntry entry))
             {
-                Log.Error($"[Factory<{typeof(T).Name}>] {caller}: unregistered ID '{id}'", LogColor.Red);
+                Log.Error($"[Factory<{typeof(T).Name}>] {caller}: unregistered ID '{id}'");
                 return null;
             }
 
             T prefab = entry.Prefab;
             if (ReferenceEquals(prefab, null))
             {
-                Log.Error($"[Factory<{typeof(T).Name}>] {caller}: prefab missing for ID '{id}'", LogColor.Red);
+                Log.Error($"[Factory<{typeof(T).Name}>] {caller}: prefab missing for ID '{id}'");
                 return null;
             }
 
@@ -480,7 +480,7 @@ namespace Cocoa.Lib.Util
             T typed = data as T;
             if (typed == null)
             {
-                Log.Error($"[Factory<{typeof(T).Name}>] ReturnMethod: data is not of type {typeof(T).Name}", LogColor.Red);
+                Log.Error($"[Factory<{typeof(T).Name}>] ReturnMethod: data is not of type {typeof(T).Name}");
                 return;
             }
 
@@ -655,13 +655,13 @@ namespace Cocoa.Lib.Util
                 T data = _innerDatas[i];
                 if (data == null)
                 {
-                    Log.Warning($"[Factory<{typeof(T).Name}>] Index {i}: null data", LogColor.Yellow);
+                    Log.Warning($"[Factory<{typeof(T).Name}>] Index {i}: null data");
                     continue;
                 }
 
                 if (!seen.Add(data.ID))
                 {
-                    Log.Warning($"[Factory<{typeof(T).Name}>] Duplicate ID '{data.ID}' at index {i}", LogColor.Yellow);
+                    Log.Warning($"[Factory<{typeof(T).Name}>] Duplicate ID '{data.ID}' at index {i}");
                 }
             }
         }

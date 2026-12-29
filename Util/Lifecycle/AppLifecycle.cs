@@ -146,7 +146,7 @@ namespace Cocoa.Lib.Util
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"[AppLifecycle] {nameof(Quitting)} 구독자에서 예외 발생: {e}", LogColor.Red);
+                    Log.Error($"[AppLifecycle] {nameof(Quitting)} 구독자에서 예외 발생: {e}");
                 }
             }
         }
@@ -169,7 +169,7 @@ namespace Cocoa.Lib.Util
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"[AppLifecycle] {eventName} 구독자에서 예외 발생: {e}", LogColor.Red);
+                    Log.Error($"[AppLifecycle] {eventName} 구독자에서 예외 발생: {e}");
                 }
             }
         }

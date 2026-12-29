@@ -94,7 +94,7 @@ namespace Cocoa.Lib.Push
                 NetworkResult<EmptyResponse> result = await _client.PostAsync<EmptyResponse>(_path, new TokenPayload { token = token }, _requiresAuth);
                 if (!result.IsSuccess)
                 {
-                    Log.Warning($"[NetworkClientTokenSink] 토큰 전송 실패: {result.Error}", LogColor.Yellow);
+                    Log.Warning($"[NetworkClientTokenSink] 토큰 전송 실패: {result.Error}");
                     return;
                 }
 

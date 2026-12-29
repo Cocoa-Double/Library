@@ -204,7 +204,7 @@ namespace Cocoa.Lib.Editor
                 return;
             }
 
-            Log.Warning($"[ShowIf] {ownerName}.{property.propertyPath} 의 조건 필드 '{fieldName}' 를 찾을 수 없습니다.", LogColor.Yellow);
+            Log.Warning($"[ShowIf] {ownerName}.{property.propertyPath} 의 조건 필드 '{fieldName}' 를 찾을 수 없습니다.");
         }
 
         #endregion

@@ -287,7 +287,7 @@ namespace Cocoa.Lib.Util
         {
             if (owner == null)
             {
-                Log.Error("[Scheduler] RegisterIntervalFor: owner 가 null 입니다.", LogColor.Red);
+                Log.Error("[Scheduler] RegisterIntervalFor: owner 가 null 입니다.");
                 return ScheduleHandle.None;
             }
 
@@ -336,7 +336,7 @@ namespace Cocoa.Lib.Util
         {
             if (owner == null)
             {
-                Log.Error("[Scheduler] RegisterOverDurationFor: owner 가 null 입니다.", LogColor.Red);
+                Log.Error("[Scheduler] RegisterOverDurationFor: owner 가 null 입니다.");
                 return ScheduleHandle.None;
             }
 
@@ -365,7 +365,7 @@ namespace Cocoa.Lib.Util
         {
             if (owner == null)
             {
-                Log.Error("[Scheduler] ScheduleOnceFor: owner 가 null 입니다.", LogColor.Red);
+                Log.Error("[Scheduler] ScheduleOnceFor: owner 가 null 입니다.");
                 return ScheduleHandle.None;
             }
 
@@ -408,7 +408,7 @@ namespace Cocoa.Lib.Util
         {
             if (owner == null)
             {
-                Log.Error("[Scheduler] RegisterIntervalForWithState: owner 가 null 입니다.", LogColor.Red);
+                Log.Error("[Scheduler] RegisterIntervalForWithState: owner 가 null 입니다.");
                 return ScheduleHandle.None;
             }
 
@@ -441,7 +441,7 @@ namespace Cocoa.Lib.Util
         {
             if (owner == null)
             {
-                Log.Error("[Scheduler] RegisterOverDurationForWithState: owner 가 null 입니다.", LogColor.Red);
+                Log.Error("[Scheduler] RegisterOverDurationForWithState: owner 가 null 입니다.");
                 return ScheduleHandle.None;
             }
 
@@ -461,7 +461,7 @@ namespace Cocoa.Lib.Util
         {
             if (owner == null)
             {
-                Log.Error("[Scheduler] ScheduleOnceForWithState: owner 가 null 입니다.", LogColor.Red);
+                Log.Error("[Scheduler] ScheduleOnceForWithState: owner 가 null 입니다.");
                 return ScheduleHandle.None;
             }
 
@@ -773,19 +773,19 @@ namespace Cocoa.Lib.Util
         {
             if (delay < 0f)
             {
-                Log.Error($"[Scheduler] RegisterInterval: delay 는 음수일 수 없습니다. (delay: {delay})", LogColor.Red);
+                Log.Error($"[Scheduler] RegisterInterval: delay 는 음수일 수 없습니다. (delay: {delay})");
                 return false;
             }
 
             if (count == 0 || count < Schedule.InfiniteLoop)
             {
-                Log.Error($"[Scheduler] RegisterInterval: count 는 1 이상이거나 무한 반복을 뜻하는 -1 이어야 합니다. (count: {count})", LogColor.Red);
+                Log.Error($"[Scheduler] RegisterInterval: count 는 1 이상이거나 무한 반복을 뜻하는 -1 이어야 합니다. (count: {count})");
                 return false;
             }
 
             if (!hasTick)
             {
-                Log.Error("[Scheduler] RegisterInterval: onTick 이 null 입니다.", LogColor.Red);
+                Log.Error("[Scheduler] RegisterInterval: onTick 이 null 입니다.");
                 return false;
             }
 
@@ -798,25 +798,25 @@ namespace Cocoa.Lib.Util
 
             if (duration <= 0f)
             {
-                Log.Error($"[Scheduler] RegisterOverDuration: duration 은 0보다 커야 합니다. (duration: {duration})", LogColor.Red);
+                Log.Error($"[Scheduler] RegisterOverDuration: duration 은 0보다 커야 합니다. (duration: {duration})");
                 return false;
             }
 
             if (count <= 0)
             {
-                Log.Error($"[Scheduler] RegisterOverDuration: count 는 1 이상이어야 합니다. 무한 반복이 필요하면 RegisterInterval 을 쓰세요. (count: {count})", LogColor.Red);
+                Log.Error($"[Scheduler] RegisterOverDuration: count 는 1 이상이어야 합니다. 무한 반복이 필요하면 RegisterInterval 을 쓰세요. (count: {count})");
                 return false;
             }
 
             if (fireImmediately && count < 2)
             {
-                Log.Error("[Scheduler] RegisterOverDuration: fireImmediately 는 count 가 2 이상일 때만 씁니다. 1회 즉시 호출은 ScheduleOnce 를 쓰세요.", LogColor.Red);
+                Log.Error("[Scheduler] RegisterOverDuration: fireImmediately 는 count 가 2 이상일 때만 씁니다. 1회 즉시 호출은 ScheduleOnce 를 쓰세요.");
                 return false;
             }
 
             if (!hasTick)
             {
-                Log.Error("[Scheduler] RegisterOverDuration: onTick 이 null 입니다.", LogColor.Red);
+                Log.Error("[Scheduler] RegisterOverDuration: onTick 이 null 입니다.");
                 return false;
             }
 
@@ -838,13 +838,13 @@ namespace Cocoa.Lib.Util
         {
             if (delay < 0f)
             {
-                Log.Error($"[Scheduler] ScheduleOnce: delay 는 음수일 수 없습니다. (delay: {delay})", LogColor.Red);
+                Log.Error($"[Scheduler] ScheduleOnce: delay 는 음수일 수 없습니다. (delay: {delay})");
                 return false;
             }
 
             if (!hasComplete)
             {
-                Log.Error("[Scheduler] ScheduleOnce: onComplete 가 null 입니다.", LogColor.Red);
+                Log.Error("[Scheduler] ScheduleOnce: onComplete 가 null 입니다.");
                 return false;
             }
 
@@ -969,7 +969,7 @@ namespace Cocoa.Lib.Util
             catch (Exception e)
             {
                 //== 한 스케줄의 예외가 다른 스케줄을 멈추지 않도록 여기서 삼킵니다.
-                Log.Error($"[Scheduler] tick 콜백에서 예외 발생 (id: {schedule.Id}): {e}", LogColor.Red);
+                Log.Error($"[Scheduler] tick 콜백에서 예외 발생 (id: {schedule.Id}): {e}");
             }
         }
 
@@ -981,7 +981,7 @@ namespace Cocoa.Lib.Util
             }
             catch (Exception e)
             {
-                Log.Error($"[Scheduler] 완료 콜백에서 예외 발생 (id: {schedule.Id}): {e}", LogColor.Red);
+                Log.Error($"[Scheduler] 완료 콜백에서 예외 발생 (id: {schedule.Id}): {e}");
             }
         }
 

@@ -134,7 +134,7 @@ namespace Cocoa.Lib.Desktop
             //== 레지스트리에 쓰지 못하면 설정을 바꾸지 않습니다. 설정과 실제 상태가 어긋나면 트레이 체크 표시가 거짓이 됩니다.
             if (DesktopStartup.IsSupported && !DesktopStartup.SetEnabled(enabled))
             {
-                Log.Warning("[DesktopWindow] 자동 실행 설정을 레지스트리에 쓰지 못해 설정을 그대로 둡니다.", LogColor.Yellow);
+                Log.Warning("[DesktopWindow] 자동 실행 설정을 레지스트리에 쓰지 못해 설정을 그대로 둡니다.");
                 return;
             }
 
@@ -208,7 +208,7 @@ namespace Cocoa.Lib.Desktop
             _runtime.startupValueName = DesktopStartup.ValueName;
             if (DesktopStartup.IsSupported && previousStartup != _runtime.launchOnStartup && !DesktopStartup.Reapply(_runtime.launchOnStartup))
             {
-                Log.Warning("[DesktopWindow] 자동 실행 설정을 레지스트리에 쓰지 못해 레지스트리 상태를 따릅니다.", LogColor.Yellow);
+                Log.Warning("[DesktopWindow] 자동 실행 설정을 레지스트리에 쓰지 못해 레지스트리 상태를 따릅니다.");
                 _runtime.launchOnStartup = DesktopStartup.IsEnabled;
             }
 
@@ -269,7 +269,7 @@ namespace Cocoa.Lib.Desktop
                 return true;
             }
 
-            Log.Warning($"[DesktopWindow] {api} 는 DesktopWindow 가 초기화(Awake)된 뒤에 부르세요. 지금 호출은 무시합니다. 기본값은 인스펙터에서 바꾸세요.", LogColor.Yellow);
+            Log.Warning($"[DesktopWindow] {api} 는 DesktopWindow 가 초기화(Awake)된 뒤에 부르세요. 지금 호출은 무시합니다. 기본값은 인스펙터에서 바꾸세요.");
             return false;
         }
 

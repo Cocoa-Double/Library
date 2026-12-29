@@ -160,7 +160,7 @@ namespace Cocoa.Lib.Localization
 
             if (_warnedStyles.Add(style))
             {
-                Log.Warning($"[FontGroup] '{name}' 에 '{style}' 스타일이 없어 기본 머티리얼을 씁니다.", LogColor.Yellow);
+                Log.Warning($"[FontGroup] '{name}' 에 '{style}' 스타일이 없어 기본 머티리얼을 씁니다.");
             }
         }
 

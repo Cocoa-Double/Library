@@ -56,7 +56,7 @@ namespace Cocoa.Lib.Sound
             //== 등록 시점에 예외로 드러나기 전에 에셋을 고치는 시점에 알려줍니다.
             if (_channel == SoundChannel.Master)
             {
-                Log.Error($"[SoundDefinition] '{name}' 의 채널이 Master 입니다. Master 는 클립을 가질 수 없으니 BGM, SFX, Voice 중에서 고르세요.", LogColor.Red);
+                Log.Error($"[SoundDefinition] '{name}' 의 채널이 Master 입니다. Master 는 클립을 가질 수 없으니 BGM, SFX, Voice 중에서 고르세요.");
             }
         }
 #endif

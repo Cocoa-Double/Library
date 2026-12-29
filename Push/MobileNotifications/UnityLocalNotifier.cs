@@ -74,7 +74,7 @@ namespace Cocoa.Lib.Push
             }
             catch (Exception e)
             {
-                Log.Error($"[UnityLocalNotifier] 알림 표시 실패: {e}", LogColor.Red);
+                Log.Error($"[UnityLocalNotifier] 알림 표시 실패: {e}");
                 return false;
             }
         }

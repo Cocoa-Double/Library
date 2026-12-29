@@ -476,7 +476,7 @@ namespace Cocoa.Lib.Localization
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"{LogTag} '{Describe(table, key, byReference, referenceKey)}' 항목 요청 실패: {e}", LogColor.Red);
+                    Log.Error($"{LogTag} '{Describe(table, key, byReference, referenceKey)}' 항목 요청 실패: {e}");
                     return missingText;
                 }
 
@@ -502,7 +502,7 @@ namespace Cocoa.Lib.Localization
 
                     if (handle.Status != AsyncOperationStatus.Succeeded)
                     {
-                        Log.Warning($"{LogTag} '{Describe(table, key, byReference, referenceKey)}' 항목 가져오기 실패: {handle.OperationException}", LogColor.Yellow);
+                        Log.Warning($"{LogTag} '{Describe(table, key, byReference, referenceKey)}' 항목 가져오기 실패: {handle.OperationException}");
                         return missingText;
                     }
 
@@ -565,7 +565,7 @@ namespace Cocoa.Lib.Localization
                 {
                     if (epoch == _epoch)
                     {
-                        Log.Error($"{LogTag} '{Describe(table, key, byReference, referenceKey)}' 문자열 처리 실패: {e}", LogColor.Red);
+                        Log.Error($"{LogTag} '{Describe(table, key, byReference, referenceKey)}' 문자열 처리 실패: {e}");
                     }
 
                     return missingText;
@@ -644,7 +644,7 @@ namespace Cocoa.Lib.Localization
             BoolSource pending = _initSource;
             if (pending == null)
             {
-                Log.Warning($"{LogTag} 초기화 전에 조회했습니다. 키를 그대로 돌려줍니다. InitializeAsync 를 먼저 호출하세요.", LogColor.Yellow);
+                Log.Warning($"{LogTag} 초기화 전에 조회했습니다. 키를 그대로 돌려줍니다. InitializeAsync 를 먼저 호출하세요.");
                 return false;
             }
 
@@ -761,7 +761,7 @@ namespace Cocoa.Lib.Localization
         {
             if (_warnedKeys.Add((table, key)))
             {
-                Log.Warning($"{LogTag} '{table}' 테이블에 '{key}' 가 없습니다(대체 언어 포함). 키를 그대로 돌려줍니다.", LogColor.Yellow);
+                Log.Warning($"{LogTag} '{table}' 테이블에 '{key}' 가 없습니다(대체 언어 포함). 키를 그대로 돌려줍니다.");
             }
         }
 
@@ -771,7 +771,7 @@ namespace Cocoa.Lib.Localization
         {
             if (_warnedReferences.Add(referenceKey))
             {
-                Log.Warning($"{LogTag} '{referenceKey}' 항목이 없습니다(대체 언어 포함).", LogColor.Yellow);
+                Log.Warning($"{LogTag} '{referenceKey}' 항목이 없습니다(대체 언어 포함).");
             }
         }
 
@@ -781,7 +781,7 @@ namespace Cocoa.Lib.Localization
         {
             if (_warnedFormats.Add((table, key)))
             {
-                Log.Warning($"{LogTag} '{table}/{key}' 서식 적용 실패, 원문을 돌려줍니다: {message}", LogColor.Yellow);
+                Log.Warning($"{LogTag} '{table}/{key}' 서식 적용 실패, 원문을 돌려줍니다: {message}");
             }
         }
 
@@ -792,7 +792,7 @@ namespace Cocoa.Lib.Localization
         {
             if (_warnedReferenceFormats.Add(referenceKey))
             {
-                Log.Warning($"{LogTag} '{referenceKey}' 서식 적용 실패, 원문을 돌려줍니다: {message}", LogColor.Yellow);
+                Log.Warning($"{LogTag} '{referenceKey}' 서식 적용 실패, 원문을 돌려줍니다: {message}");
             }
         }
 

@@ -300,7 +300,7 @@ namespace Cocoa.Lib.Editor.Sound
             }
             catch (Exception exception)
             {
-                Log.Warning($"[SoundEditorUtility] 내부 API 재생에 실패해 대체 경로로 재생합니다. {exception.Message}", LogColor.Yellow);
+                Log.Warning($"[SoundEditorUtility] 내부 API 재생에 실패해 대체 경로로 재생합니다. {exception.Message}");
                 return false;
             }
         }
@@ -332,7 +332,7 @@ namespace Cocoa.Lib.Editor.Sound
             }
             catch (Exception exception)
             {
-                Log.Warning($"[SoundEditorUtility] 내부 API 를 찾지 못해 대체 경로를 씁니다. {exception.Message}", LogColor.Yellow);
+                Log.Warning($"[SoundEditorUtility] 내부 API 를 찾지 못해 대체 경로를 씁니다. {exception.Message}");
                 _reflectionAvailable = false;
             }
 

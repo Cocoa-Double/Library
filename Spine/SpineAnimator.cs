@@ -524,7 +524,7 @@ namespace Cocoa.Lib.Spine
             {
                 List<string> available = SpineDiagnostics.GetEventNames(data, entry.AnimationName);
                 string list = available.Count > 0 ? string.Join(", ", available) : "(없음)";
-                Log.Warning($"[SpineAnimator] '{entry.AnimationName}' 에 '{eventName}' 이벤트가 없어 콜백이 호출되지 않습니다. 있는 이벤트: {list}", LogColor.Yellow);
+                Log.Warning($"[SpineAnimator] '{entry.AnimationName}' 에 '{eventName}' 이벤트가 없어 콜백이 호출되지 않습니다. 있는 이벤트: {list}");
             }
 #endif
 
@@ -626,7 +626,7 @@ namespace Cocoa.Lib.Spine
             SpineState state = _target.AnimationState;
             if (state == null)
             {
-                Log.Warning($"[SpineAnimator] '{_target.Name}' 에 AnimationState 가 없어 '{animationName}' 을 재생할 수 없습니다.", LogColor.Yellow);
+                Log.Warning($"[SpineAnimator] '{_target.Name}' 에 AnimationState 가 없어 '{animationName}' 을 재생할 수 없습니다.");
                 Resolve(entry, SpinePlayResult.AnimationNotFound);
                 return new SpineHandle(this, entry.Id);
             }
@@ -638,7 +638,7 @@ namespace Cocoa.Lib.Spine
             {
                 List<string> names = SpineDiagnostics.GetAnimationNames(data);
                 string list = names.Count > 0 ? string.Join(", ", names) : "(조회 불가)";
-                Log.Warning($"[SpineAnimator] '{_target.Name}' 에 '{animationName}' 애니메이션이 없습니다. 있는 애니메이션: {list}", LogColor.Yellow);
+                Log.Warning($"[SpineAnimator] '{_target.Name}' 에 '{animationName}' 애니메이션이 없습니다. 있는 애니메이션: {list}");
                 Resolve(entry, SpinePlayResult.AnimationNotFound);
                 return new SpineHandle(this, entry.Id);
             }
@@ -646,7 +646,7 @@ namespace Cocoa.Lib.Spine
             //== 같은 프레임에 같은 트랙을 다시 설정하면 직전 재생이 바로 Interrupted 로 끝납니다. 흔한 실수라 알립니다.
             if (!isQueue && TryFindActiveOnTrack(track, entry, out PlayEntry previous) && previous.FrameStamp == Time.frameCount)
             {
-                Log.Warning($"[SpineAnimator] 같은 프레임에 트랙 {track} 을 다시 설정했습니다 ('{previous.AnimationName}' → '{animationName}'). 이전 재생은 Interrupted 로 끝납니다.", LogColor.Yellow);
+                Log.Warning($"[SpineAnimator] 같은 프레임에 트랙 {track} 을 다시 설정했습니다 ('{previous.AnimationName}' → '{animationName}'). 이전 재생은 Interrupted 로 끝납니다.");
             }
 
             entry.State = state;
@@ -830,7 +830,7 @@ namespace Cocoa.Lib.Spine
             }
             catch (Exception e)
             {
-                Log.Error($"[SpineAnimator] owner 유효성 술어에서 예외 발생: {e}", LogColor.Red);
+                Log.Error($"[SpineAnimator] owner 유효성 술어에서 예외 발생: {e}");
                 return false;
             }
         }
@@ -1072,7 +1072,7 @@ namespace Cocoa.Lib.Spine
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"[SpineAnimator] 콜백에서 예외 발생: {e}", LogColor.Red);
+                    Log.Error($"[SpineAnimator] 콜백에서 예외 발생: {e}");
                 }
             }
         }
@@ -1090,7 +1090,7 @@ namespace Cocoa.Lib.Spine
             }
             catch (Exception e)
             {
-                Log.Error($"[SpineAnimator] 콜백에서 예외 발생: {e}", LogColor.Red);
+                Log.Error($"[SpineAnimator] 콜백에서 예외 발생: {e}");
             }
         }
 
@@ -1107,7 +1107,7 @@ namespace Cocoa.Lib.Spine
             }
             catch (Exception e)
             {
-                Log.Error($"[SpineAnimator] 콜백에서 예외 발생: {e}", LogColor.Red);
+                Log.Error($"[SpineAnimator] 콜백에서 예외 발생: {e}");
             }
         }
 

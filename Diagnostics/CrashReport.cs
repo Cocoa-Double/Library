@@ -167,7 +167,7 @@ namespace Cocoa.Lib.Diagnostics
             }
             catch (Exception exception)
             {
-                Log.Warning($"[CrashReport] 세션 로그 읽기 실패: {exception.Message}", LogColor.Yellow);
+                Log.Warning($"[CrashReport] 세션 로그 읽기 실패: {exception.Message}");
                 return false;
             }
         }
@@ -235,7 +235,7 @@ namespace Cocoa.Lib.Diagnostics
             }
             catch (Exception exception)
             {
-                Log.Warning($"[CrashReport] 세션 로그 읽기 실패: {exception.Message}", LogColor.Yellow);
+                Log.Warning($"[CrashReport] 세션 로그 읽기 실패: {exception.Message}");
                 return false;
             }
         }

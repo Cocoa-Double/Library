@@ -87,7 +87,7 @@ namespace Cocoa.Lib.Save
         {
             if (!IsValidKey(key))
             {
-                Log.Error($"[PlayerPrefsSaveStorage] '{key}' 는 쓸 수 없는 키입니다. 비어 있거나 줄바꿈을 포함할 수 없습니다.", LogColor.Red);
+                Log.Error($"[PlayerPrefsSaveStorage] '{key}' 는 쓸 수 없는 키입니다. 비어 있거나 줄바꿈을 포함할 수 없습니다.");
                 return false;
             }
 

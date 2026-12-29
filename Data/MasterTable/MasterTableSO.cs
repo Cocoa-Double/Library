@@ -153,7 +153,7 @@ namespace Cocoa.Lib.MasterTable
             List<T> typed = datas as List<T>;
             if (datas != null && typed == null)
             {
-                Log.Error($"[MasterTable] {GetType().Name} 에 List<{typeof(T).Name}> 이 아닌 데이터가 들어왔습니다.", LogColor.Red);
+                Log.Error($"[MasterTable] {GetType().Name} 에 List<{typeof(T).Name}> 이 아닌 데이터가 들어왔습니다.");
                 return;
             }
 

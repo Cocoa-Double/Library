@@ -58,7 +58,7 @@ namespace Cocoa.Lib.Editor.MasterTable
 
                 if (!usedNames.Add(parsed.FieldName))
                 {
-                    Log.Warning($"[TableGen] '{sheetName}' 의 {ToColumnLabel(col)}열 필드명 '{parsed.FieldName}' 이 앞 컬럼과 겹칩니다. 이 컬럼은 무시합니다.", LogColor.Yellow);
+                    Log.Warning($"[TableGen] '{sheetName}' 의 {ToColumnLabel(col)}열 필드명 '{parsed.FieldName}' 이 앞 컬럼과 겹칩니다. 이 컬럼은 무시합니다.");
                     continue;
                 }
 

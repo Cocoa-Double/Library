@@ -179,7 +179,7 @@ namespace Cocoa.Lib.Security
             }
             catch (Exception e)
             {
-                Log.Error($"[{Name}] 믿을 수 있는 시각을 가져오다 예외 발생: {e}", LogColor.Red);
+                Log.Error($"[{Name}] 믿을 수 있는 시각을 가져오다 예외 발생: {e}");
                 trustedUtc = default;
                 return false;
             }

@@ -145,7 +145,7 @@ namespace Cocoa.Lib.UI
             }
             catch (Exception e)
             {
-                Log.Error($"[UIBackHelper] 콜백에서 예외 발생: {e}", LogColor.Red);
+                Log.Error($"[UIBackHelper] 콜백에서 예외 발생: {e}");
             }
         }
 
@@ -162,7 +162,7 @@ namespace Cocoa.Lib.UI
             }
             catch (Exception e)
             {
-                Log.Error($"[UIBackHelper] 콜백에서 예외 발생: {e}", LogColor.Red);
+                Log.Error($"[UIBackHelper] 콜백에서 예외 발생: {e}");
             }
         }
 

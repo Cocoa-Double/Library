@@ -199,13 +199,13 @@ namespace Cocoa.Lib.Localization
         {
             if (settings == null)
             {
-                Log.Error($"{LogTag} 설정(LocalizedFontSettings)이 null 입니다.", LogColor.Red);
+                Log.Error($"{LogTag} 설정(LocalizedFontSettings)이 null 입니다.");
                 return;
             }
 
             if (_isInitialized)
             {
-                Log.Warning($"{LogTag} 이미 초기화됐습니다. 설정을 바꾸려면 먼저 Shutdown 을 부르세요.", LogColor.Yellow);
+                Log.Warning($"{LogTag} 이미 초기화됐습니다. 설정을 바꾸려면 먼저 Shutdown 을 부르세요.");
                 return;
             }
 
@@ -283,7 +283,7 @@ namespace Cocoa.Lib.Localization
             }
             catch (Exception e)
             {
-                Log.Error($"{LogTag} 글자 정리 중 예외 발생: {e}", LogColor.Red);
+                Log.Error($"{LogTag} 글자 정리 중 예외 발생: {e}");
             }
 
             ClearStaleAssets();
@@ -415,7 +415,7 @@ namespace Cocoa.Lib.Localization
                         _latestLoadKey = null;
                     }
 
-                    Log.Error($"{LogTag} '{key}' 폰트 그룹 읽기 중 예외 발생({code}): {e}", LogColor.Red);
+                    Log.Error($"{LogTag} '{key}' 폰트 그룹 읽기 중 예외 발생({code}): {e}");
                 }
 
                 return false;
@@ -457,7 +457,7 @@ namespace Cocoa.Lib.Localization
 
             if (group == null || group.Font == null)
             {
-                Log.Warning($"{LogTag} '{key}' 폰트 그룹을 읽지 못했거나 폰트가 비어 있습니다({code}).", LogColor.Yellow);
+                Log.Warning($"{LogTag} '{key}' 폰트 그룹을 읽지 못했거나 폰트가 비어 있습니다({code}).");
                 if (group != null)
                 {
                     SafeRelease(loader, key, group);
@@ -565,7 +565,7 @@ namespace Cocoa.Lib.Localization
             }
             catch (Exception e)
             {
-                Log.Error($"{LogTag} 지금 언어의 폰트 적용 중 예외 발생({code}): {e}", LogColor.Red);
+                Log.Error($"{LogTag} 지금 언어의 폰트 적용 중 예외 발생({code}): {e}");
             }
         }
 
@@ -614,7 +614,7 @@ namespace Cocoa.Lib.Localization
             }
             catch (Exception e)
             {
-                Log.Error($"{LogTag} 이전 폰트 참조 정리 중 예외 발생: {e}", LogColor.Red);
+                Log.Error($"{LogTag} 이전 폰트 참조 정리 중 예외 발생: {e}");
             }
 
             try
@@ -623,7 +623,7 @@ namespace Cocoa.Lib.Localization
             }
             catch (Exception e)
             {
-                Log.Error($"{LogTag} TMP_ResourceManager 에서 이전 폰트를 빼는 중 예외 발생: {e}", LogColor.Red);
+                Log.Error($"{LogTag} TMP_ResourceManager 에서 이전 폰트를 빼는 중 예외 발생: {e}");
             }
 
             SafeRelease(_loader, key, previous);
@@ -649,7 +649,7 @@ namespace Cocoa.Lib.Localization
             }
             catch (Exception e)
             {
-                Log.Error($"{LogTag} '{key}' 폰트 그룹 놓기 중 예외 발생: {e}", LogColor.Red);
+                Log.Error($"{LogTag} '{key}' 폰트 그룹 놓기 중 예외 발생: {e}");
             }
         }
 
@@ -980,7 +980,7 @@ namespace Cocoa.Lib.Localization
             }
 
             _hasWarnedReflection = true;
-            Log.Warning($"{LogTag} 이 TMP 버전에서 일부 내부 필드를 찾지 못해 그 정리는 건너뜁니다(m_currentFontAsset: {_currentFontAssetField != null}, m_currentMaterial: {_currentMaterialField != null}, m_cached_TextElement: {_cachedTextElementField != null}, m_textInfo: {_textInfoField != null}).", LogColor.Yellow);
+            Log.Warning($"{LogTag} 이 TMP 버전에서 일부 내부 필드를 찾지 못해 그 정리는 건너뜁니다(m_currentFontAsset: {_currentFontAssetField != null}, m_currentMaterial: {_currentMaterialField != null}, m_cached_TextElement: {_cachedTextElementField != null}, m_textInfo: {_textInfoField != null}).");
         }
 
         //== 언어 이름 글자(정리 제외)가 그룹 폰트를 쓰면 다른 문자의 언어 이름이 깨질 수 있어 알립니다.
@@ -998,7 +998,7 @@ namespace Cocoa.Lib.Localization
                 if (text != null && text.font == _current.Font)
                 {
                     _hasWarnedExcludedFont = true;
-                    Log.Warning($"{LogTag} 언어 이름 글자 '{text.name}' 가 언어 그룹 폰트({_current.Font.name})를 씁니다. 모든 문자를 담은 별도 폰트를 Name Font 로 지정하세요.", LogColor.Yellow);
+                    Log.Warning($"{LogTag} 언어 이름 글자 '{text.name}' 가 언어 그룹 폰트({_current.Font.name})를 씁니다. 모든 문자를 담은 별도 폰트를 Name Font 로 지정하세요.");
                     return;
                 }
             }
@@ -1031,7 +1031,7 @@ namespace Cocoa.Lib.Localization
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"{LogTag} 폰트 적용 중 예외 발생: {e}", LogColor.Red);
+                    Log.Error($"{LogTag} 폰트 적용 중 예외 발생: {e}");
                 }
             }
 
@@ -1056,7 +1056,7 @@ namespace Cocoa.Lib.Localization
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"{LogTag} {nameof(FontChanged)} 구독자에서 예외 발생: {e}", LogColor.Red);
+                    Log.Error($"{LogTag} {nameof(FontChanged)} 구독자에서 예외 발생: {e}");
                 }
             }
         }

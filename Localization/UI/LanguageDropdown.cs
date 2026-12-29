@@ -143,7 +143,7 @@ namespace Cocoa.Lib.Localization
             _dropdown = GetComponent<TMP_Dropdown>();
             if (_dropdown.MultiSelect)
             {
-                Log.Warning($"{LogTag} '{name}' 의 MultiSelect 를 끕니다. 언어 선택은 한 번에 하나입니다.", LogColor.Yellow);
+                Log.Warning($"{LogTag} '{name}' 의 MultiSelect 를 끕니다. 언어 선택은 한 번에 하나입니다.");
                 _dropdown.MultiSelect = false;
             }
 
@@ -224,7 +224,7 @@ namespace Cocoa.Lib.Localization
             }
             catch (Exception e)
             {
-                Log.Error($"{LogTag} 언어 전환 요청 중 예외 발생({code}): {e}", LogColor.Red);
+                Log.Error($"{LogTag} 언어 전환 요청 중 예외 발생({code}): {e}");
             }
 
             if (this == null)
@@ -334,7 +334,7 @@ namespace Cocoa.Lib.Localization
             }
             catch (Exception e)
             {
-                Log.Warning($"{LogTag} '{code}' 의 이름을 찾지 못해 코드를 씁니다: {e.Message}", LogColor.Yellow);
+                Log.Warning($"{LogTag} '{code}' 의 이름을 찾지 못해 코드를 씁니다: {e.Message}");
             }
 
             return code;

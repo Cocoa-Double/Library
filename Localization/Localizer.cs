@@ -291,7 +291,7 @@ namespace Cocoa.Lib.Localization
                 {
                     if (epoch == _epoch)
                     {
-                        Log.Error($"{LogTag} 초기화 중 예외 발생: {e}", LogColor.Red);
+                        Log.Error($"{LogTag} 초기화 중 예외 발생: {e}");
                         SafeDiscardPendingData();
                     }
                 }
@@ -357,7 +357,7 @@ namespace Cocoa.Lib.Localization
                 int readyIndex = FindLocaleIndex(code);
                 if (readyIndex < 0)
                 {
-                    Log.Warning($"{LogTag} 사용할 수 없는 언어 코드입니다: {code}", LogColor.Yellow);
+                    Log.Warning($"{LogTag} 사용할 수 없는 언어 코드입니다: {code}");
                     return false;
                 }
 
@@ -371,7 +371,7 @@ namespace Cocoa.Lib.Localization
 
             if (!_isReady && !_isInitializing)
             {
-                Log.Error($"{LogTag} InitializeAsync 를 먼저 호출하세요. 초기화되지 않은 상태에서는 언어를 바꿀 수 없습니다.", LogColor.Red);
+                Log.Error($"{LogTag} InitializeAsync 를 먼저 호출하세요. 초기화되지 않은 상태에서는 언어를 바꿀 수 없습니다.");
                 return false;
             }
 
@@ -402,14 +402,14 @@ namespace Cocoa.Lib.Localization
 
             if (!_isReady)
             {
-                Log.Warning($"{LogTag} 초기화가 실패해 언어를 바꿀 수 없습니다: {code}", LogColor.Yellow);
+                Log.Warning($"{LogTag} 초기화가 실패해 언어를 바꿀 수 없습니다: {code}");
                 return false;
             }
 
             int index = FindLocaleIndex(code);
             if (index < 0)
             {
-                Log.Warning($"{LogTag} 사용할 수 없는 언어 코드입니다: {code}", LogColor.Yellow);
+                Log.Warning($"{LogTag} 사용할 수 없는 언어 코드입니다: {code}");
                 return false;
             }
 
@@ -434,7 +434,7 @@ namespace Cocoa.Lib.Localization
                 {
                     if (epoch == _epoch)
                     {
-                        Log.Error($"{LogTag} 언어 전환 중 예외 발생({code}): {e}", LogColor.Red);
+                        Log.Error($"{LogTag} 언어 전환 중 예외 발생({code}): {e}");
                         if (ReferenceEquals(_currentLocale, previousLocale))
                         {
                             //== 데이터를 바꾸기 전의 실패입니다. 지금 언어를 유지하고, 준비기가 새 언어 리소스를 잡아 둔 채 남지 않게 지금 언어 기준으로 정리하게 합니다.
@@ -481,7 +481,7 @@ namespace Cocoa.Lib.Localization
         {
             if (preparer == null)
             {
-                Log.Warning($"{LogTag} null 준비기는 등록할 수 없습니다.", LogColor.Yellow);
+                Log.Warning($"{LogTag} null 준비기는 등록할 수 없습니다.");
                 return;
             }
 
@@ -539,7 +539,7 @@ namespace Cocoa.Lib.Localization
             ReportProgress(LocalizationStage.Settings, 0f, null);
             if (!LocalizationSettings.HasSettings)
             {
-                Log.Error($"{LogTag} Localization Settings 에셋이 없습니다. Project Settings > Localization 에서 만들어 주세요.", LogColor.Red);
+                Log.Error($"{LogTag} Localization Settings 에셋이 없습니다. Project Settings > Localization 에서 만들어 주세요.");
                 return false;
             }
 
@@ -551,14 +551,14 @@ namespace Cocoa.Lib.Localization
 
             if (!settingsReady)
             {
-                Log.Error($"{LogTag} LocalizationSettings 초기화에 실패했습니다.", LogColor.Red);
+                Log.Error($"{LogTag} LocalizationSettings 초기화에 실패했습니다.");
                 return false;
             }
 
             CollectAvailableLocales();
             if (_locales.Count == 0)
             {
-                Log.Error($"{LogTag} 사용 가능한 Locale 이 없습니다. Localization Settings 의 Available Locales 를 확인하세요.", LogColor.Red);
+                Log.Error($"{LogTag} 사용 가능한 Locale 이 없습니다. Localization Settings 의 Available Locales 를 확인하세요.");
                 return false;
             }
 
@@ -611,7 +611,7 @@ namespace Cocoa.Lib.Localization
 
             if (!prepared)
             {
-                Log.Warning($"{LogTag} 준비기가 실패해 언어 전환을 취소합니다. 현재 언어({_currentCode})를 유지합니다: {code}", LogColor.Yellow);
+                Log.Warning($"{LogTag} 준비기가 실패해 언어 전환을 취소합니다. 현재 언어({_currentCode})를 유지합니다: {code}");
 
                 //== 실패 전에 새 언어를 준비한 준비기가 그 리소스를 풀 수 있도록, 지금 언어 기준으로 OnLanguageApplied 를 부릅니다("이 언어 말고는 모두 놓아도 됨").
                 NotifyLanguageApplied(_currentCode);
@@ -646,7 +646,7 @@ namespace Cocoa.Lib.Localization
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"{LogTag} 언어 선택 저장 실패({code}): {e}", LogColor.Red);
+                    Log.Error($"{LogTag} 언어 선택 저장 실패({code}): {e}");
                 }
             }
 
@@ -675,7 +675,7 @@ namespace Cocoa.Lib.Localization
             }
             catch (Exception e)
             {
-                Log.Error($"{LogTag} 대기 중인 언어 데이터 정리 중 예외 발생: {e}", LogColor.Red);
+                Log.Error($"{LogTag} 대기 중인 언어 데이터 정리 중 예외 발생: {e}");
             }
         }
 
@@ -707,7 +707,7 @@ namespace Cocoa.Lib.Localization
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"{LogTag} 준비기 {name} 에서 예외 발생({code}): {e}", LogColor.Red);
+                    Log.Error($"{LogTag} 준비기 {name} 에서 예외 발생({code}): {e}");
                     succeeded = false;
                 }
                 finally
@@ -728,7 +728,7 @@ namespace Cocoa.Lib.Localization
                     }
 
                     //== 폰트 하나 때문에 게임이 시작되지 못하면 안 되므로 초기화에서는 계속합니다.
-                    Log.Warning($"{LogTag} 준비기 {name} 가 실패했지만 초기화는 계속합니다: {code}", LogColor.Yellow);
+                    Log.Warning($"{LogTag} 준비기 {name} 가 실패했지만 초기화는 계속합니다: {code}");
                 }
             }
 
@@ -754,7 +754,7 @@ namespace Cocoa.Lib.Localization
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"{LogTag} 준비기 {snapshot[i]?.GetType().Name} 의 OnLanguageApplied 에서 예외 발생: {e}", LogColor.Red);
+                    Log.Error($"{LogTag} 준비기 {snapshot[i]?.GetType().Name} 의 OnLanguageApplied 에서 예외 발생: {e}");
                 }
             }
         }
@@ -773,7 +773,7 @@ namespace Cocoa.Lib.Localization
         {
             if (options != null && !ReferenceEquals(options, _options))
             {
-                Log.Warning($"{LogTag} {reason} 새로 넘긴 옵션은 무시합니다.", LogColor.Yellow);
+                Log.Warning($"{LogTag} {reason} 새로 넘긴 옵션은 무시합니다.");
             }
         }
 
@@ -875,7 +875,7 @@ namespace Cocoa.Lib.Localization
         {
             if (!handle.IsValid())
             {
-                Log.Warning($"{LogTag} 유효하지 않은 핸들입니다: {stage} {detail}", LogColor.Yellow);
+                Log.Warning($"{LogTag} 유효하지 않은 핸들입니다: {stage} {detail}");
                 return false;
             }
 
@@ -891,14 +891,14 @@ namespace Cocoa.Lib.Localization
                 //== 기다리는 사이 다른 코드가 핸들을 해제하면 IsDone 을 읽을 수 없습니다.
                 if (!handle.IsValid())
                 {
-                    Log.Warning($"{LogTag} 기다리는 중에 핸들이 해제됐습니다: {stage} {detail}", LogColor.Yellow);
+                    Log.Warning($"{LogTag} 기다리는 중에 핸들이 해제됐습니다: {stage} {detail}");
                     return false;
                 }
             }
 
             if (handle.Status != AsyncOperationStatus.Succeeded)
             {
-                Log.Warning($"{LogTag} 비동기 작업 실패({stage} {detail}): {handle.OperationException}", LogColor.Yellow);
+                Log.Warning($"{LogTag} 비동기 작업 실패({stage} {detail}): {handle.OperationException}");
                 return false;
             }
 
@@ -999,7 +999,7 @@ namespace Cocoa.Lib.Localization
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"{LogTag} 현지화 컴포넌트 갱신 중 예외 발생: {e}", LogColor.Red);
+                    Log.Error($"{LogTag} 현지화 컴포넌트 갱신 중 예외 발생: {e}");
                 }
             }
 
@@ -1057,7 +1057,7 @@ namespace Cocoa.Lib.Localization
             }
             catch (Exception e)
             {
-                Log.Error($"{LogTag} 진행률 구독자에서 예외 발생: {e}", LogColor.Red);
+                Log.Error($"{LogTag} 진행률 구독자에서 예외 발생: {e}");
             }
         }
 
@@ -1079,7 +1079,7 @@ namespace Cocoa.Lib.Localization
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"{LogTag} {eventName} 구독자에서 예외 발생: {e}", LogColor.Red);
+                    Log.Error($"{LogTag} {eventName} 구독자에서 예외 발생: {e}");
                 }
             }
         }

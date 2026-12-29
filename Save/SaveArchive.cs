@@ -201,7 +201,7 @@ namespace Cocoa.Lib.Save
             }
             catch (Exception exception)
             {
-                Log.Error($"[SaveArchive] 사본 목록 조회 실패.\n{exception}", LogColor.Red);
+                Log.Error($"[SaveArchive] 사본 목록 조회 실패.\n{exception}");
             }
 
             result.Sort((a, b) => b.TakenAtUtc.CompareTo(a.TakenAtUtc));
@@ -240,7 +240,7 @@ namespace Cocoa.Lib.Save
             }
             catch (Exception exception)
             {
-                Log.Error($"[SaveArchive] '{info}' 사본 읽기 실패.\n{exception}", LogColor.Red);
+                Log.Error($"[SaveArchive] '{info}' 사본 읽기 실패.\n{exception}");
                 dataByKey = null;
                 return false;
             }
@@ -268,7 +268,7 @@ namespace Cocoa.Lib.Save
             {
                 if (!dataByKey.TryGetValue(key, out string data))
                 {
-                    Log.Warning($"[SaveArchive] '{info}' 사본에 '{key}' 가 없습니다.", LogColor.Yellow);
+                    Log.Warning($"[SaveArchive] '{info}' 사본에 '{key}' 가 없습니다.");
                     return false;
                 }
 
@@ -286,7 +286,7 @@ namespace Cocoa.Lib.Save
 
             if (failed > 0)
             {
-                Log.Warning($"[SaveArchive] '{info}' 사본 복구 중 {dataByKey.Count}개 키 가운데 {failed}개를 쓰지 못했습니다. PreRestore 로 되돌릴 수 있습니다.", LogColor.Yellow);
+                Log.Warning($"[SaveArchive] '{info}' 사본 복구 중 {dataByKey.Count}개 키 가운데 {failed}개를 쓰지 못했습니다. PreRestore 로 되돌릴 수 있습니다.");
                 return false;
             }
 
@@ -325,7 +325,7 @@ namespace Cocoa.Lib.Save
                 }
                 catch (Exception exception)
                 {
-                    Log.Error($"[SaveArchive] 사본 전체 삭제 실패.\n{exception}", LogColor.Red);
+                    Log.Error($"[SaveArchive] 사본 전체 삭제 실패.\n{exception}");
                 }
             }
         }
@@ -365,7 +365,7 @@ namespace Cocoa.Lib.Save
             }
             catch (Exception exception)
             {
-                Log.Error($"[SaveArchive] 사본 수집 실패. 게임은 그대로 진행합니다.\n{exception}", LogColor.Red);
+                Log.Error($"[SaveArchive] 사본 수집 실패. 게임은 그대로 진행합니다.\n{exception}");
                 return null;
             }
         }
@@ -410,7 +410,7 @@ namespace Cocoa.Lib.Save
             }
             catch (Exception exception)
             {
-                Log.Warning($"[SaveArchive] 복구 전 상태를 남기지 못했습니다. 복구는 계속합니다.\n{exception}", LogColor.Yellow);
+                Log.Warning($"[SaveArchive] 복구 전 상태를 남기지 못했습니다. 복구는 계속합니다.\n{exception}");
             }
         }
 
@@ -425,7 +425,7 @@ namespace Cocoa.Lib.Save
             }
             catch (Exception exception)
             {
-                Log.Warning($"[SaveArchive] 시각 공급자에서 예외 발생, 기기 시계를 씁니다.\n{exception}", LogColor.Yellow);
+                Log.Warning($"[SaveArchive] 시각 공급자에서 예외 발생, 기기 시계를 씁니다.\n{exception}");
             }
 
             return DateTime.UtcNow;
@@ -456,7 +456,7 @@ namespace Cocoa.Lib.Save
                 }
                 catch (Exception exception)
                 {
-                    Log.Error($"[SaveArchive] 사본 쓰기 실패. 게임은 그대로 진행합니다.\n{exception}", LogColor.Red);
+                    Log.Error($"[SaveArchive] 사본 쓰기 실패. 게임은 그대로 진행합니다.\n{exception}");
                     return false;
                 }
 
@@ -467,7 +467,7 @@ namespace Cocoa.Lib.Save
                 }
                 catch (Exception exception)
                 {
-                    Log.Warning($"[SaveArchive] 오래된 사본 정리 중 오류. 다음 정리 때 다시 시도합니다.\n{exception}", LogColor.Yellow);
+                    Log.Warning($"[SaveArchive] 오래된 사본 정리 중 오류. 다음 정리 때 다시 시도합니다.\n{exception}");
                 }
 
                 return true;
@@ -595,7 +595,7 @@ namespace Cocoa.Lib.Save
                 }
                 catch (Exception exception)
                 {
-                    Log.Warning($"[SaveArchive] 임시 파일 '{temps[i]}' 정리 실패.\n{exception}", LogColor.Yellow);
+                    Log.Warning($"[SaveArchive] 임시 파일 '{temps[i]}' 정리 실패.\n{exception}");
                 }
             }
         }
@@ -627,7 +627,7 @@ namespace Cocoa.Lib.Save
             }
             catch (Exception exception)
             {
-                Log.Warning($"[SaveArchive] '{path}' 삭제 실패.\n{exception}", LogColor.Yellow);
+                Log.Warning($"[SaveArchive] '{path}' 삭제 실패.\n{exception}");
                 return false;
             }
         }

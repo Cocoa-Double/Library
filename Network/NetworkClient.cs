@@ -289,7 +289,7 @@ namespace Cocoa.Lib.Network
             }
             catch (Exception e)
             {
-                Log.Warning($"[NetworkClient] 도달성 확인 중 예외 발생: {e.Message}", LogColor.Yellow);
+                Log.Warning($"[NetworkClient] 도달성 확인 중 예외 발생: {e.Message}");
                 return false;
             }
         }
@@ -306,7 +306,7 @@ namespace Cocoa.Lib.Network
             }
             catch (Exception e)
             {
-                Log.Warning($"[NetworkClient] 토큰 확보 중 예외 발생: {e.Message}", LogColor.Yellow);
+                Log.Warning($"[NetworkClient] 토큰 확보 중 예외 발생: {e.Message}");
                 return false;
             }
         }
@@ -323,7 +323,7 @@ namespace Cocoa.Lib.Network
             }
             catch (Exception e)
             {
-                Log.Warning($"[NetworkClient] 토큰 갱신 중 예외 발생: {e.Message}", LogColor.Yellow);
+                Log.Warning($"[NetworkClient] 토큰 갱신 중 예외 발생: {e.Message}");
                 return false;
             }
         }
@@ -418,7 +418,7 @@ namespace Cocoa.Lib.Network
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"[NetworkClient] ClassifyHttpError 에서 예외 발생: {e}", LogColor.Red);
+                    Log.Error($"[NetworkClient] ClassifyHttpError 에서 예외 발생: {e}");
                 }
             }
 
@@ -582,7 +582,7 @@ namespace Cocoa.Lib.Network
                     }
                     catch (Exception e)
                     {
-                        Log.Error($"[NetworkClient] {nameof(Unauthorized)} 구독자에서 예외 발생: {e}", LogColor.Red);
+                        Log.Error($"[NetworkClient] {nameof(Unauthorized)} 구독자에서 예외 발생: {e}");
                     }
                 }
             }
@@ -608,7 +608,7 @@ namespace Cocoa.Lib.Network
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"[NetworkClient] {eventName} 구독자에서 예외 발생: {e}", LogColor.Red);
+                    Log.Error($"[NetworkClient] {eventName} 구독자에서 예외 발생: {e}");
                 }
             }
         }

@@ -123,7 +123,7 @@ namespace Cocoa.Lib.Util
         {
             if (owner == null)
             {
-                Log.Error("[CoroutineHandler] RunFor: owner 가 null 입니다.", LogColor.Red);
+                Log.Error("[CoroutineHandler] RunFor: owner 가 null 입니다.");
                 return CoroutineHandle.None;
             }
 
@@ -240,14 +240,14 @@ namespace Cocoa.Lib.Util
         {
             if (routine == null)
             {
-                Log.Warning("[CoroutineHandler] null 루틴은 실행할 수 없습니다.", LogColor.Yellow);
+                Log.Warning("[CoroutineHandler] null 루틴은 실행할 수 없습니다.");
                 return CoroutineHandle.None;
             }
 
             //== 비활성 상태에서 StartCoroutine 을 호출하면 예외가 납니다. 미리 걸러 원인을 남깁니다.
             if (!isActiveAndEnabled)
             {
-                Log.Error("[CoroutineHandler] 비활성 상태에서는 코루틴을 실행할 수 없습니다.", LogColor.Red);
+                Log.Error("[CoroutineHandler] 비활성 상태에서는 코루틴을 실행할 수 없습니다.");
                 return CoroutineHandle.None;
             }
 
@@ -298,7 +298,7 @@ namespace Cocoa.Lib.Util
                 catch (Exception e)
                 {
                     //== 한 코루틴의 예외가 다른 코루틴을 멈추지 않도록 여기서 삼키고 해당 코루틴만 종료합니다.
-                    Log.Error($"[CoroutineHandler] 코루틴 실행 중 예외 (id: {entry.Id}): {e}", LogColor.Red);
+                    Log.Error($"[CoroutineHandler] 코루틴 실행 중 예외 (id: {entry.Id}): {e}");
                     moved = false;
                 }
 

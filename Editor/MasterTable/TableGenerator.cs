@@ -141,14 +141,14 @@ namespace Cocoa.Lib.Editor.MasterTable
         {
             if (settings == null)
             {
-                Log.Error("[TableGen] 설정(TableGenSettings)이 없습니다.", LogColor.Red);
+                Log.Error("[TableGen] 설정(TableGenSettings)이 없습니다.");
                 InvokeSafe(onComplete);
                 return;
             }
 
             if (sheetNames == null || sheetNames.Count == 0)
             {
-                Log.Warning("[TableGen] 생성할 시트가 없습니다.", LogColor.Yellow);
+                Log.Warning("[TableGen] 생성할 시트가 없습니다.");
                 InvokeSafe(onComplete);
                 return;
             }
@@ -180,7 +180,7 @@ namespace Cocoa.Lib.Editor.MasterTable
                 {
                     if (!result.Success)
                     {
-                        Log.Error($"[TableGen] '{sheetName}' 다운로드 실패: {result.Error}", LogColor.Red);
+                        Log.Error($"[TableGen] '{sheetName}' 다운로드 실패: {result.Error}");
                     }
                     else
                     {
@@ -214,7 +214,7 @@ namespace Cocoa.Lib.Editor.MasterTable
             }
             catch (Exception e)
             {
-                Log.Error($"[TableGen] 보류 데이터를 읽지 못했습니다: {e.Message}", LogColor.Red);
+                Log.Error($"[TableGen] 보류 데이터를 읽지 못했습니다: {e.Message}");
                 ClearPending();
                 return;
             }
@@ -252,7 +252,7 @@ namespace Cocoa.Lib.Editor.MasterTable
         {
             if (sheets.Count == 0)
             {
-                Log.Warning("[TableGen] 다운로드된 시트가 없습니다.", LogColor.Yellow);
+                Log.Warning("[TableGen] 다운로드된 시트가 없습니다.");
                 return;
             }
 
@@ -262,7 +262,7 @@ namespace Cocoa.Lib.Editor.MasterTable
             AnalyzeSheets(settings, sheets, headerIndex);
             if (sheets.Count == 0)
             {
-                Log.Warning("[TableGen] 유효한 시트가 없습니다.", LogColor.Yellow);
+                Log.Warning("[TableGen] 유효한 시트가 없습니다.");
                 return;
             }
 
@@ -281,7 +281,7 @@ namespace Cocoa.Lib.Editor.MasterTable
 
             if (batch.Tables.Count == 0)
             {
-                Log.Warning("[TableGen] 생성된 테이블이 없습니다.", LogColor.Yellow);
+                Log.Warning("[TableGen] 생성된 테이블이 없습니다.");
                 return;
             }
 
@@ -326,7 +326,7 @@ namespace Cocoa.Lib.Editor.MasterTable
 
                 if (!sheetNames.Contains(map.SheetName))
                 {
-                    Log.Warning($"[TableGen] Localization Sheets 의 '{map.SheetName}' 은 이번에 생성한 시트에 없습니다. 이름을 확인하세요.", LogColor.Yellow);
+                    Log.Warning($"[TableGen] Localization Sheets 의 '{map.SheetName}' 은 이번에 생성한 시트에 없습니다. 이름을 확인하세요.");
                 }
 
                 if (string.IsNullOrEmpty(map.CollectionName))
@@ -337,7 +337,7 @@ namespace Cocoa.Lib.Editor.MasterTable
                 string otherSheet;
                 if (sheetByCollection.TryGetValue(map.CollectionName, out otherSheet))
                 {
-                    Log.Warning($"[TableGen] '{otherSheet}' 와 '{map.SheetName}' 이 같은 String Table Collection '{map.CollectionName}' 을 씁니다.", LogColor.Yellow);
+                    Log.Warning($"[TableGen] '{otherSheet}' 와 '{map.SheetName}' 이 같은 String Table Collection '{map.CollectionName}' 을 씁니다.");
                 }
                 else
                 {
@@ -368,7 +368,7 @@ namespace Cocoa.Lib.Editor.MasterTable
 
                 if (sheet.Rows.Count <= headerIndex)
                 {
-                    Log.Error($"[TableGen] '{sheet.SheetName}' 에 헤더 행이 없습니다. 건너뜁니다.", LogColor.Red);
+                    Log.Error($"[TableGen] '{sheet.SheetName}' 에 헤더 행이 없습니다. 건너뜁니다.");
                     sheets.RemoveAt(i);
                     continue;
                 }
@@ -376,7 +376,7 @@ namespace Cocoa.Lib.Editor.MasterTable
                 sheet.AllFields = TableHeaderParser.Parse(sheet.Rows[headerIndex], sheet.SheetName);
                 if (sheet.AllFields.Count == 0)
                 {
-                    Log.Warning($"[TableGen] '{sheet.SheetName}' 에 접두사가 붙은 컬럼이 없습니다. 건너뜁니다.", LogColor.Yellow);
+                    Log.Warning($"[TableGen] '{sheet.SheetName}' 에 접두사가 붙은 컬럼이 없습니다. 건너뜁니다.");
                     sheets.RemoveAt(i);
                     continue;
                 }
@@ -401,13 +401,13 @@ namespace Cocoa.Lib.Editor.MasterTable
                 FieldMeta key = looseFields[i];
                 if (!ReferenceEquals(key, sheet.AllFields[0]))
                 {
-                    Log.Warning($"[TableGen] '{sheet.SheetName}' 의 첫 컬럼은 키로 쓸 수 없어 '{key.Name}' 을 키로 씁니다.", LogColor.Yellow);
+                    Log.Warning($"[TableGen] '{sheet.SheetName}' 의 첫 컬럼은 키로 쓸 수 없어 '{key.Name}' 을 키로 씁니다.");
                 }
 
                 return key;
             }
 
-            Log.Error($"[TableGen] '{sheet.SheetName}' 에서 키로 쓸 컬럼을 찾지 못했습니다. 클러스터에 묶이지 않은 단일 값 컬럼이 하나는 있어야 합니다.", LogColor.Red);
+            Log.Error($"[TableGen] '{sheet.SheetName}' 에서 키로 쓸 컬럼을 찾지 못했습니다. 클러스터에 묶이지 않은 단일 값 컬럼이 하나는 있어야 합니다.");
             return null;
         }
 
@@ -520,7 +520,7 @@ namespace Cocoa.Lib.Editor.MasterTable
                 //== 클래스를 만들지 않으니 [LocalizationTable] 도 붙지 않습니다. 손으로 쓴 클래스에 직접 붙여야 동기화됩니다.
                 if (ResolveLocalizationCollection(settings, sheet.SheetName) != null)
                 {
-                    Log.Warning($"[TableGen] '{sheet.SheetName}' 은 DontAutoClass 라 [LocalizationTable] 을 붙이지 않습니다. 손으로 쓴 클래스에 직접 붙이세요.", LogColor.Yellow);
+                    Log.Warning($"[TableGen] '{sheet.SheetName}' 은 DontAutoClass 라 [LocalizationTable] 을 붙이지 않습니다. 손으로 쓴 클래스에 직접 붙이세요.");
                 }
             }
             else
@@ -625,7 +625,7 @@ namespace Cocoa.Lib.Editor.MasterTable
             Type masterType = TableReflection.FindType(pending.MasterTypeName);
             if (tableType == null || masterType == null)
             {
-                Log.Error($"[TableGen] 타입을 찾지 못했습니다(컴파일 실패로 보입니다): {pending.TableTypeName} / {pending.MasterTypeName}", LogColor.Red);
+                Log.Error($"[TableGen] 타입을 찾지 못했습니다(컴파일 실패로 보입니다): {pending.TableTypeName} / {pending.MasterTypeName}");
                 return false;
             }
 
@@ -675,7 +675,7 @@ namespace Cocoa.Lib.Editor.MasterTable
 
             if (skippedWithoutKey > 0)
             {
-                Log.Warning($"[TableGen] '{tableType.Name}' 에서 키가 빈 행 {skippedWithoutKey}개를 건너뛰었습니다(첫 행: 시트 {firstSkippedRow}행).", LogColor.Yellow);
+                Log.Warning($"[TableGen] '{tableType.Name}' 에서 키가 빈 행 {skippedWithoutKey}개를 건너뛰었습니다(첫 행: 시트 {firstSkippedRow}행).");
             }
 
             report.Flush(tableType.Name);
@@ -742,7 +742,7 @@ namespace Cocoa.Lib.Editor.MasterTable
                 Type subType = TableReflection.FindType(cluster.SubClassFullName);
                 if (subType == null)
                 {
-                    Log.Error($"[TableGen] 서브 클래스를 찾지 못했습니다: {cluster.SubClassFullName}", LogColor.Red);
+                    Log.Error($"[TableGen] 서브 클래스를 찾지 못했습니다: {cluster.SubClassFullName}");
                     continue;
                 }
 
@@ -916,13 +916,13 @@ namespace Cocoa.Lib.Editor.MasterTable
         {
             if (injected == 0)
             {
-                Log.Error($"[TableGen] 데이터를 하나도 주입하지 못했습니다(테이블 {total}개). 컴파일 오류를 고친 뒤 다시 생성하세요. 받아 둔 데이터는 지웠습니다.", LogColor.Red);
+                Log.Error($"[TableGen] 데이터를 하나도 주입하지 못했습니다(테이블 {total}개). 컴파일 오류를 고친 뒤 다시 생성하세요. 받아 둔 데이터는 지웠습니다.");
                 return;
             }
 
             if (injected < total)
             {
-                Log.Warning($"[TableGen] 데이터 주입 {injected} / {total}개 성공. 실패한 테이블은 위 로그를 확인하세요.", LogColor.Yellow);
+                Log.Warning($"[TableGen] 데이터 주입 {injected} / {total}개 성공. 실패한 테이블은 위 로그를 확인하세요.");
                 return;
             }
 
@@ -1003,7 +1003,7 @@ namespace Cocoa.Lib.Editor.MasterTable
             Type baseType = TableReflection.FindType(baseClassFullName);
             if (baseType == null)
             {
-                Log.Warning($"[TableGen] 베이스 클래스를 찾지 못했습니다(컴파일이 필요합니다): {baseClassFullName}", LogColor.Yellow);
+                Log.Warning($"[TableGen] 베이스 클래스를 찾지 못했습니다(컴파일이 필요합니다): {baseClassFullName}");
                 return null;
             }
 
@@ -1036,7 +1036,7 @@ namespace Cocoa.Lib.Editor.MasterTable
                 //== 줄바꿈이나 탭이 든 이름은 잘못 적은 것이므로 특성을 붙이지 않습니다.
                 if (map.CollectionName.IndexOfAny(_controlChars) >= 0)
                 {
-                    Log.Error($"[TableGen] '{sheetName}' 의 컬렉션 이름에 줄바꿈이나 탭이 있어 [LocalizationTable] 을 붙이지 않습니다.", LogColor.Red);
+                    Log.Error($"[TableGen] '{sheetName}' 의 컬렉션 이름에 줄바꿈이나 탭이 있어 [LocalizationTable] 을 붙이지 않습니다.");
                     return null;
                 }
 
@@ -1083,14 +1083,14 @@ namespace Cocoa.Lib.Editor.MasterTable
                     string name = map.LocaleColumns[i];
                     if (!string.IsNullOrEmpty(name) && !columns.Contains(name))
                     {
-                        Log.Warning($"[TableGen] '{sheet.SheetName}' 의 LocaleColumns '{name}' 은 키가 아닌 단일 문자열(s_) 필드에 없습니다.", LogColor.Yellow);
+                        Log.Warning($"[TableGen] '{sheet.SheetName}' 의 LocaleColumns '{name}' 은 키가 아닌 단일 문자열(s_) 필드에 없습니다.");
                     }
                 }
             }
 
             if (columns.Count == 0)
             {
-                Log.Warning($"[TableGen] '{sheet.SheetName}' 에 언어 열로 쓸 문자열 필드가 없습니다.", LogColor.Yellow);
+                Log.Warning($"[TableGen] '{sheet.SheetName}' 에 언어 열로 쓸 문자열 필드가 없습니다.");
             }
 
             return columns;
@@ -1264,7 +1264,7 @@ namespace Cocoa.Lib.Editor.MasterTable
             //== 생성된 MasterTable 클래스는 항상 MasterTableSO 를 상속합니다. 여기서 걸리면 설정이나 생성 코드가 어긋난 것입니다.
             if (!typeof(MasterTableBase).IsAssignableFrom(masterType))
             {
-                Log.Error($"[TableGen] {masterType.FullName} 이 MasterTableBase 를 상속하지 않습니다.", LogColor.Red);
+                Log.Error($"[TableGen] {masterType.FullName} 이 MasterTableBase 를 상속하지 않습니다.");
                 return null;
             }
 
@@ -1276,14 +1276,14 @@ namespace Cocoa.Lib.Editor.MasterTable
 
             if (!EnsureAssetFolder(Path.GetDirectoryName(assetPath)))
             {
-                Log.Error($"[TableGen] 에셋 폴더를 만들지 못했습니다: {assetPath}", LogColor.Red);
+                Log.Error($"[TableGen] 에셋 폴더를 만들지 못했습니다: {assetPath}");
                 return null;
             }
 
             MasterTableBase created = ScriptableObject.CreateInstance(masterType) as MasterTableBase;
             if (created == null)
             {
-                Log.Error($"[TableGen] 에셋 생성 실패: {assetPath}", LogColor.Red);
+                Log.Error($"[TableGen] 에셋 생성 실패: {assetPath}");
                 return null;
             }
 
@@ -1350,7 +1350,7 @@ namespace Cocoa.Lib.Editor.MasterTable
             }
             catch (Exception e)
             {
-                Log.Warning($"[TableGen] '{sheetName}' CSV 백업 실패: {e.Message}", LogColor.Yellow);
+                Log.Warning($"[TableGen] '{sheetName}' CSV 백업 실패: {e.Message}");
             }
         }
 

@@ -34,6 +34,7 @@ namespace Cocoa.Lib.Util
     /// 출력 차단은 두 단계로 이루어집니다.
     /// 컴파일 단계에서 Info/Warning/Assert 호출은 릴리스 빌드에 아예 포함되지 않으며(Conditional),
     /// 런타임 단계에서 <see cref="Enabled"/> 로 남은 출력을 끌 수 있습니다.
+    /// 색을 넘기지 않으면 레벨별 기본색(Warning 노랑, Error·Assert 빨강, Info 없음)을 씁니다.
     /// </summary>
     public static class Log
     {
@@ -84,7 +85,7 @@ namespace Cocoa.Lib.Util
 
         [Conditional("UNITY_EDITOR")]
         [Conditional("DEVELOPMENT_BUILD")]
-        public static void Warning(object message, LogColor color = LogColor.None)
+        public static void Warning(object message, LogColor color = LogColor.Yellow)
         {
             LogMessage(message, LogLevel.Warning, color);
         }
@@ -93,7 +94,7 @@ namespace Cocoa.Lib.Util
 
         #region Public API - Error
 
-        public static void Error(object message, LogColor color = LogColor.None)
+        public static void Error(object message, LogColor color = LogColor.Red)
         {
             LogMessage(message, LogLevel.Error, color);
         }

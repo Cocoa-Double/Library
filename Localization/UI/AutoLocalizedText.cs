@@ -343,7 +343,7 @@ namespace Cocoa.Lib.Localization
 
             //== 파괴된 뒤에 도착한 예외일 수 있어 name 을 바로 읽지 않습니다(파괴된 오브젝트의 name 은 예외를 던집니다).
             string objectName = this != null ? name : "(destroyed)";
-            Log.Error($"{LogTag} '{objectName}' 문자열 조회 중 예외 발생: {e}", LogColor.Red);
+            Log.Error($"{LogTag} '{objectName}' 문자열 조회 중 예외 발생: {e}");
         }
 
         #endregion

@@ -358,7 +358,7 @@ namespace Cocoa.Lib.Editor.Localization
                 if (!_hasLoggedCompileFailed)
                 {
                     _hasLoggedCompileFailed = true;
-                    Log.Warning($"{LogTag} 스크립트 컴파일 오류가 있어 String Table 동기화를 미룹니다. 오류를 고치면 이어서 합니다.", LogColor.Yellow);
+                    Log.Warning($"{LogTag} 스크립트 컴파일 오류가 있어 String Table 동기화를 미룹니다. 오류를 고치면 이어서 합니다.");
                 }
 
                 return false;
@@ -480,7 +480,7 @@ namespace Cocoa.Lib.Editor.Localization
                     }
                     catch (Exception e)
                     {
-                        Log.Error($"{LogTag} '{group.Key}' 동기화 중 예외 발생: {e}", LogColor.Red);
+                        Log.Error($"{LogTag} '{group.Key}' 동기화 중 예외 발생: {e}");
                     }
 
                     tableCount += group.Value.Count;
@@ -505,7 +505,7 @@ namespace Cocoa.Lib.Editor.Localization
             {
                 if (!interactive)
                 {
-                    Log.Warning($"{LogTag} '{collectionName}' String Table Collection 이 없어 동기화를 건너뜁니다. 메뉴에서 동기화하면 만들 수 있습니다.", LogColor.Yellow);
+                    Log.Warning($"{LogTag} '{collectionName}' String Table Collection 이 없어 동기화를 건너뜁니다. 메뉴에서 동기화하면 만들 수 있습니다.");
                     done += targets.Count;
                     return false;
                 }
@@ -550,7 +550,7 @@ namespace Cocoa.Lib.Editor.Localization
             List<string> crossDuplicates = FindCrossTableDuplicates(works);
             if (crossDuplicates.Count > 0)
             {
-                Log.Error($"{LogTag} '{collectionName}' 를 쓰는 테이블들 사이에 같은 키가 있어 이 컬렉션의 동기화를 멈춥니다: {Join(crossDuplicates)}", LogColor.Red);
+                Log.Error($"{LogTag} '{collectionName}' 를 쓰는 테이블들 사이에 같은 키가 있어 이 컬렉션의 동기화를 멈춥니다: {Join(crossDuplicates)}");
                 return false;
             }
 
@@ -569,7 +569,7 @@ namespace Cocoa.Lib.Editor.Localization
                 List<Column> columns = BuildColumns(work, collection, locales);
                 if (columns.Count == 0)
                 {
-                    Log.Warning($"{LogTag} '{work.Table.name}' 에 프로젝트 Locale 과 맞는 언어 열이 없습니다. 열 이름을 Locale 코드(ko, en, es_ES)로 적으세요.", LogColor.Yellow);
+                    Log.Warning($"{LogTag} '{work.Table.name}' 에 프로젝트 Locale 과 맞는 언어 열이 없습니다. 열 이름을 Locale 코드(ko, en, es_ES)로 적으세요.");
                     continue;
                 }
 
@@ -582,7 +582,7 @@ namespace Cocoa.Lib.Editor.Localization
             {
                 if (!allValid)
                 {
-                    Log.Warning($"{LogTag} '{collectionName}' 를 쓰는 테이블 중 읽지 못한 것이 있어 키 삭제를 건너뜁니다.", LogColor.Yellow);
+                    Log.Warning($"{LogTag} '{collectionName}' 를 쓰는 테이블 중 읽지 못한 것이 있어 키 삭제를 건너뜁니다.");
                 }
                 else
                 {
@@ -724,7 +724,7 @@ namespace Cocoa.Lib.Editor.Localization
             {
                 if (shared.Entries.Count > 0)
                 {
-                    Log.Warning($"{LogTag} '{collection.TableCollectionName}' 에 넣을 키가 하나도 없어 삭제를 건너뜁니다(빈 테이블이거나 읽기 실패로 보입니다).", LogColor.Yellow);
+                    Log.Warning($"{LogTag} '{collection.TableCollectionName}' 에 넣을 키가 하나도 없어 삭제를 건너뜁니다(빈 테이블이거나 읽기 실패로 보입니다).");
                 }
 
                 return 0;
@@ -750,7 +750,7 @@ namespace Cocoa.Lib.Editor.Localization
                 string sample = Join(missing);
                 if (!interactive)
                 {
-                    Log.Error($"{LogTag} '{collection.TableCollectionName}' 에서 지울 키가 {missing.Count}개로 안전 한도({limit})를 넘어 삭제를 멈춥니다(추가·갱신은 반영함). 의도한 것이면 메뉴에서 동기화해 확인하세요: {sample}", LogColor.Red);
+                    Log.Error($"{LogTag} '{collection.TableCollectionName}' 에서 지울 키가 {missing.Count}개로 안전 한도({limit})를 넘어 삭제를 멈춥니다(추가·갱신은 반영함). 의도한 것이면 메뉴에서 동기화해 확인하세요: {sample}");
                     return 0;
                 }
 
@@ -817,13 +817,13 @@ namespace Cocoa.Lib.Editor.Localization
             IEnumerable datas = info.DatasProperty.GetValue(work.Table) as IEnumerable;
             if (datas == null)
             {
-                Log.Error($"{LogTag} '{tableName}' 의 데이터를 읽지 못해 동기화를 멈춥니다.", LogColor.Red);
+                Log.Error($"{LogTag} '{tableName}' 의 데이터를 읽지 못해 동기화를 멈춥니다.");
                 return false;
             }
 
             if (info.HasEnumAlias)
             {
-                Log.Error($"{LogTag} '{tableName}' 의 키 enum {info.KeyType.Name} 에 같은 값을 가진 멤버(별칭)가 있어 키 이름이 하나로 정해지지 않습니다. 동기화하지 않습니다.", LogColor.Red);
+                Log.Error($"{LogTag} '{tableName}' 의 키 enum {info.KeyType.Name} 에 같은 값을 가진 멤버(별칭)가 있어 키 이름이 하나로 정해지지 않습니다. 동기화하지 않습니다.");
                 return false;
             }
 
@@ -870,19 +870,19 @@ namespace Cocoa.Lib.Editor.Localization
 
             if (emptyKeys > 0)
             {
-                Log.Error($"{LogTag} '{tableName}' 에 키가 빈 행이 {emptyKeys}개 있어 동기화를 멈춥니다.", LogColor.Red);
+                Log.Error($"{LogTag} '{tableName}' 에 키가 빈 행이 {emptyKeys}개 있어 동기화를 멈춥니다.");
                 return false;
             }
 
             if (undefined.Count > 0)
             {
-                Log.Error($"{LogTag} '{tableName}' 의 키 중 enum {info.KeyType.Name} 에 정의되지 않은 값이 있어 동기화를 멈춥니다(컴파일된 enum 이 데이터보다 오래됨). 컴파일이 끝난 뒤 다시 동기화하세요: {Join(undefined)}", LogColor.Red);
+                Log.Error($"{LogTag} '{tableName}' 의 키 중 enum {info.KeyType.Name} 에 정의되지 않은 값이 있어 동기화를 멈춥니다(컴파일된 enum 이 데이터보다 오래됨). 컴파일이 끝난 뒤 다시 동기화하세요: {Join(undefined)}");
                 return false;
             }
 
             if (duplicates.Count > 0)
             {
-                Log.Error($"{LogTag} '{tableName}' 에 같은 키가 여러 행에 있어 동기화를 멈춥니다: {Join(duplicates)}", LogColor.Red);
+                Log.Error($"{LogTag} '{tableName}' 에 같은 키가 여러 행에 있어 동기화를 멈춥니다: {Join(duplicates)}");
                 return false;
             }
 
@@ -919,7 +919,7 @@ namespace Cocoa.Lib.Editor.Localization
                 }
             }
 
-            Log.Error($"{LogTag} {message}", LogColor.Red);
+            Log.Error($"{LogTag} {message}");
             return false;
         }
 
@@ -955,7 +955,7 @@ namespace Cocoa.Lib.Editor.Localization
                 string firstField;
                 if (fieldByLocale.TryGetValue(locale, out firstField))
                 {
-                    Log.Error($"{LogTag} '{work.Table.name}' 의 '{firstField}' 와 '{field.Name}' 가 같은 Locale '{locale.Identifier.Code}' 에 맞습니다. '{firstField}' 만 씁니다.", LogColor.Red);
+                    Log.Error($"{LogTag} '{work.Table.name}' 의 '{firstField}' 와 '{field.Name}' 가 같은 Locale '{locale.Identifier.Code}' 에 맞습니다. '{firstField}' 만 씁니다.");
                     continue;
                 }
 
@@ -1017,7 +1017,7 @@ namespace Cocoa.Lib.Editor.Localization
         {
             if (_warnedColumns.Add(work.Info.RowType.FullName + "." + field.Name))
             {
-                Log.Warning($"{LogTag} '{work.Table.name}': {message}", LogColor.Yellow);
+                Log.Warning($"{LogTag} '{work.Table.name}': {message}");
             }
         }
 
@@ -1052,13 +1052,13 @@ namespace Cocoa.Lib.Editor.Localization
                 Resolved info = Resolve(AssetDatabase.GetMainAssetTypeAtPath(requestedPaths[i]));
                 if (info == null)
                 {
-                    Log.Warning($"{LogTag} '{requestedPaths[i]}' 는 [LocalizationTable] 이 붙은 마스터 테이블이 아닙니다.", LogColor.Yellow);
+                    Log.Warning($"{LogTag} '{requestedPaths[i]}' 는 [LocalizationTable] 이 붙은 마스터 테이블이 아닙니다.");
                     continue;
                 }
 
                 if (string.IsNullOrEmpty(info.Attribute.CollectionName))
                 {
-                    Log.Error($"{LogTag} '{info.RowType.Name}' 의 [LocalizationTable] 에 컬렉션 이름이 비어 있습니다.", LogColor.Red);
+                    Log.Error($"{LogTag} '{info.RowType.Name}' 의 [LocalizationTable] 에 컬렉션 이름이 비어 있습니다.");
                     continue;
                 }
 

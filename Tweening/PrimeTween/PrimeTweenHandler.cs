@@ -105,7 +105,7 @@ namespace Cocoa.Lib.Tweening
         {
             if (!tween.isAlive)
             {
-                Log.Warning("[PrimeTweenHandler] 죽은 트윈은 등록할 수 없습니다.", LogColor.Yellow);
+                Log.Warning("[PrimeTweenHandler] 죽은 트윈은 등록할 수 없습니다.");
                 return TweenHandle.None;
             }
 
@@ -132,7 +132,7 @@ namespace Cocoa.Lib.Tweening
         {
             if (!tween.isAlive)
             {
-                Log.Warning("[PrimeTweenHandler] 죽은 트윈은 감쌀 수 없습니다.", LogColor.Yellow);
+                Log.Warning("[PrimeTweenHandler] 죽은 트윈은 감쌀 수 없습니다.");
                 return PrimeTweenHandle.None;
             }
 

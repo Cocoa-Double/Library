@@ -147,13 +147,13 @@ namespace Cocoa.Lib.Localization
                 string normalized = LanguageMatcher.Normalize(entry.LocaleCode);
                 if (normalized == null || string.IsNullOrEmpty(entry.GroupKey))
                 {
-                    Log.Warning($"[LocalizedFontSettings] '{name}' 의 {i} 번 항목에 언어 코드나 키가 비어 있습니다.", LogColor.Yellow);
+                    Log.Warning($"[LocalizedFontSettings] '{name}' 의 {i} 번 항목에 언어 코드나 키가 비어 있습니다.");
                     continue;
                 }
 
                 if (!seen.Add(normalized))
                 {
-                    Log.Warning($"[LocalizedFontSettings] '{name}' 에 '{normalized}' 가 두 번 있습니다. 먼저 적은 항목을 씁니다.", LogColor.Yellow);
+                    Log.Warning($"[LocalizedFontSettings] '{name}' 에 '{normalized}' 가 두 번 있습니다. 먼저 적은 항목을 씁니다.");
                 }
             }
         }

@@ -250,7 +250,7 @@ namespace Cocoa.Lib.Push
             }
             catch (Exception e)
             {
-                Log.Error($"[PushManager] 공급자 초기화 중 예외 발생: {e}", LogColor.Red);
+                Log.Error($"[PushManager] 공급자 초기화 중 예외 발생: {e}");
             }
 
             //== 기다리는 동안 Shutdown 이나 다른 초기화로 바뀌었으면 이 결과는 버립니다.
@@ -280,7 +280,7 @@ namespace Cocoa.Lib.Push
         {
             if (!ReferenceEquals(config, _config))
             {
-                Log.Warning("[PushManager] 이미 다른 설정으로 초기화했거나 초기화 중이라 새 설정은 무시합니다.", LogColor.Yellow);
+                Log.Warning("[PushManager] 이미 다른 설정으로 초기화했거나 초기화 중이라 새 설정은 무시합니다.");
             }
         }
 
@@ -330,7 +330,7 @@ namespace Cocoa.Lib.Push
             }
             catch (Exception e)
             {
-                Log.Error($"[PushManager] 토큰 전송 실패: {e}", LogColor.Red);
+                Log.Error($"[PushManager] 토큰 전송 실패: {e}");
             }
         }
 
@@ -346,7 +346,7 @@ namespace Cocoa.Lib.Push
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"[PushManager] 로컬 알림 표시 중 예외 발생: {e}", LogColor.Red);
+                    Log.Error($"[PushManager] 로컬 알림 표시 중 예외 발생: {e}");
                 }
             }
 
@@ -380,7 +380,7 @@ namespace Cocoa.Lib.Push
             }
             catch (Exception e)
             {
-                Log.Error($"[PushManager] 토픽 정책에서 예외 발생: {e}", LogColor.Red);
+                Log.Error($"[PushManager] 토픽 정책에서 예외 발생: {e}");
                 return false;
             }
         }
@@ -402,7 +402,7 @@ namespace Cocoa.Lib.Push
                 }
                 catch (Exception e)
                 {
-                    Log.Error($"[PushManager] {eventName} 구독자에서 예외 발생: {e}", LogColor.Red);
+                    Log.Error($"[PushManager] {eventName} 구독자에서 예외 발생: {e}");
                 }
             }
         }

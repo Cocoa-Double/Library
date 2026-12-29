@@ -57,7 +57,7 @@ namespace Cocoa.Lib.Util
                 {
                     if (found.Length > 1)
                     {
-                        Log.Error($"[Singleton] {typeof(T).Name} 인스턴스가 {found.Length} 개입니다. 첫 번째만 사용합니다.", LogColor.Red);
+                        Log.Error($"[Singleton] {typeof(T).Name} 인스턴스가 {found.Length} 개입니다. 첫 번째만 사용합니다.");
                     }
 
                     _instance = found[0];
@@ -111,7 +111,7 @@ namespace Cocoa.Lib.Util
             //== 씬 배치와 자동 생성이 겹치면 나중에 온 쪽을 버립니다.
             if (_instance != null && _instance != this)
             {
-                Log.Warning($"[Singleton] {typeof(T).Name} 중복 인스턴스를 파괴합니다.", LogColor.Yellow);
+                Log.Warning($"[Singleton] {typeof(T).Name} 중복 인스턴스를 파괴합니다.");
                 Destroy(gameObject);
                 return;
             }
@@ -125,7 +125,7 @@ namespace Cocoa.Lib.Util
             }
             else
             {
-                Log.Warning($"[Singleton] {typeof(T).Name} 이 자식 오브젝트라 씬 전환 시 유지되지 않습니다. 루트로 옮기세요.", LogColor.Yellow);
+                Log.Warning($"[Singleton] {typeof(T).Name} 이 자식 오브젝트라 씬 전환 시 유지되지 않습니다. 루트로 옮기세요.");
             }
 
             OnAwake();

@@ -204,7 +204,7 @@ namespace Cocoa.Lib.Sound
         {
             if (_isInitialized)
             {
-                Log.Warning("[SoundManager] 이미 초기화되어 Initialize 를 무시합니다. 다른 API 보다 먼저 호출하세요.", LogColor.Yellow);
+                Log.Warning("[SoundManager] 이미 초기화되어 Initialize 를 무시합니다. 다른 API 보다 먼저 호출하세요.");
                 return;
             }
 
@@ -285,13 +285,13 @@ namespace Cocoa.Lib.Sound
 
             if (_clips.ContainsKey(id))
             {
-                Log.Warning($"[SoundManager] '{id}' 는 이미 등록되어 있어 건너뜁니다.", LogColor.Yellow);
+                Log.Warning($"[SoundManager] '{id}' 는 이미 등록되어 있어 건너뜁니다.");
                 return false;
             }
 
             if (clip == null)
             {
-                Log.Warning($"[SoundManager] '{id}' 를 AudioClip 없이 등록합니다. 재생 요청은 무시됩니다.", LogColor.Yellow);
+                Log.Warning($"[SoundManager] '{id}' 를 AudioClip 없이 등록합니다. 재생 요청은 무시됩니다.");
             }
 
             _clips.Add(id, new RegisteredClip
@@ -376,7 +376,7 @@ namespace Cocoa.Lib.Sound
                 }
                 catch (Exception exception)
                 {
-                    Log.Error($"[SoundManager] StateChanged 핸들러에서 예외가 발생했습니다.\n{exception}", LogColor.Red);
+                    Log.Error($"[SoundManager] StateChanged 핸들러에서 예외가 발생했습니다.\n{exception}");
                 }
             }
         }
@@ -416,13 +416,13 @@ namespace Cocoa.Lib.Sound
             RegisteredClip registered;
             if (string.IsNullOrEmpty(id) || !_clips.TryGetValue(id, out registered))
             {
-                Log.Warning($"[SoundManager] '{id}' 는 등록되지 않은 ID 입니다.", LogColor.Yellow);
+                Log.Warning($"[SoundManager] '{id}' 는 등록되지 않은 ID 입니다.");
                 return;
             }
 
             if (registered.Clip == null)
             {
-                Log.Warning($"[SoundManager] '{id}' 에 AudioClip 이 없습니다.", LogColor.Yellow);
+                Log.Warning($"[SoundManager] '{id}' 에 AudioClip 이 없습니다.");
                 return;
             }
 
@@ -925,7 +925,7 @@ namespace Cocoa.Lib.Sound
             }
             catch (Exception exception)
             {
-                Log.Error($"[SoundManager] 설정 저장 중 예외가 발생했습니다.\n{exception}", LogColor.Red);
+                Log.Error($"[SoundManager] 설정 저장 중 예외가 발생했습니다.\n{exception}");
             }
         }
 
@@ -942,7 +942,7 @@ namespace Cocoa.Lib.Sound
             }
             catch (Exception exception)
             {
-                Log.Error($"[SoundManager] SoundStarted 핸들러에서 예외가 발생했습니다.\n{exception}", LogColor.Red);
+                Log.Error($"[SoundManager] SoundStarted 핸들러에서 예외가 발생했습니다.\n{exception}");
             }
         }
 
@@ -959,7 +959,7 @@ namespace Cocoa.Lib.Sound
             }
             catch (Exception exception)
             {
-                Log.Error($"[SoundManager] SoundStopped 핸들러에서 예외가 발생했습니다.\n{exception}", LogColor.Red);
+                Log.Error($"[SoundManager] SoundStopped 핸들러에서 예외가 발생했습니다.\n{exception}");
             }
         }
 
