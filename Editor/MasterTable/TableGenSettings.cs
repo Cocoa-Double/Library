@@ -205,6 +205,83 @@ namespace Cocoa.Lib.Editor.MasterTable
 
         #endregion
 
+        #region Queries
+
+        /// <summary>sheetName 에 걸린 켜진 현지화 매핑(컬렉션 이름이 있는 첫 항목)을 찾습니다.</summary>
+        internal bool TryGetLocalizationSheet(string sheetName, out LocalizationSheet sheet)
+        {
+            if (LocalizationSheets != null)
+            {
+                for (int i = 0; i < LocalizationSheets.Count; i++)
+                {
+                    LocalizationSheet map = LocalizationSheets[i];
+                    if (map != null && map.Enabled && map.SheetName == sheetName && !string.IsNullOrEmpty(map.CollectionName))
+                    {
+                        sheet = map;
+                        return true;
+                    }
+                }
+            }
+
+            sheet = null;
+            return false;
+        }
+
+        /// <summary>sheetName 의 Table 클래스가 상속할 베이스 클래스 전체 이름. 없으면 null.</summary>
+        internal string GetBaseClass(string sheetName)
+        {
+            if (SheetBaseClasses == null)
+            {
+                return null;
+            }
+
+            for (int i = 0; i < SheetBaseClasses.Count; i++)
+            {
+                SheetBaseClass map = SheetBaseClasses[i];
+                if (map != null && map.Enabled && map.SheetName == sheetName && !string.IsNullOrEmpty(map.BaseClassFullName))
+                {
+                    return map.BaseClassFullName;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>sheetName 이 DontAutoClass 목록에 있는지.</summary>
+        internal bool IsDontAutoClass(string sheetName)
+        {
+            return DontAutoClass != null && DontAutoClass.Contains(sheetName);
+        }
+
+        /// <summary>켜져 있고 두 이름이 모두 적힌 외부 enum 매핑의 단순 이름들.</summary>
+        internal HashSet<string> GetExternalEnumNames()
+        {
+            HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
+            if (EnumExternalMaps == null)
+            {
+                return names;
+            }
+
+            for (int i = 0; i < EnumExternalMaps.Count; i++)
+            {
+                EnumExternalMap map = EnumExternalMaps[i];
+                if (map != null && map.Enabled && !string.IsNullOrEmpty(map.TypeName) && !string.IsNullOrEmpty(map.FullTypeName))
+                {
+                    names.Add(map.TypeName);
+                }
+            }
+
+            return names;
+        }
+
+        /// <summary>MasterTable .asset 을 둘 폴더. MasterTableAssetPath 가 비면 MasterTableOutputPath.</summary>
+        internal string GetMasterAssetFolder()
+        {
+            return string.IsNullOrEmpty(MasterTableAssetPath) ? MasterTableOutputPath : MasterTableAssetPath;
+        }
+
+        #endregion
+
         #region Unity Messages
 
         private void OnValidate()
