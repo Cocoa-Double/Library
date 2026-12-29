@@ -83,6 +83,8 @@ namespace Cocoa.Lib.Assets
 
         #region Static
 
+        private const string LogTag = "[AssetLoader]";
+
         private static AssetLoader _default;
 
         //== owner 파괴 토큰에 거는 해제 콜백. 항목을 state 로 받아 등록마다 클로저를 만들지 않습니다.
@@ -1069,84 +1071,20 @@ namespace Cocoa.Lib.Assets
 
         #region Private Helpers - Events
 
-        //== 구독자가 없으면 null. 캐시가 비어 있으면 지금 구독자로 만들어 둡니다.
-        private static Delegate[] GetCachedInvocationList(Delegate handlers, ref Delegate[] cache)
-        {
-            if (handlers == null)
-            {
-                return null;
-            }
-
-            if (cache == null)
-            {
-                cache = handlers.GetInvocationList();
-            }
-
-            return cache;
-        }
-
-        //== 구독자 하나의 예외가 나머지 구독자와 로더 상태 갱신을 막지 않도록 개별로 호출합니다.
+        //== 구독자 하나의 예외가 나머지 구독자와 로더 상태 갱신을 막지 않도록 개별로 호출합니다. 구독이 바뀔 때만 배열을 다시 만듭니다.
         private void RaiseLoaded(AssetCacheKey key, object asset)
         {
-            Delegate[] list = GetCachedInvocationList(_assetLoaded, ref _assetLoadedList);
-            if (list == null)
-            {
-                return;
-            }
-
-            for (int i = 0; i < list.Length; i++)
-            {
-                try
-                {
-                    ((Action<AssetCacheKey, object>)list[i]).Invoke(key, asset);
-                }
-                catch (Exception e)
-                {
-                    Log.Error($"[AssetLoader] {nameof(AssetLoaded)} 구독자에서 예외 발생: {e}");
-                }
-            }
+            SafeEvent.Raise(SafeEvent.GetCachedInvocationList(_assetLoaded, ref _assetLoadedList), key, asset, LogTag, nameof(AssetLoaded));
         }
 
         private void RaiseReleased(AssetCacheKey key)
         {
-            Delegate[] list = GetCachedInvocationList(_assetReleased, ref _assetReleasedList);
-            if (list == null)
-            {
-                return;
-            }
-
-            for (int i = 0; i < list.Length; i++)
-            {
-                try
-                {
-                    ((Action<AssetCacheKey>)list[i]).Invoke(key);
-                }
-                catch (Exception e)
-                {
-                    Log.Error($"[AssetLoader] {nameof(AssetReleased)} 구독자에서 예외 발생: {e}");
-                }
-            }
+            SafeEvent.Raise(SafeEvent.GetCachedInvocationList(_assetReleased, ref _assetReleasedList), key, LogTag, nameof(AssetReleased));
         }
 
         private void RaiseLoadFailed(AssetCacheKey key, Exception exception)
         {
-            Delegate[] list = GetCachedInvocationList(_assetLoadFailed, ref _assetLoadFailedList);
-            if (list == null)
-            {
-                return;
-            }
-
-            for (int i = 0; i < list.Length; i++)
-            {
-                try
-                {
-                    ((Action<AssetCacheKey, Exception>)list[i]).Invoke(key, exception);
-                }
-                catch (Exception e)
-                {
-                    Log.Error($"[AssetLoader] {nameof(AssetLoadFailed)} 구독자에서 예외 발생: {e}");
-                }
-            }
+            SafeEvent.Raise(SafeEvent.GetCachedInvocationList(_assetLoadFailed, ref _assetLoadFailedList), key, exception, LogTag, nameof(AssetLoadFailed));
         }
 
         #endregion

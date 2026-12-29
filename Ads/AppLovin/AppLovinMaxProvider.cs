@@ -414,18 +414,7 @@ namespace Cocoa.Lib.Ads
             }
 
             AdRevenue revenue = new AdRevenue(Name, adInfo.NetworkName, adUnitId, adInfo.AdFormat, adInfo.Placement, adInfo.Revenue, "USD");
-            Delegate[] list = handlers.GetInvocationList();
-            for (int i = 0; i < list.Length; i++)
-            {
-                try
-                {
-                    ((Action<AdRevenue>)list[i]).Invoke(revenue);
-                }
-                catch (Exception exception)
-                {
-                    Log.Error($"[AppLovinMaxProvider] RevenuePaid 구독자에서 예외 발생: {exception}");
-                }
-            }
+            SafeEvent.Raise(handlers, revenue, "[AppLovinMaxProvider]", nameof(RevenuePaid));
         }
 
         #endregion

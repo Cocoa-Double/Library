@@ -62,6 +62,7 @@ namespace Cocoa.Lib.Ads
 
         #region Constants
 
+        private const string LogTag = "[AdManager]";
         private const string CooldownStorageKey = "cocoalib_ads_cooldown";
 
         //== 기본 저장소의 PlayerPrefs 접두어. SaveManager.Light 와 같은 접두어를 쓰면 대기 시간 기록이 그 키 목록에 섞여, LoadAll 이 엉뚱한 데이터를 읽으려 합니다.
@@ -584,69 +585,18 @@ namespace Cocoa.Lib.Ads
         private AdResult Complete(AdResult result)
         {
             Log.Info($"[AdManager] {result}");
-
-            Action<AdResult> handlers = _adCompleted;
-            if (handlers != null)
-            {
-                Delegate[] list = handlers.GetInvocationList();
-                for (int i = 0; i < list.Length; i++)
-                {
-                    try
-                    {
-                        ((Action<AdResult>)list[i]).Invoke(result);
-                    }
-                    catch (Exception exception)
-                    {
-                        Log.Error($"[AdManager] AdCompleted 구독자에서 예외 발생: {exception}");
-                    }
-                }
-            }
-
+            SafeEvent.Raise(_adCompleted, result, LogTag, nameof(AdCompleted));
             return result;
         }
 
         private void RaiseAdShowing(AdFormat format, string placement)
         {
-            Action<AdFormat, string> handlers = _adShowing;
-            if (handlers == null)
-            {
-                return;
-            }
-
-            Delegate[] list = handlers.GetInvocationList();
-            for (int i = 0; i < list.Length; i++)
-            {
-                try
-                {
-                    ((Action<AdFormat, string>)list[i]).Invoke(format, placement);
-                }
-                catch (Exception exception)
-                {
-                    Log.Error($"[AdManager] AdShowing 구독자에서 예외 발생: {exception}");
-                }
-            }
+            SafeEvent.Raise(_adShowing, format, placement, LogTag, nameof(AdShowing));
         }
 
         private void OnProviderRevenuePaid(AdRevenue revenue)
         {
-            Action<AdRevenue> handlers = _revenuePaid;
-            if (handlers == null)
-            {
-                return;
-            }
-
-            Delegate[] list = handlers.GetInvocationList();
-            for (int i = 0; i < list.Length; i++)
-            {
-                try
-                {
-                    ((Action<AdRevenue>)list[i]).Invoke(revenue);
-                }
-                catch (Exception exception)
-                {
-                    Log.Error($"[AdManager] RevenuePaid 구독자에서 예외 발생: {exception}");
-                }
-            }
+            SafeEvent.Raise(_revenuePaid, revenue, LogTag, nameof(RevenuePaid));
         }
 
         #endregion

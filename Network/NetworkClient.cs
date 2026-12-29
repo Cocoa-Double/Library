@@ -34,6 +34,7 @@ namespace Cocoa.Lib.Network
     {
         #region Constants
 
+        private const string LogTag = "[NetworkClient]";
         private const string BuildHeader = "x-client-build";
         private const string ContentTypeHeader = "Content-Type";
         private const string JsonContentType = "application/json";
@@ -215,7 +216,7 @@ namespace Cocoa.Lib.Network
 
                     if (status == NetworkStatus.Suspended)
                     {
-                        Raise(Suspended, error, nameof(Suspended));
+                        SafeEvent.Raise(Suspended, error, LogTag, nameof(Suspended));
                         return Fail<TResponse>(error);
                     }
 
@@ -564,58 +565,19 @@ namespace Cocoa.Lib.Network
 
         private NetworkResult<T> Fail<T>(NetworkError error)
         {
-            Raise(RequestFailed, error, nameof(RequestFailed));
+            SafeEvent.Raise(RequestFailed, error, LogTag, nameof(RequestFailed));
             return NetworkResult<T>.Fail(error);
         }
 
         private NetworkResult<T> FailUnauthorized<T>(NetworkError error)
         {
-            Action handlers = Unauthorized;
-            if (handlers != null)
-            {
-                Delegate[] list = handlers.GetInvocationList();
-                for (int i = 0; i < list.Length; i++)
-                {
-                    try
-                    {
-                        ((Action)list[i]).Invoke();
-                    }
-                    catch (Exception e)
-                    {
-                        Log.Error($"[NetworkClient] {nameof(Unauthorized)} 구독자에서 예외 발생: {e}");
-                    }
-                }
-            }
-
+            SafeEvent.Raise(Unauthorized, LogTag, nameof(Unauthorized));
             return Fail<T>(error);
-        }
-
-        //== 구독자 하나의 예외가 나머지 구독자와 파이프라인을 막지 않도록 개별로 호출하고 기록만 합니다.
-        //== GetInvocationList 는 배열을 만들지만 실패 이벤트에서만 불리므로 문제되지 않습니다.
-        private static void Raise<T>(Action<T> handlers, T arg, string eventName)
-        {
-            if (handlers == null)
-            {
-                return;
-            }
-
-            Delegate[] list = handlers.GetInvocationList();
-            for (int i = 0; i < list.Length; i++)
-            {
-                try
-                {
-                    ((Action<T>)list[i]).Invoke(arg);
-                }
-                catch (Exception e)
-                {
-                    Log.Error($"[NetworkClient] {eventName} 구독자에서 예외 발생: {e}");
-                }
-            }
         }
 
         private void OnReachabilityChanged(bool online)
         {
-            Raise(ReachabilityChanged, online, nameof(ReachabilityChanged));
+            SafeEvent.Raise(ReachabilityChanged, online, LogTag, nameof(ReachabilityChanged));
         }
 
         #endregion

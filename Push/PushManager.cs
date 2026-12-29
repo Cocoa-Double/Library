@@ -312,7 +312,7 @@ namespace Cocoa.Lib.Push
             _currentToken = token;
 
             //== 구독자 이벤트는 전송 결과와 상관없이 항상 발생시킵니다.
-            Raise(TokenChanged, token, nameof(TokenChanged));
+            SafeEvent.Raise(TokenChanged, token, "[PushManager]", nameof(TokenChanged));
 
             IPushTokenSink sink = _config?.TokenSink;
             if (sink != null)
@@ -350,7 +350,7 @@ namespace Cocoa.Lib.Push
                 }
             }
 
-            Raise(MessageReceived, message, nameof(MessageReceived));
+            SafeEvent.Raise(MessageReceived, message, "[PushManager]", nameof(MessageReceived));
         }
 
         private void OnProviderNotificationOpened(PushMessage message)
@@ -363,7 +363,7 @@ namespace Cocoa.Lib.Push
                 return;
             }
 
-            Raise(NotificationOpened, message, nameof(NotificationOpened));
+            SafeEvent.Raise(NotificationOpened, message, "[PushManager]", nameof(NotificationOpened));
         }
 
         //== 로컬 알림이 있고, 표시할 내용이 있고, 정책이 ShowLocal 일 때만 띄웁니다. 정책이 없거나 예외가 나면 띄우지 않습니다.
@@ -382,28 +382,6 @@ namespace Cocoa.Lib.Push
             {
                 Log.Error($"[PushManager] 토픽 정책에서 예외 발생: {e}");
                 return false;
-            }
-        }
-
-        //== 구독자 하나의 예외가 나머지를 막지 않도록 개별로 호출합니다. 푸시 이벤트는 드물어 GetInvocationList 의 배열 할당은 문제되지 않습니다.
-        private static void Raise<T>(Action<T> handlers, T arg, string eventName)
-        {
-            if (handlers == null)
-            {
-                return;
-            }
-
-            Delegate[] list = handlers.GetInvocationList();
-            for (int i = 0; i < list.Length; i++)
-            {
-                try
-                {
-                    ((Action<T>)list[i]).Invoke(arg);
-                }
-                catch (Exception e)
-                {
-                    Log.Error($"[PushManager] {eventName} 구독자에서 예외 발생: {e}");
-                }
             }
         }
 
