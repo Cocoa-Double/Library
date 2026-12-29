@@ -72,6 +72,8 @@ namespace Cocoa.Lib.Assets
         /// <summary>그룹을 지정하지 않았을 때 쓰는 기본 그룹.</summary>
         public const string DefaultGroup = "default";
 
+        private const string LogTag = "[AssetGroupManager]";
+
         //== 풀에 남겨 둘 목록 수의 상한. 넘치는 것은 버려 GC 에 맡깁니다.
         private const int MaxPooledListCount = 8;
 
@@ -111,9 +113,8 @@ namespace Cocoa.Lib.Assets
         public static void Load<T>(string key, Action<T> onLoaded, string group = DefaultGroup, Action<Exception> onFailed = null)
             where T : Object
         {
-            if (string.IsNullOrEmpty(key))
+            if (AssetCallbackDispatcher.RejectEmptyKey(LogTag, key, onFailed))
             {
-                HandleError(key, new ArgumentException("키가 비어 있습니다.", nameof(key)), onFailed);
                 return;
             }
 
@@ -336,19 +337,9 @@ namespace Cocoa.Lib.Assets
 
             try
             {
-                try
-                {
-                    asset = await loader.LoadAsync<T>(key);
-                }
-                catch (Exception e)
-                {
-                    HandleError(key, e, onFailed);
-                    return;
-                }
-
+                asset = await AssetCallbackDispatcher.AwaitResultAsync(loader.LoadAsync<T>(key), AssetRequestKind.Load, LogTag, key, onFailed);
                 if (asset == null)
                 {
-                    HandleError(key, new InvalidOperationException($"'{key}' 를 {typeof(T).Name} 로 로드하지 못했습니다."), onFailed, false);
                     return;
                 }
 
@@ -364,47 +355,7 @@ namespace Cocoa.Lib.Assets
                 EndPending(group, state);
             }
 
-            InvokeSafe(onLoaded, asset, key);
-        }
-
-        private static void InvokeSafe<T>(Action<T> callback, T value, string key)
-        {
-            if (callback == null)
-            {
-                return;
-            }
-
-            try
-            {
-                callback(value);
-            }
-            catch (Exception e)
-            {
-                Log.Error($"[AssetGroupManager] '{key}' 콜백에서 예외 발생: {e}");
-            }
-        }
-
-        //== logWhenUnhandled 가 false 면 AssetLoader 가 이미 원인을 기록한 실패라 onFailed 가 없어도 다시 기록하지 않습니다.
-        private static void HandleError(string key, Exception exception, Action<Exception> onFailed, bool logWhenUnhandled = true)
-        {
-            if (onFailed == null)
-            {
-                if (logWhenUnhandled)
-                {
-                    Log.Error($"[AssetGroupManager] '{key}' 요청 실패: {exception.Message}");
-                }
-
-                return;
-            }
-
-            try
-            {
-                onFailed(exception);
-            }
-            catch (Exception e)
-            {
-                Log.Error($"[AssetGroupManager] '{key}' 의 onFailed 콜백에서 예외 발생: {e}");
-            }
+            AssetCallbackDispatcher.InvokeSafe(onLoaded, asset, LogTag, key, null);
         }
 
         #endregion

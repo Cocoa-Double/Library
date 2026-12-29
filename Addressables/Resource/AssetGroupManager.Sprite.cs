@@ -42,7 +42,7 @@ namespace Cocoa.Lib.Assets
         {
             if (string.IsNullOrEmpty(spriteName))
             {
-                HandleError(atlasKey, new ArgumentException("spriteName 이 비어 있습니다.", nameof(spriteName)), onFailed);
+                AssetCallbackDispatcher.HandleError(LogTag, atlasKey, new ArgumentException("spriteName 이 비어 있습니다.", nameof(spriteName)), onFailed);
                 return;
             }
 
@@ -51,7 +51,7 @@ namespace Cocoa.Lib.Assets
                 Sprite sprite = atlas.GetSprite(spriteName);
                 if (sprite == null)
                 {
-                    HandleError(atlasKey, new InvalidOperationException($"Atlas '{atlasKey}' 에 '{spriteName}' 가 없습니다."), onFailed);
+                    AssetCallbackDispatcher.HandleError(LogTag, atlasKey, new InvalidOperationException($"Atlas '{atlasKey}' 에 '{spriteName}' 가 없습니다."), onFailed);
                     return;
                 }
 

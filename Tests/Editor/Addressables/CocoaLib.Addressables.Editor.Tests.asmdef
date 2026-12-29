@@ -1,0 +1,39 @@
+{
+    "name": "CocoaLib.Addressables.Editor.Tests",
+    "rootNamespace": "Cocoa.Lib.Editor.Tests",
+    "references": [
+        "CocoaLib",
+        "CocoaLib.Addressables",
+        "UniTask",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS",
+        "COCOALIB_UNITASK",
+        "COCOALIB_ADDRESSABLES"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.cysharp.unitask",
+            "expression": "2.3.0",
+            "define": "COCOALIB_UNITASK"
+        },
+        {
+            "name": "com.unity.addressables",
+            "expression": "1.19.0",
+            "define": "COCOALIB_ADDRESSABLES"
+        }
+    ],
+    "noEngineReferences": false
+}

@@ -45,43 +45,10 @@ namespace Cocoa.Lib.Util
 
         private readonly Factory<T> _factory;
         private readonly AssetLoader _assetLoader;
+        private readonly string _logTag;
 
-        //== 로드한 키/라벨 -> 참조 세대와 등록한 데이터. 중복 로드를 거부하므로 횟수는 세지 않습니다.
-        private readonly Dictionary<string, LoadRecord> _recordByKey = new Dictionary<string, LoadRecord>();
-        private readonly Dictionary<string, LoadRecord> _recordByLabel = new Dictionary<string, LoadRecord>();
-
-        //== 로드 중인 키와 라벨. 완료 전에 같은 요청이 또 오면 둘 다 중복 검사를 통과해 참조가 하나 새는 것을 막습니다.
-        private readonly HashSet<string> _pendingKeys = new HashSet<string>();
-        private readonly HashSet<string> _pendingLabels = new HashSet<string>();
-
-        //== 이 브리지의 ReleaseAll 횟수. AssetLoader 의 세대와는 별개로, 브리지를 비운 뒤에 끝난 로드를 등록하지 않기 위한 값입니다.
-        private int _releaseAllCount;
-
-        #endregion
-
-        #region Nested Types
-
-        //== 참조를 받았을 때의 AssetLoader 세대와, 그 참조로 Factory 에 등록한 데이터. 키는 Single 하나, 라벨은 Multiple 목록을 씁니다.
-        private readonly struct LoadRecord
-        {
-            public readonly int Generation;
-            public readonly T Single;
-            public readonly List<T> Multiple;
-
-            public LoadRecord(int generation, T single)
-            {
-                Generation = generation;
-                Single = single;
-                Multiple = null;
-            }
-
-            public LoadRecord(int generation, List<T> multiple)
-            {
-                Generation = generation;
-                Single = null;
-                Multiple = multiple;
-            }
-        }
+        //== 로드한 키(등록한 데이터 하나)와 라벨(등록한 데이터 목록), 로드 중 표시, 이 브리지의 ReleaseAll 세대.
+        private readonly AssetBridgeLedger<T, List<T>> _ledger = new AssetBridgeLedger<T, List<T>>();
 
         #endregion
 
@@ -102,13 +69,13 @@ namespace Cocoa.Lib.Util
         /// <summary>이 로더가 로드해 등록한 개별 키 수.</summary>
         public int LoadedKeyCount
         {
-            get { return _recordByKey.Count; }
+            get { return _ledger.KeyCount; }
         }
 
         /// <summary>이 로더가 로드해 등록한 라벨 수.</summary>
         public int LoadedLabelCount
         {
-            get { return _recordByLabel.Count; }
+            get { return _ledger.LabelCount; }
         }
 
         #endregion
@@ -121,6 +88,7 @@ namespace Cocoa.Lib.Util
         {
             _factory = factory ?? throw new ArgumentNullException(nameof(factory));
             _assetLoader = assetLoader ?? AssetLoader.Default;
+            _logTag = $"[FactoryLoader<{typeof(T).Name}>]";
         }
 
         #endregion
@@ -140,23 +108,23 @@ namespace Cocoa.Lib.Util
                 throw new ArgumentException("키가 비어 있습니다.", nameof(key));
             }
 
-            if (_recordByKey.ContainsKey(key) || _pendingKeys.Contains(key))
+            if (_ledger.IsKeyBusy(key))
             {
-                Log.Warning($"[FactoryLoader<{typeof(T).Name}>] '{key}' 는 이미 로드했거나 로드 중이라 건너뜁니다.");
+                Log.Warning($"{_logTag} '{key}' 는 이미 로드했거나 로드 중이라 건너뜁니다.");
                 return false;
             }
 
-            int releaseAllCount = _releaseAllCount;
+            int epoch = _ledger.Epoch;
             GameObject prefab;
 
-            _pendingKeys.Add(key);
+            _ledger.BeginKey(key);
             try
             {
                 prefab = await _assetLoader.LoadAsync<GameObject>(key, cancellationToken);
             }
             finally
             {
-                _pendingKeys.Remove(key);
+                _ledger.EndKey(key);
             }
 
             //== 실패 원인은 AssetLoader 가 기록했습니다.
@@ -165,14 +133,14 @@ namespace Cocoa.Lib.Util
                 return false;
             }
 
-            if (releaseAllCount != _releaseAllCount || !TryInsert(prefab, key, out T data))
+            if (_ledger.IsStale(epoch) || !TryInsert(prefab, key, out T data))
             {
                 _assetLoader.Release<GameObject>(key);
                 return false;
             }
 
             //== 결과를 받은 지금의 세대가 이 참조의 세대입니다.
-            _recordByKey.Add(key, new LoadRecord(_assetLoader.Generation, data));
+            _ledger.AddKey(key, data, _assetLoader.Generation);
             return true;
         }
 
@@ -188,7 +156,7 @@ namespace Cocoa.Lib.Util
                 throw new ArgumentNullException(nameof(keys));
             }
 
-            //== 키를 모두 모은 뒤에 로드 중 표시를 합니다. 열거 도중 예외가 나도 _pendingKeys 에 표시가 남지 않습니다.
+            //== 키를 모두 모은 뒤에 로드 중 표시를 합니다. 열거 도중 예외가 나도 로드 중 표시가 남지 않습니다.
             List<string> uniqueKeys = new List<string>();
             HashSet<string> seen = new HashSet<string>();
             int skippedCount = 0;
@@ -199,7 +167,7 @@ namespace Cocoa.Lib.Util
                     continue;
                 }
 
-                if (_recordByKey.ContainsKey(key) || _pendingKeys.Contains(key) || !seen.Add(key))
+                if (_ledger.IsKeyBusy(key) || !seen.Add(key))
                 {
                     skippedCount++;
                     continue;
@@ -210,7 +178,7 @@ namespace Cocoa.Lib.Util
 
             if (skippedCount > 0)
             {
-                Log.Warning($"[FactoryLoader<{typeof(T).Name}>] 중복이거나 이미 로드했거나 로드 중인 키 {skippedCount} 개를 건너뜁니다.");
+                Log.Warning($"{_logTag} 중복이거나 이미 로드했거나 로드 중인 키 {skippedCount} 개를 건너뜁니다.");
             }
 
             if (uniqueKeys.Count == 0)
@@ -218,17 +186,17 @@ namespace Cocoa.Lib.Util
                 return 0;
             }
 
-            int releaseAllCount = _releaseAllCount;
+            int epoch = _ledger.Epoch;
             GameObject[] prefabs;
 
-            _pendingKeys.UnionWith(uniqueKeys);
+            _ledger.BeginKeys(uniqueKeys);
             try
             {
                 prefabs = await _assetLoader.LoadMultipleAsync<GameObject>(uniqueKeys, cancellationToken);
             }
             finally
             {
-                _pendingKeys.ExceptWith(uniqueKeys);
+                _ledger.EndKeys(uniqueKeys);
             }
 
             int generation = _assetLoader.Generation;
@@ -242,13 +210,13 @@ namespace Cocoa.Lib.Util
                 }
 
                 string key = uniqueKeys[i];
-                if (releaseAllCount != _releaseAllCount || !TryInsert(prefabs[i], key, out T data))
+                if (_ledger.IsStale(epoch) || !TryInsert(prefabs[i], key, out T data))
                 {
                     _assetLoader.Release<GameObject>(key);
                     continue;
                 }
 
-                _recordByKey.Add(key, new LoadRecord(generation, data));
+                _ledger.AddKey(key, data, generation);
                 successCount++;
             }
 
@@ -267,23 +235,23 @@ namespace Cocoa.Lib.Util
                 throw new ArgumentException("라벨이 비어 있습니다.", nameof(label));
             }
 
-            if (_recordByLabel.ContainsKey(label) || _pendingLabels.Contains(label))
+            if (_ledger.IsLabelBusy(label))
             {
-                Log.Warning($"[FactoryLoader<{typeof(T).Name}>] 라벨 '{label}' 은 이미 로드했거나 로드 중이라 건너뜁니다.");
+                Log.Warning($"{_logTag} 라벨 '{label}' 은 이미 로드했거나 로드 중이라 건너뜁니다.");
                 return 0;
             }
 
-            int releaseAllCount = _releaseAllCount;
+            int epoch = _ledger.Epoch;
             IReadOnlyList<GameObject> prefabs;
 
-            _pendingLabels.Add(label);
+            _ledger.BeginLabel(label);
             try
             {
                 prefabs = await _assetLoader.LoadByLabelAsync<GameObject>(label, cancellationToken);
             }
             finally
             {
-                _pendingLabels.Remove(label);
+                _ledger.EndLabel(label);
             }
 
             //== 실패 원인은 AssetLoader 가 기록했습니다.
@@ -292,7 +260,7 @@ namespace Cocoa.Lib.Util
                 return 0;
             }
 
-            if (releaseAllCount != _releaseAllCount)
+            if (_ledger.IsStale(epoch))
             {
                 _assetLoader.ReleaseByLabel<GameObject>(label);
                 return 0;
@@ -310,12 +278,12 @@ namespace Cocoa.Lib.Util
             //== 성공한 라벨 로드는 항목이 0 개여도 참조를 하나 잡습니다. 추적하지 않을 거라면 여기서 돌려줘야 합니다.
             if (registered.Count == 0)
             {
-                Log.Warning($"[FactoryLoader<{typeof(T).Name}>] 라벨 '{label}' 에서 등록할 프리팹이 없어 바로 해제합니다.");
+                Log.Warning($"{_logTag} 라벨 '{label}' 에서 등록할 프리팹이 없어 바로 해제합니다.");
                 _assetLoader.ReleaseByLabel<GameObject>(label);
                 return 0;
             }
 
-            _recordByLabel.Add(label, new LoadRecord(_assetLoader.Generation, registered));
+            _ledger.AddLabel(label, registered, _assetLoader.Generation);
             return registered.Count;
         }
 
@@ -353,7 +321,7 @@ namespace Cocoa.Lib.Util
 
             if (!_factory.CanCreate(id))
             {
-                Log.Error($"[FactoryLoader<{typeof(T).Name}>] '{key}' 를 로드했지만 Factory 에 ID '{id}' 가 없습니다. 프리팹의 FactoryObject.ID 를 확인하세요.");
+                Log.Error($"{_logTag} '{key}' 를 로드했지만 Factory 에 ID '{id}' 가 없습니다. 프리팹의 FactoryObject.ID 를 확인하세요.");
                 return false;
             }
 
@@ -383,22 +351,17 @@ namespace Cocoa.Lib.Util
         /// <remarks>이 로더가 등록한 데이터는 Factory 에서 먼저 지웁니다.</remarks>
         public void ReleaseAll()
         {
-            _releaseAllCount++;
-
-            //== 지역 복사본을 만들고 원본을 먼저 비운 뒤 해제합니다. 해제 중 이벤트 구독자가 이 브리지로 다시 로드해도 순회가 깨지지 않습니다.
-            KeyValuePair<string, LoadRecord>[] keys = ToArrayAndClear(_recordByKey);
-            KeyValuePair<string, LoadRecord>[] labels = ToArrayAndClear(_recordByLabel);
+            //== 원본을 먼저 비운 뒤 해제합니다. 해제 중 이벤트 구독자가 이 브리지로 다시 로드해도 순회가 깨지지 않습니다.
+            _ledger.DrainAll(out AssetBridgeRecord<T>[] keys, out AssetBridgeRecord<List<T>>[] labels);
 
             for (int i = 0; i < keys.Length; i++)
             {
-                RemoveFromFactory(keys[i].Value);
-                _assetLoader.Release(AssetCacheKey.ForAsset<GameObject>(keys[i].Key), keys[i].Value.Generation);
+                ReleaseRecord(keys[i]);
             }
 
             for (int i = 0; i < labels.Length; i++)
             {
-                RemoveFromFactory(labels[i].Value);
-                _assetLoader.Release(AssetCacheKey.ForLabel<GameObject>(labels[i].Key), labels[i].Value.Generation);
+                ReleaseRecord(labels[i]);
             }
         }
 
@@ -406,13 +369,12 @@ namespace Cocoa.Lib.Util
         /// <returns>이 로더가 로드한 키였으면 true.</returns>
         public bool ReleaseKey(string key)
         {
-            if (string.IsNullOrEmpty(key) || !_recordByKey.Remove(key, out LoadRecord record))
+            if (!_ledger.TryRemoveKey(key, out AssetBridgeRecord<T> record))
             {
                 return false;
             }
 
-            RemoveFromFactory(record);
-            _assetLoader.Release(AssetCacheKey.ForAsset<GameObject>(key), record.Generation);
+            ReleaseRecord(record);
             return true;
         }
 
@@ -420,13 +382,12 @@ namespace Cocoa.Lib.Util
         /// <returns>이 로더가 로드한 라벨이었으면 true.</returns>
         public bool ReleaseLabel(string label)
         {
-            if (string.IsNullOrEmpty(label) || !_recordByLabel.Remove(label, out LoadRecord record))
+            if (!_ledger.TryRemoveLabel(label, out AssetBridgeRecord<List<T>> record))
             {
                 return false;
             }
 
-            RemoveFromFactory(record);
-            _assetLoader.Release(AssetCacheKey.ForLabel<GameObject>(label), record.Generation);
+            ReleaseRecord(record);
             return true;
         }
 
@@ -437,13 +398,13 @@ namespace Cocoa.Lib.Util
         /// <summary>이 로더로 로드한 키인지 확인합니다.</summary>
         public bool HasLoadedKey(string key)
         {
-            return !string.IsNullOrEmpty(key) && _recordByKey.ContainsKey(key);
+            return _ledger.HasKey(key);
         }
 
         /// <summary>이 로더로 로드한 라벨인지 확인합니다.</summary>
         public bool HasLoadedLabel(string label)
         {
-            return !string.IsNullOrEmpty(label) && _recordByLabel.ContainsKey(label);
+            return _ledger.HasLabel(label);
         }
 
         /// <summary>로드한 키를 result 에 채웁니다. 기존 내용은 지웁니다.</summary>
@@ -455,9 +416,7 @@ namespace Cocoa.Lib.Util
                 throw new ArgumentNullException(nameof(result));
             }
 
-            result.Clear();
-            result.AddRange(_recordByKey.Keys);
-            return result.Count;
+            return _ledger.CopyKeys(result);
         }
 
         /// <summary>로드한 라벨을 result 에 채웁니다. 기존 내용은 지웁니다.</summary>
@@ -469,40 +428,34 @@ namespace Cocoa.Lib.Util
                 throw new ArgumentNullException(nameof(result));
             }
 
-            result.Clear();
-            result.AddRange(_recordByLabel.Keys);
-            return result.Count;
+            return _ledger.CopyLabels(result);
         }
 
         #endregion
 
         #region Private Helpers
 
-        private static KeyValuePair<string, LoadRecord>[] ToArrayAndClear(Dictionary<string, LoadRecord> source)
-        {
-            KeyValuePair<string, LoadRecord>[] copy = new KeyValuePair<string, LoadRecord>[source.Count];
-            ((ICollection<KeyValuePair<string, LoadRecord>>)source).CopyTo(copy, 0);
-            source.Clear();
-            return copy;
-        }
-
         //== 에셋을 해제하기 전에 등록을 지웁니다. 풀에 남은 인스턴스가 언로드된 에셋을 참조하지 않게 하려는 순서입니다.
         //== 지금 등록된 데이터가 이 로더가 넣은 것일 때만 지우므로, 같은 ID 로 다시 등록된 다른 데이터는 남습니다.
-        private void RemoveFromFactory(LoadRecord record)
+        //== 에셋이 이미 언로드돼 Unity 기준으로 null 이어도 지워야 하므로 참조로 확인합니다.
+        private void ReleaseRecord(AssetBridgeRecord<T> record)
         {
-            //== 에셋이 이미 언로드돼 Unity 기준으로 null 이어도 지워야 하므로 참조로 확인합니다.
-            if (!ReferenceEquals(record.Single, null))
+            if (!ReferenceEquals(record.Data, null))
             {
-                _factory.RemoveData(record.Single);
+                _factory.RemoveData(record.Data);
             }
 
-            if (record.Multiple != null)
+            _assetLoader.Release(AssetCacheKey.ForAsset<GameObject>(record.Key), record.Generation);
+        }
+
+        private void ReleaseRecord(AssetBridgeRecord<List<T>> record)
+        {
+            for (int i = 0; i < record.Data.Count; i++)
             {
-                for (int i = 0; i < record.Multiple.Count; i++)
-                {
-                    _factory.RemoveData(record.Multiple[i]);
-                }
+                _factory.RemoveData(record.Data[i]);
             }
+
+            _assetLoader.Release(AssetCacheKey.ForLabel<GameObject>(record.Key), record.Generation);
         }
 
         //== 프리팹에서 T 를 꺼내 Factory 에 넣고 등록한 데이터를 돌려줍니다. 같은 ID 가 이미 있으면 InsertNewData 가 조용히 무시하므로 먼저 확인합니다.
@@ -511,19 +464,19 @@ namespace Cocoa.Lib.Util
             data = prefab.GetComponent<T>();
             if (data == null)
             {
-                Log.Error($"[FactoryLoader<{typeof(T).Name}>] '{source}' 의 프리팹 '{prefab.name}' 에 {typeof(T).Name} 컴포넌트가 없습니다.");
+                Log.Error($"{_logTag} '{source}' 의 프리팹 '{prefab.name}' 에 {typeof(T).Name} 컴포넌트가 없습니다.");
                 return false;
             }
 
             if (string.IsNullOrEmpty(data.ID))
             {
-                Log.Error($"[FactoryLoader<{typeof(T).Name}>] '{source}' 의 프리팹 '{prefab.name}' 의 ID 가 비어 있습니다.");
+                Log.Error($"{_logTag} '{source}' 의 프리팹 '{prefab.name}' 의 ID 가 비어 있습니다.");
                 return false;
             }
 
             if (_factory.CanCreate(data.ID))
             {
-                Log.Warning($"[FactoryLoader<{typeof(T).Name}>] Factory 에 ID '{data.ID}' 가 이미 있어 '{source}' 의 '{prefab.name}' 을 등록하지 않습니다.");
+                Log.Warning($"{_logTag} Factory 에 ID '{data.ID}' 가 이미 있어 '{source}' 의 '{prefab.name}' 을 등록하지 않습니다.");
                 return false;
             }
 

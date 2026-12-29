@@ -4,8 +4,6 @@ using UnityEngine;
 
 using Cysharp.Threading.Tasks;
 
-using Cocoa.Lib.Util;
-
 using Object = UnityEngine.Object;
 
 namespace Cocoa.Lib.Assets
@@ -23,6 +21,8 @@ namespace Cocoa.Lib.Assets
     public static class ResourceHandler
     {
         #region Static
+
+        private const string LogTag = "[ResourceHandler]";
 
         private static AssetLoader _loader;
 
@@ -65,9 +65,8 @@ namespace Cocoa.Lib.Assets
         public static void Load<T>(string key, Action<T> onLoaded, Action<Exception> onFailed, CancellationToken cancellationToken)
             where T : Object
         {
-            if (string.IsNullOrEmpty(key))
+            if (AssetCallbackDispatcher.RejectEmptyKey(LogTag, key, onFailed))
             {
-                HandleError(key, new ArgumentException("키가 비어 있습니다.", nameof(key)), onFailed);
                 return;
             }
 
@@ -86,9 +85,8 @@ namespace Cocoa.Lib.Assets
                 throw new ArgumentNullException(nameof(owner));
             }
 
-            if (string.IsNullOrEmpty(key))
+            if (AssetCallbackDispatcher.RejectEmptyKey(LogTag, key, onFailed))
             {
-                HandleError(key, new ArgumentException("키가 비어 있습니다.", nameof(key)), onFailed);
                 return;
             }
 
@@ -108,9 +106,8 @@ namespace Cocoa.Lib.Assets
             Action<Exception> onFailed = null,
             Transform parent = null)
         {
-            if (string.IsNullOrEmpty(key))
+            if (AssetCallbackDispatcher.RejectEmptyKey(LogTag, key, onFailed))
             {
-                HandleError(key, new ArgumentException("키가 비어 있습니다.", nameof(key)), onFailed);
                 return;
             }
 
@@ -126,9 +123,8 @@ namespace Cocoa.Lib.Assets
             Action<Exception> onFailed = null,
             Transform parent = null)
         {
-            if (string.IsNullOrEmpty(key))
+            if (AssetCallbackDispatcher.RejectEmptyKey(LogTag, key, onFailed))
             {
-                HandleError(key, new ArgumentException("키가 비어 있습니다.", nameof(key)), onFailed);
                 return;
             }
 
@@ -145,9 +141,8 @@ namespace Cocoa.Lib.Assets
             Transform parent = null)
             where TComponent : Component
         {
-            if (string.IsNullOrEmpty(key))
+            if (AssetCallbackDispatcher.RejectEmptyKey(LogTag, key, onFailed))
             {
-                HandleError(key, new ArgumentException("키가 비어 있습니다.", nameof(key)), onFailed);
                 return;
             }
 
@@ -169,9 +164,8 @@ namespace Cocoa.Lib.Assets
                 throw new ArgumentNullException(nameof(owner));
             }
 
-            if (string.IsNullOrEmpty(key))
+            if (AssetCallbackDispatcher.RejectEmptyKey(LogTag, key, onFailed))
             {
-                HandleError(key, new ArgumentException("키가 비어 있습니다.", nameof(key)), onFailed);
                 return;
             }
 
@@ -213,25 +207,9 @@ namespace Cocoa.Lib.Assets
             CancellationToken cancellationToken)
             where T : Object
         {
-            T asset;
-            try
-            {
-                asset = await loader.LoadAsync<T>(key, cancellationToken);
-            }
-            catch (OperationCanceledException)
-            {
-                //== 취소는 실패가 아닙니다. 참조는 로더가 이미 정리했으므로 콜백 없이 끝냅니다.
-                return;
-            }
-            catch (Exception e)
-            {
-                HandleError(key, e, onFailed);
-                return;
-            }
-
+            T asset = await AssetCallbackDispatcher.AwaitResultAsync(loader.LoadAsync<T>(key, cancellationToken), AssetRequestKind.Load, LogTag, key, onFailed);
             if (asset == null)
             {
-                HandleError(key, new InvalidOperationException($"'{key}' 를 {typeof(T).Name} 로 로드하지 못했습니다."), onFailed, false);
                 return;
             }
 
@@ -242,14 +220,7 @@ namespace Cocoa.Lib.Assets
                 return;
             }
 
-            try
-            {
-                onLoaded?.Invoke(asset);
-            }
-            catch (Exception e)
-            {
-                Log.Error($"[ResourceHandler] '{key}' 의 onLoaded 콜백에서 예외 발생: {e}");
-            }
+            AssetCallbackDispatcher.InvokeSafe(onLoaded, asset, LogTag, key, nameof(onLoaded));
         }
 
         private static async UniTaskVoid InstantiateAndDispatchAsync(
@@ -264,27 +235,12 @@ namespace Cocoa.Lib.Assets
             Action<Exception> onFailed,
             CancellationToken cancellationToken)
         {
-            GameObject instance;
-            try
-            {
-                instance = usePose
-                    ? await loader.InstantiateAsync(key, position, rotation, parent, cancellationToken)
-                    : await loader.InstantiateAsync(key, parent, cancellationToken);
-            }
-            catch (OperationCanceledException)
-            {
-                //== 취소는 실패가 아닙니다. 참조는 로더가 이미 정리했으므로 콜백 없이 끝냅니다.
-                return;
-            }
-            catch (Exception e)
-            {
-                HandleError(key, e, onFailed);
-                return;
-            }
-
+            UniTask<GameObject> operation = usePose
+                ? loader.InstantiateAsync(key, position, rotation, parent, cancellationToken)
+                : loader.InstantiateAsync(key, parent, cancellationToken);
+            GameObject instance = await AssetCallbackDispatcher.AwaitResultAsync(operation, AssetRequestKind.Instantiate, LogTag, key, onFailed);
             if (instance == null)
             {
-                HandleError(key, new InvalidOperationException($"'{key}' 인스턴스를 만들지 못했습니다."), onFailed, false);
                 return;
             }
 
@@ -295,14 +251,7 @@ namespace Cocoa.Lib.Assets
                 return;
             }
 
-            try
-            {
-                onInstantiated?.Invoke(instance);
-            }
-            catch (Exception e)
-            {
-                Log.Error($"[ResourceHandler] '{key}' 의 onInstantiated 콜백에서 예외 발생: {e}");
-            }
+            AssetCallbackDispatcher.InvokeSafe(onInstantiated, instance, LogTag, key, nameof(onInstantiated));
         }
 
         private static async UniTaskVoid InstantiateComponentAndDispatchAsync<TComponent>(
@@ -313,60 +262,15 @@ namespace Cocoa.Lib.Assets
             Action<Exception> onFailed)
             where TComponent : Component
         {
-            TComponent component;
-            try
-            {
-                //== 컴포넌트가 없을 때의 인스턴스 파괴와 참조 해제는 로더가 처리합니다.
-                component = await loader.InstantiateAsync<TComponent>(key, parent, CancellationToken.None);
-            }
-            catch (OperationCanceledException)
-            {
-                //== 취소는 실패가 아닙니다. 참조는 로더가 이미 정리했으므로 콜백 없이 끝냅니다.
-                return;
-            }
-            catch (Exception e)
-            {
-                HandleError(key, e, onFailed);
-                return;
-            }
-
+            //== 컴포넌트가 없을 때의 인스턴스 파괴와 참조 해제는 로더가 처리합니다.
+            TComponent component = await AssetCallbackDispatcher.AwaitResultAsync(
+                loader.InstantiateAsync<TComponent>(key, parent, CancellationToken.None), AssetRequestKind.InstantiateComponent, LogTag, key, onFailed);
             if (component == null)
             {
-                HandleError(key, new InvalidOperationException($"'{key}' 에서 {typeof(TComponent).Name} 인스턴스를 만들지 못했습니다."), onFailed, false);
                 return;
             }
 
-            try
-            {
-                onInstantiated?.Invoke(component);
-            }
-            catch (Exception e)
-            {
-                Log.Error($"[ResourceHandler] '{key}' 의 onInstantiated 콜백에서 예외 발생: {e}");
-            }
-        }
-
-        //== logWhenUnhandled 가 false 면 AssetLoader 가 이미 원인을 기록한 실패라 onFailed 가 없어도 다시 기록하지 않습니다.
-        private static void HandleError(string key, Exception exception, Action<Exception> onFailed, bool logWhenUnhandled = true)
-        {
-            if (onFailed == null)
-            {
-                if (logWhenUnhandled)
-                {
-                    Log.Error($"[ResourceHandler] '{key}' 요청 실패: {exception.Message}");
-                }
-
-                return;
-            }
-
-            try
-            {
-                onFailed.Invoke(exception);
-            }
-            catch (Exception e)
-            {
-                Log.Error($"[ResourceHandler] '{key}' 의 onFailed 콜백에서 예외 발생: {e}");
-            }
+            AssetCallbackDispatcher.InvokeSafe(onInstantiated, component, LogTag, key, nameof(onInstantiated));
         }
 
         #endregion

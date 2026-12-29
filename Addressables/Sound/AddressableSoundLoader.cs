@@ -33,51 +33,14 @@ namespace Cocoa.Lib.Sound
     /// </remarks>
     public class AddressableSoundLoader
     {
-        #region Nested Types
-
-        private readonly struct KeyRecord
-        {
-            public readonly string ClipId;
-            public readonly int Generation;
-
-            public KeyRecord(string clipId, int generation)
-            {
-                ClipId = clipId;
-                Generation = generation;
-            }
-        }
-
-        private readonly struct LabelRecord
-        {
-            public readonly List<string> ClipIds;
-            public readonly int Generation;
-
-            public LabelRecord(List<string> clipIds, int generation)
-            {
-                ClipIds = clipIds;
-                Generation = generation;
-            }
-        }
-
-        #endregion
-
         #region Fields
 
         private readonly SoundManager _soundManager;
         private readonly AssetLoader _assetLoader;
 
-        //== Addressables 키 -> 그 키로 등록한 클립 ID 와 참조를 받았을 때의 AssetLoader 세대.
-        private readonly Dictionary<string, KeyRecord> _recordByKey = new Dictionary<string, KeyRecord>();
-
-        //== 라벨 -> 그 라벨로 등록한 클립 ID 들과 세대. 해제할 때 SoundManager 등록까지 지우기 위해 기억합니다.
-        private readonly Dictionary<string, LabelRecord> _recordByLabel = new Dictionary<string, LabelRecord>();
-
-        //== 로드 중인 키와 라벨. 완료 전에 같은 요청이 또 오면 둘 다 중복 검사를 통과해 참조가 하나 새는 것을 막습니다.
-        private readonly HashSet<string> _pendingKeys = new HashSet<string>();
-        private readonly HashSet<string> _pendingLabels = new HashSet<string>();
-
-        //== 이 브리지의 ReleaseAll 횟수. AssetLoader 의 세대와는 별개로, 브리지를 비운 뒤에 끝난 로드를 등록하지 않기 위한 값입니다.
-        private int _releaseAllCount;
+        //== Addressables 키 -> 그 키로 등록한 클립 ID, 라벨 -> 그 라벨로 등록한 클립 ID 들. 해제할 때 SoundManager 등록까지 지우기 위해 기억합니다.
+        //== 로드 중 표시와 이 브리지의 ReleaseAll 세대도 함께 둡니다.
+        private readonly AssetBridgeLedger<string, List<string>> _ledger = new AssetBridgeLedger<string, List<string>>();
 
         #endregion
 
@@ -98,13 +61,13 @@ namespace Cocoa.Lib.Sound
         /// <summary>이 로더가 로드한 개별 키 수.</summary>
         public int LoadedKeyCount
         {
-            get { return _recordByKey.Count; }
+            get { return _ledger.KeyCount; }
         }
 
         /// <summary>이 로더가 로드한 라벨 수.</summary>
         public int LoadedLabelCount
         {
-            get { return _recordByLabel.Count; }
+            get { return _ledger.LabelCount; }
         }
 
         #endregion
@@ -169,7 +132,7 @@ namespace Cocoa.Lib.Sound
                 return false;
             }
 
-            if (_recordByKey.ContainsKey(addressableKey) || _pendingKeys.Contains(addressableKey))
+            if (_ledger.IsKeyBusy(addressableKey))
             {
                 Log.Warning($"[AddressableSoundLoader] '{addressableKey}' 는 이미 로드했거나 로드 중이라 건너뜁니다.");
                 return false;
@@ -182,17 +145,17 @@ namespace Cocoa.Lib.Sound
                 return false;
             }
 
-            int releaseAllCount = _releaseAllCount;
+            int epoch = _ledger.Epoch;
             AudioClip clip;
 
-            _pendingKeys.Add(addressableKey);
+            _ledger.BeginKey(addressableKey);
             try
             {
                 clip = await _assetLoader.LoadAsync<AudioClip>(addressableKey, cancellationToken);
             }
             finally
             {
-                _pendingKeys.Remove(addressableKey);
+                _ledger.EndKey(addressableKey);
             }
 
             //== 실패 원인은 AssetLoader 가 기록했습니다.
@@ -203,7 +166,7 @@ namespace Cocoa.Lib.Sound
 
             //== 로드 도중 이 브리지의 ReleaseAll 이 불렸거나 SoundManager 가 파괴됐으면 등록하지 않고 참조를 돌려줍니다.
             //== 로드하는 사이 다른 곳에서 같은 ID 를 등록했다면 RegisterClip 이 false 를 돌려줍니다.
-            if (releaseAllCount != _releaseAllCount
+            if (_ledger.IsStale(epoch)
                 || _soundManager == null
                 || !_soundManager.RegisterClip(clipId, channel, clip, defaultVolume))
             {
@@ -212,7 +175,7 @@ namespace Cocoa.Lib.Sound
             }
 
             //== 결과를 받은 지금의 세대가 이 참조의 세대입니다.
-            _recordByKey.Add(addressableKey, new KeyRecord(clipId, _assetLoader.Generation));
+            _ledger.AddKey(addressableKey, clipId, _assetLoader.Generation);
             return true;
         }
 
@@ -260,23 +223,23 @@ namespace Cocoa.Lib.Sound
             }
 
             //== 중복 검사는 로드 전에 합니다. 로드 후에 거부하면 방금 잡은 라벨 참조가 그대로 남습니다.
-            if (_recordByLabel.ContainsKey(label) || _pendingLabels.Contains(label))
+            if (_ledger.IsLabelBusy(label))
             {
                 Log.Warning($"[AddressableSoundLoader] 라벨 '{label}' 은 이미 로드했거나 로드 중이라 건너뜁니다.");
                 return 0;
             }
 
-            int releaseAllCount = _releaseAllCount;
+            int epoch = _ledger.Epoch;
             IReadOnlyList<AudioClip> clips;
 
-            _pendingLabels.Add(label);
+            _ledger.BeginLabel(label);
             try
             {
                 clips = await _assetLoader.LoadByLabelAsync<AudioClip>(label, cancellationToken);
             }
             finally
             {
-                _pendingLabels.Remove(label);
+                _ledger.EndLabel(label);
             }
 
             //== 실패 원인은 AssetLoader 가 기록했습니다.
@@ -285,7 +248,7 @@ namespace Cocoa.Lib.Sound
                 return 0;
             }
 
-            if (releaseAllCount != _releaseAllCount || _soundManager == null)
+            if (_ledger.IsStale(epoch) || _soundManager == null)
             {
                 _assetLoader.ReleaseByLabel<AudioClip>(label);
                 return 0;
@@ -315,7 +278,7 @@ namespace Cocoa.Lib.Sound
                 return 0;
             }
 
-            _recordByLabel.Add(label, new LabelRecord(clipIds, _assetLoader.Generation));
+            _ledger.AddLabel(label, clipIds, _assetLoader.Generation);
             return clipIds.Count;
         }
 
@@ -329,25 +292,17 @@ namespace Cocoa.Lib.Sound
         /// </summary>
         public void ReleaseAll()
         {
-            _releaseAllCount++;
-
-            //== 지역 복사본을 만들고 원본을 먼저 비운 뒤 해제합니다. 해제 중 SoundStopped 구독자가 이 브리지로 다시 로드해도 순회가 깨지지 않습니다.
-            KeyValuePair<string, KeyRecord>[] keys = new KeyValuePair<string, KeyRecord>[_recordByKey.Count];
-            ((ICollection<KeyValuePair<string, KeyRecord>>)_recordByKey).CopyTo(keys, 0);
-            _recordByKey.Clear();
-
-            KeyValuePair<string, LabelRecord>[] labels = new KeyValuePair<string, LabelRecord>[_recordByLabel.Count];
-            ((ICollection<KeyValuePair<string, LabelRecord>>)_recordByLabel).CopyTo(labels, 0);
-            _recordByLabel.Clear();
+            //== 원본을 먼저 비운 뒤 해제합니다. 해제 중 SoundStopped 구독자가 이 브리지로 다시 로드해도 순회가 깨지지 않습니다.
+            _ledger.DrainAll(out AssetBridgeRecord<string>[] keys, out AssetBridgeRecord<List<string>>[] labels);
 
             for (int i = 0; i < keys.Length; i++)
             {
-                ReleaseKeyRecord(keys[i].Key, keys[i].Value);
+                ReleaseRecord(keys[i]);
             }
 
             for (int i = 0; i < labels.Length; i++)
             {
-                ReleaseLabelRecord(labels[i].Key, labels[i].Value);
+                ReleaseRecord(labels[i]);
             }
         }
 
@@ -355,12 +310,12 @@ namespace Cocoa.Lib.Sound
         /// <returns>이 로더가 로드한 키였으면 true.</returns>
         public bool ReleaseKey(string addressableKey)
         {
-            if (string.IsNullOrEmpty(addressableKey) || !_recordByKey.Remove(addressableKey, out KeyRecord record))
+            if (!_ledger.TryRemoveKey(addressableKey, out AssetBridgeRecord<string> record))
             {
                 return false;
             }
 
-            ReleaseKeyRecord(addressableKey, record);
+            ReleaseRecord(record);
             return true;
         }
 
@@ -368,12 +323,12 @@ namespace Cocoa.Lib.Sound
         /// <returns>이 로더가 로드한 라벨이었으면 true.</returns>
         public bool ReleaseLabel(string label)
         {
-            if (string.IsNullOrEmpty(label) || !_recordByLabel.Remove(label, out LabelRecord record))
+            if (!_ledger.TryRemoveLabel(label, out AssetBridgeRecord<List<string>> record))
             {
                 return false;
             }
 
-            ReleaseLabelRecord(label, record);
+            ReleaseRecord(record);
             return true;
         }
 
@@ -384,13 +339,13 @@ namespace Cocoa.Lib.Sound
         /// <summary>이 로더로 로드한 키인지 확인합니다.</summary>
         public bool HasLoadedKey(string addressableKey)
         {
-            return !string.IsNullOrEmpty(addressableKey) && _recordByKey.ContainsKey(addressableKey);
+            return _ledger.HasKey(addressableKey);
         }
 
         /// <summary>이 로더로 로드한 라벨인지 확인합니다.</summary>
         public bool HasLoadedLabel(string label)
         {
-            return !string.IsNullOrEmpty(label) && _recordByLabel.ContainsKey(label);
+            return _ledger.HasLabel(label);
         }
 
         #endregion
@@ -410,20 +365,20 @@ namespace Cocoa.Lib.Sound
         }
 
         //== 등록을 먼저 지워 재생 중인 소리를 멈춘 뒤 클립 참조를 내립니다.
-        private void ReleaseKeyRecord(string addressableKey, KeyRecord record)
+        private void ReleaseRecord(AssetBridgeRecord<string> record)
         {
-            UnregisterClip(record.ClipId);
-            _assetLoader.Release(AssetCacheKey.ForAsset<AudioClip>(addressableKey), record.Generation);
+            UnregisterClip(record.Data);
+            _assetLoader.Release(AssetCacheKey.ForAsset<AudioClip>(record.Key), record.Generation);
         }
 
-        private void ReleaseLabelRecord(string label, LabelRecord record)
+        private void ReleaseRecord(AssetBridgeRecord<List<string>> record)
         {
-            for (int i = 0; i < record.ClipIds.Count; i++)
+            for (int i = 0; i < record.Data.Count; i++)
             {
-                UnregisterClip(record.ClipIds[i]);
+                UnregisterClip(record.Data[i]);
             }
 
-            _assetLoader.Release(AssetCacheKey.ForLabel<AudioClip>(label), record.Generation);
+            _assetLoader.Release(AssetCacheKey.ForLabel<AudioClip>(record.Key), record.Generation);
         }
 
         //== 앱 종료나 씬 정리로 SoundManager 가 먼저 파괴됐을 수 있습니다. 그때는 등록 해제를 건너뛰고 참조만 돌려줍니다.
