@@ -40,17 +40,28 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         }
 
         //== 미리보기용. 같은 텍스처를 계속 읽지 않도록 의존 해시가 같으면 지난 결과를 씁니다.
-        //== 들고 있는 픽셀이 PreviewCacheMaxPixels(Color32 4 바이트, 약 64 MB)를 넘게 되면 비우고 다시 쌓습니다.
-        private static readonly Dictionary<string, KeyValuePair<Hash128, TexturePixels>> PreviewCache = new Dictionary<string, KeyValuePair<Hash128, TexturePixels>>(StringComparer.Ordinal);
-        private const long PreviewCacheMaxPixels = 16L * 1024 * 1024;
+        //== 들고 있는 픽셀이 PreviewCacheMaxPixels(Color32 4 바이트, 약 192 MB)를 넘으면 가장 오래 쓰지 않은 텍스처부터 버립니다. 여러 장짜리 큰 시트도 장을 오갈 때마다 다시 읽지 않게 합니다.
+        private sealed class PreviewEntry
+        {
+            public string Path;
+            public Hash128 Hash;
+            public TexturePixels Pixels;
+        }
+
+        private static readonly Dictionary<string, LinkedListNode<PreviewEntry>> PreviewCache = new Dictionary<string, LinkedListNode<PreviewEntry>>(StringComparer.Ordinal);
+        private static readonly LinkedList<PreviewEntry> PreviewCacheOrder = new LinkedList<PreviewEntry>();
+        private const long PreviewCacheMaxPixels = 48L * 1024 * 1024;
         private static long _previewCachePixels;
 
         private static TexturePixels ReadPreviewTexture(string path, Texture2D texture)
         {
             Hash128 hash = AssetDatabase.GetAssetDependencyHash(path);
-            if (PreviewCache.TryGetValue(path, out KeyValuePair<Hash128, TexturePixels> cached) && cached.Key == hash)
+            if (PreviewCache.TryGetValue(path, out LinkedListNode<PreviewEntry> cached) && cached.Value.Hash == hash)
             {
-                return cached.Value;
+                //== 가장 최근에 쓴 것으로 앞에 둡니다.
+                PreviewCacheOrder.Remove(cached);
+                PreviewCacheOrder.AddFirst(cached);
+                return cached.Value.Pixels;
             }
 
             Color32[] pixels = SpriteSheetBaker.ReadPixels(path, out int width, out int height, new SpriteSheetBaker.Report());
@@ -60,19 +71,28 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             TexturePixels result = new TexturePixels { Pixels = pixels, Width = width, Height = height };
-            if (PreviewCache.TryGetValue(path, out KeyValuePair<Hash128, TexturePixels> stale))
+            if (cached != null)
             {
-                _previewCachePixels -= stale.Value.Pixels.Length;
+                RemovePreviewEntry(cached);
             }
 
-            if (_previewCachePixels + pixels.Length > PreviewCacheMaxPixels)
+            //== 새 텍스처 하나가 상한보다 커도 그것만은 들고 있습니다.
+            while (PreviewCacheOrder.Last != null && _previewCachePixels + pixels.Length > PreviewCacheMaxPixels)
             {
-                ClearPreviewCache();
+                RemovePreviewEntry(PreviewCacheOrder.Last);
             }
 
-            PreviewCache[path] = new KeyValuePair<Hash128, TexturePixels>(hash, result);
+            LinkedListNode<PreviewEntry> node = PreviewCacheOrder.AddFirst(new PreviewEntry { Path = path, Hash = hash, Pixels = result });
+            PreviewCache[path] = node;
             _previewCachePixels += pixels.Length;
             return result;
+        }
+
+        private static void RemovePreviewEntry(LinkedListNode<PreviewEntry> node)
+        {
+            PreviewCacheOrder.Remove(node);
+            PreviewCache.Remove(node.Value.Path);
+            _previewCachePixels -= node.Value.Pixels.Pixels.Length;
         }
 
         private static bool TryGetRect(Sprite sprite, TexturePixels texture, out RectInt rect)

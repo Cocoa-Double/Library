@@ -76,10 +76,23 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             return asset.OwnsFrame(frame.name);
         }
 
-        /// <summary>이 에셋이 시트에 넣은 프레임과 애니메이션을 시트에서 뺍니다. 같은 이름의 애니메이션이 여럿이면 첫 번째만 뺍니다.</summary>
+        /// <summary>
+        /// 이 에셋이 시트에 넣은 프레임과 애니메이션을 시트에서 뺍니다. 같은 이름의 애니메이션이 여럿이면 첫 번째만 뺍니다.
+        /// 타임라인 에셋은 스프라이트가 사라진 프레임을 결과 시트가 지금 시트인지 따지지 않고 소유 목록 이름으로 찾습니다(Sheet 가 도구 밖에서 바뀐 경우에도 이전 시트를 비우도록).
+        /// </summary>
         public static void RemoveOutput(SpriteSheetDerivedAsset asset, string assetPath, SpriteSheetAsset sheet)
         {
-            sheet.Frames.RemoveAll(frame => IsOwnFrame(asset, assetPath, frame));
+            if (asset is SpriteTimelineAsset)
+            {
+                HashSet<string> ownedFrames = new HashSet<string>(asset.OwnedFrames, StringComparer.Ordinal);
+                sheet.Frames.RemoveAll(frame => frame != null
+                    && (frame.sprite != null ? AssetDatabase.GetAssetPath(frame.sprite) == assetPath : ownedFrames.Contains(frame.name)));
+            }
+            else
+            {
+                sheet.Frames.RemoveAll(frame => IsOwnFrame(asset, assetPath, frame));
+            }
+
             foreach (string clipName in asset.OwnedClips)
             {
                 int index = sheet.Clips.FindIndex(clip => clip != null && string.Equals(clip.name, clipName, StringComparison.Ordinal));

@@ -25,6 +25,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         internal static void ClearPreviewCache()
         {
             PreviewCache.Clear();
+            PreviewCacheOrder.Clear();
             _previewCachePixels = 0;
         }
 
