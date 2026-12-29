@@ -2,9 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using UnityEngine;
-
-using Cocoa.Lib.Util;
 
 #if COCOALIB_UNITASK
 using PlanTask = Cysharp.Threading.Tasks.UniTask<Cocoa.Lib.Patch.PatchPlan>;
