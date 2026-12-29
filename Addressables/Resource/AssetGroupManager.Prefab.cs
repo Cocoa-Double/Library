@@ -12,16 +12,6 @@ namespace Cocoa.Lib.Assets
 {
     public static partial class AssetGroupManager/*.Prefab*/
     {
-        #region Public API - Prefab
-
-        /// <summary>프리팹을 로드만 하고 그룹에 등록합니다. 인스턴스는 만들지 않습니다.</summary>
-        public static void LoadPrefab(string key, Action<GameObject> onLoaded, string group = DefaultGroup, Action<Exception> onFailed = null)
-        {
-            Load(key, onLoaded, group, onFailed);
-        }
-
-        #endregion
-
         #region Public API - Instantiate
 
         /// <summary>

@@ -6,29 +6,7 @@ namespace Cocoa.Lib.Assets
 {
     public static partial class AssetGroupManager/*.Sprite*/
     {
-        #region Public API - Sprite / Texture
-
-        /// <summary>Sprite 를 로드해 그룹에 등록합니다.</summary>
-        public static void LoadSprite(string key, Action<Sprite> onLoaded, string group = DefaultGroup, Action<Exception> onFailed = null)
-        {
-            Load(key, onLoaded, group, onFailed);
-        }
-
-        /// <summary>Texture2D 를 로드해 그룹에 등록합니다.</summary>
-        public static void LoadTexture(string key, Action<Texture2D> onLoaded, string group = DefaultGroup, Action<Exception> onFailed = null)
-        {
-            Load(key, onLoaded, group, onFailed);
-        }
-
-        #endregion
-
         #region Public API - SpriteAtlas
-
-        /// <summary>SpriteAtlas 를 로드해 그룹에 등록합니다.</summary>
-        public static void LoadSpriteAtlas(string atlasKey, Action<SpriteAtlas> onLoaded, string group = DefaultGroup, Action<Exception> onFailed = null)
-        {
-            Load(atlasKey, onLoaded, group, onFailed);
-        }
 
         /// <summary>
         /// Atlas 를 로드해 그룹에 등록한 뒤, 그 안에서 spriteName 을 꺼내 넘깁니다.
