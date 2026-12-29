@@ -1,6 +1,8 @@
 using System;
 using UnityEngine;
 
+using Cocoa.Lib.Util;
+
 namespace Cocoa.Lib.Sound
 {
     /// <summary>
@@ -85,15 +87,8 @@ namespace Cocoa.Lib.Sound
         //== 열거값을 인덱스로 씁니다. 값 사이에 빈 자리가 있으면 그 칸은 null 로 남아 GetKey 가 그때그때 만듭니다.
         private static string[] BuildKeys(string suffix)
         {
-            SoundChannel[] channels = (SoundChannel[])Enum.GetValues(typeof(SoundChannel));
-
-            int max = -1;
-            for (int i = 0; i < channels.Length; i++)
-            {
-                max = Math.Max(max, (int)channels[i]);
-            }
-
-            string[] keys = new string[max + 1];
+            SoundChannel[] channels = EnumIndex<SoundChannel>.Values;
+            string[] keys = new string[EnumIndex<SoundChannel>.SlotCount];
             for (int i = 0; i < channels.Length; i++)
             {
                 int index = (int)channels[i];

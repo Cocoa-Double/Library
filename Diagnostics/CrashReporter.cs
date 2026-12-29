@@ -707,20 +707,8 @@ namespace Cocoa.Lib.Diagnostics
                     previousAttempts = existing != null ? existing.sendAttempts : 0;
                 }
 
-                CrashReport.Data data = new CrashReport.Data
-                {
-                    sendAttempts = previousAttempts,
-                    reportId = sessionId,
-                    kind = (int)ReportKind.Crash,
-                    sessionId = sessionId,
-                    startedAtUtcTicks = previous.StartedAtUtcTicks,
-                    detectedAtUtcTicks = DateTime.UtcNow.Ticks,
-                    appVersion = previous.AppVersion,
-                    unityVersion = Application.unityVersion,
-                    platform = Application.platform.ToString(),
-                    deviceModel = SystemInfo.deviceModel,
-                    operatingSystem = SystemInfo.operatingSystem
-                };
+                CrashReport.Data data = CreateData(ReportKind.Crash, sessionId, sessionId, previous.StartedAtUtcTicks, previous.AppVersion);
+                data.sendAttempts = previousAttempts;
 
                 AtomicFile.WriteAllText(Path.Combine(reportDirectory, ReportFileName), JsonUtility.ToJson(data));
                 return new CrashReport(data, reportDirectory);
@@ -752,21 +740,9 @@ namespace Cocoa.Lib.Diagnostics
                 Directory.CreateDirectory(reportDirectory);
                 CopySharedFile(Path.Combine(_directory, SessionLogFileName), Path.Combine(reportDirectory, SessionLogFileName));
 
-                CrashReport.Data data = new CrashReport.Data
-                {
-                    reportId = reportId,
-                    kind = (int)kind,
-                    reason = reason ?? string.Empty,
-                    userConsented = userConsented,
-                    sessionId = _sessionId,
-                    startedAtUtcTicks = _startedAtUtcTicks,
-                    detectedAtUtcTicks = DateTime.UtcNow.Ticks,
-                    appVersion = Application.version,
-                    unityVersion = Application.unityVersion,
-                    platform = Application.platform.ToString(),
-                    deviceModel = SystemInfo.deviceModel,
-                    operatingSystem = SystemInfo.operatingSystem
-                };
+                CrashReport.Data data = CreateData(kind, reportId, _sessionId, _startedAtUtcTicks, Application.version);
+                data.reason = reason ?? string.Empty;
+                data.userConsented = userConsented;
 
                 AtomicFile.WriteAllText(Path.Combine(reportDirectory, ReportFileName), JsonUtility.ToJson(data));
 
@@ -784,6 +760,24 @@ namespace Cocoa.Lib.Diagnostics
                 AtomicFile.TryDeleteDirectory(reportDirectory, LogTag);
                 return null;
             }
+        }
+
+        //== 보고서 정보의 공통 부분(종류, 세션, 감지 시각, 실행 환경)을 채웁니다. 메인 스레드에서만 부릅니다(Application, SystemInfo).
+        private static CrashReport.Data CreateData(ReportKind kind, string reportId, string sessionId, long startedAtUtcTicks, string appVersion)
+        {
+            return new CrashReport.Data
+            {
+                reportId = reportId,
+                kind = (int)kind,
+                sessionId = sessionId,
+                startedAtUtcTicks = startedAtUtcTicks,
+                detectedAtUtcTicks = DateTime.UtcNow.Ticks,
+                appVersion = appVersion,
+                unityVersion = Application.unityVersion,
+                platform = Application.platform.ToString(),
+                deviceModel = SystemInfo.deviceModel,
+                operatingSystem = SystemInfo.operatingSystem
+            };
         }
 
         //== 세션 로그는 기록 중이라 쓰기 공유를 허용해 열어 복사합니다. File.Copy 는 쓰기 중인 파일을 열지 못할 수 있습니다.

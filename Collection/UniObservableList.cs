@@ -20,14 +20,10 @@ namespace Cocoa.Lib.Collection
     public class UniObservableList<T>
         : IList<T>,
           IReadOnlyList<T>,
-          IUniObservableCollection<T>,
+          IUniObservableList<T>,
           ISerializationCallbackReceiver
     {
         #region Fields
-
-        //== Reset 통지는 담는 내용이 없어 인스턴스를 하나 만들어 계속 공유한다.
-        private static readonly NotifyCollectionChangedEventArgs ResetArgs
-            = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset);
 
         //== 내부 저장소 겸 직렬화 백킹 (모든 빌드 컴파일).
         //== 생성자가 항상 채우므로 필드 초기화자를 두지 않는다. 역직렬화로 null 이 오면 OnAfterDeserialize 가 만든다.
@@ -214,7 +210,7 @@ namespace Cocoa.Lib.Collection
         {
             OnItemsClearing();
             _items.Clear();
-            CollectionChanged?.Invoke(this, ResetArgs);
+            CollectionChanged?.Invoke(this, SerializedBacking.ResetArgs);
         }
 
         #endregion
@@ -419,7 +415,7 @@ namespace Cocoa.Lib.Collection
 
         private void RaiseReset()
         {
-            CollectionChanged?.Invoke(this, ResetArgs);
+            CollectionChanged?.Invoke(this, SerializedBacking.ResetArgs);
         }
 
         #endregion

@@ -23,6 +23,12 @@ namespace Cocoa.Lib.Util
         /// <summary>배열 경로에서 쓸 배열 길이. 0 이면 배열 경로를 쓸 수 없습니다.</summary>
         public static readonly int DenseLength;
 
+        /// <summary>
+        /// 열거값을 그대로 인덱스로 쓰는 배열의 길이(0 이상 정의 값의 최댓값 + 1). DenseLength 와 달리 빈 번호가 많아도 0 이 되지 않습니다.
+        /// 음수 값과 int 범위를 넘는 값은 빼고 셉니다. 정의 값이 모두 음수면 0 입니다.
+        /// </summary>
+        public static readonly int SlotCount;
+
         //== 기저 타입의 바이트 수. 값을 박싱 없이 읽을 때 분기에 씁니다.
         private static readonly int _size;
 
@@ -36,6 +42,40 @@ namespace Cocoa.Lib.Util
             Values = (TEnum[])Enum.GetValues(enumType);
             _size = UnsafeUtility.SizeOf<TEnum>();
             DenseLength = ComputeDenseLength(enumType);
+            SlotCount = ComputeSlotCount();
+        }
+
+        //== 초기화 시점에 한 번만 돈다. 부호 있는 기저 타입의 음수를 0 확장 없이 읽으려고 박싱해 변환한다.
+        private static int ComputeSlotCount()
+        {
+            Type underlying = Enum.GetUnderlyingType(typeof(TEnum));
+            bool isUnsigned = underlying == typeof(byte)
+                || underlying == typeof(ushort)
+                || underlying == typeof(uint)
+                || underlying == typeof(ulong);
+
+            long max = -1;
+            for (int i = 0; i < Values.Length; i++)
+            {
+                object boxed = Values[i];
+                long number;
+                if (isUnsigned)
+                {
+                    ulong unsignedNumber = Convert.ToUInt64(boxed);
+                    number = unsignedNumber >= int.MaxValue ? -1 : (long)unsignedNumber;
+                }
+                else
+                {
+                    number = Convert.ToInt64(boxed);
+                }
+
+                if (number >= 0 && number < int.MaxValue && number > max)
+                {
+                    max = number;
+                }
+            }
+
+            return (int)(max + 1);
         }
 
         //== 초기화 시점에 한 번만 돈다. 박싱과 리플렉션이 있어도 괜찮다.

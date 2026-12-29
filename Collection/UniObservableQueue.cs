@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Collections.Specialized;
 using UnityEngine;
 
 namespace Cocoa.Lib.Collection
@@ -13,34 +12,16 @@ namespace Cocoa.Lib.Collection
     /// </summary>
     [Serializable]
     public class UniObservableQueue<T>
-        : IUniObservableCollection<T>,
-          IReadOnlyCollection<T>,
-          ISerializationCallbackReceiver
+        : UniObservableCollectionBase<T>,
+          IReadOnlyCollection<T>
     {
         #region Fields
 
         private Queue<T> _queue;
 
-        //== Reset 통지는 담는 내용이 없어 인스턴스를 하나 만들어 계속 공유한다.
-        private static readonly NotifyCollectionChangedEventArgs ResetArgs
-            = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset);
-
-        //== 직렬화 백킹 (모든 빌드 컴파일, JsonUtility/Newtonsoft round-trip).
-        //== 런타임에만 쓰는 인스턴스에 빈 리스트를 미리 만들지 않도록 OnBeforeSerialize 에서 필요할 때 만든다.
-        [SerializeField] private List<T> _serialized;
-
         #endregion
 
         #region Events
-
-        //== IUniObservableCollection 계약
-        public event Action<T> ItemAdded;
-        public event Action<T> ItemRemoved;
-
-#pragma warning disable CS0067
-        public event Action<int, T, T> ItemReplaced;
-#pragma warning restore CS0067
-        public event NotifyCollectionChangedEventHandler CollectionChanged;
 
         //== 큐 도메인 별칭 이벤트
 
@@ -210,40 +191,26 @@ namespace Cocoa.Lib.Collection
 
         #endregion
 
-        #region Serialization Callbacks
+        #region Serialization
 
-        /// <summary>
-        /// Unity가 직렬화하기 직전에 호출됩니다.
-        /// 큐 내용을 Inspector 표시용 리스트로 복사합니다 (단방향, 읽기 전용 뷰).
-        /// </summary>
-        /// <summary>직렬화 직전 호출. 큐 내용을 직렬화 백킹 리스트로 복사합니다 (front → back).</summary>
-        public void OnBeforeSerialize()
+        //== 백킹 리스트는 front → back 순서입니다.
+        protected override void WriteSerialized(List<T> serialized)
         {
-            if (_serialized == null)
-            {
-                _serialized = new List<T>();
-            }
-            _serialized.Clear();
             if (_queue == null)
             {
                 return;
             }
-            if (_serialized.Capacity < _queue.Count)
+            if (serialized.Capacity < _queue.Count)
             {
-                _serialized.Capacity = _queue.Count;
+                serialized.Capacity = _queue.Count;
             }
-            //== Queue<T> 열거는 front → back 순서
-            foreach (var item in _queue)
+            foreach (T item in _queue)
             {
-                _serialized.Add(item);
+                serialized.Add(item);
             }
         }
 
-        /// <summary>
-        /// 역직렬화 직후 호출. 백킹 리스트로부터 큐를 재구성합니다 (front → back 순서 보존).
-        /// 내부 큐를 직접 채우므로 로드 시 변경 이벤트는 발화되지 않습니다.
-        /// </summary>
-        public void OnAfterDeserialize()
+        protected override void ReadSerialized(List<T> serialized)
         {
             if (_queue == null)
             {
@@ -253,38 +220,14 @@ namespace Cocoa.Lib.Collection
             {
                 _queue.Clear();
             }
-            if (_serialized != null)
+            if (serialized == null)
             {
-                for (int i = 0; i < _serialized.Count; i++)
-                {
-                    _queue.Enqueue(_serialized[i]);
-                }
+                return;
             }
-        }
-
-        #endregion
-
-        #region Private Helpers
-
-        private void RaiseAdded(T item)
-        {
-            ItemAdded?.Invoke(item);
-            CollectionChanged?.Invoke(this,
-                new NotifyCollectionChangedEventArgs(
-                    NotifyCollectionChangedAction.Add, item));
-        }
-
-        private void RaiseRemoved(T item)
-        {
-            ItemRemoved?.Invoke(item);
-            CollectionChanged?.Invoke(this,
-                new NotifyCollectionChangedEventArgs(
-                    NotifyCollectionChangedAction.Remove, item));
-        }
-
-        private void RaiseReset()
-        {
-            CollectionChanged?.Invoke(this, ResetArgs);
+            for (int i = 0; i < serialized.Count; i++)
+            {
+                _queue.Enqueue(serialized[i]);
+            }
         }
 
         #endregion

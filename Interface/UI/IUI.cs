@@ -13,12 +13,4 @@ namespace Cocoa.Lib.UI
 
         void Hide();
     }
-
-    /// <summary>
-    /// 버튼형 UI 입니다. 표시와 숨김에 더해 콜백 등록 단계를 가집니다.
-    /// </summary>
-    public interface IUIButton : IUI
-    {
-        void RegisterButtonCallbacks();
-    }
 }

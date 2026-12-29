@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Collections.Specialized;
 using UnityEngine;
 
 namespace Cocoa.Lib.Collection
@@ -14,34 +13,16 @@ namespace Cocoa.Lib.Collection
     /// </summary>
     [Serializable]
     public class UniObservableStack<T>
-        : IUniObservableCollection<T>,
-          IReadOnlyCollection<T>,
-          ISerializationCallbackReceiver
+        : UniObservableCollectionBase<T>,
+          IReadOnlyCollection<T>
     {
         #region Fields
 
         private Stack<T> _stack;
 
-        //== Reset 통지는 담는 내용이 없어 인스턴스를 하나 만들어 계속 공유한다.
-        private static readonly NotifyCollectionChangedEventArgs ResetArgs
-            = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset);
-
-        //== 직렬화 백킹 (모든 빌드 컴파일, JsonUtility/Newtonsoft round-trip). top → bottom 순서로 저장.
-        //== 런타임에만 쓰는 인스턴스에 빈 리스트를 미리 만들지 않도록 OnBeforeSerialize 에서 필요할 때 만든다.
-        [SerializeField] private List<T> _serialized;
-
         #endregion
 
         #region Events
-
-        //== IUniObservableCollection 계약
-        public event Action<T> ItemAdded;
-        public event Action<T> ItemRemoved;
-
-#pragma warning disable CS0067
-        public event Action<int, T, T> ItemReplaced;
-#pragma warning restore CS0067
-        public event NotifyCollectionChangedEventHandler CollectionChanged;
 
         //== 스택 도메인 별칭 이벤트
 
@@ -213,40 +194,27 @@ namespace Cocoa.Lib.Collection
 
         #endregion
 
-        #region Serialization Callbacks
+        #region Serialization
 
-        /// <summary>
-        /// Unity가 직렬화하기 직전에 호출됩니다.
-        /// 스택 내용을 Inspector 표시용 리스트로 복사합니다 (top → bottom 순서, 단방향).
-        /// </summary>
-        public void OnBeforeSerialize()
+        //== 백킹 리스트는 top → bottom 순서입니다(Stack<T> 열거 순서).
+        protected override void WriteSerialized(List<T> serialized)
         {
-            if (_serialized == null)
-            {
-                _serialized = new List<T>();
-            }
-            _serialized.Clear();
             if (_stack == null)
             {
                 return;
             }
-            if (_serialized.Capacity < _stack.Count)
+            if (serialized.Capacity < _stack.Count)
             {
-                _serialized.Capacity = _stack.Count;
+                serialized.Capacity = _stack.Count;
             }
-            //== Stack<T>.GetEnumerator()는 top → bottom 순서
-            foreach (var item in _stack)
+            foreach (T item in _stack)
             {
-                _serialized.Add(item);
+                serialized.Add(item);
             }
         }
 
-        /// <summary>
-        /// 역직렬화 직후 호출. 백킹 리스트(top → bottom)로부터 스택을 재구성합니다.
-        /// 원래 top 이 top 으로 복원되도록 역순(bottom → top)으로 push 합니다.
-        /// 내부 스택을 직접 채우므로 로드 시 변경 이벤트는 발화되지 않습니다.
-        /// </summary>
-        public void OnAfterDeserialize()
+        //== 원래 top 이 top 으로 복원되도록 bottom(마지막)부터 push 합니다.
+        protected override void ReadSerialized(List<T> serialized)
         {
             if (_stack == null)
             {
@@ -256,39 +224,14 @@ namespace Cocoa.Lib.Collection
             {
                 _stack.Clear();
             }
-            if (_serialized != null)
+            if (serialized == null)
             {
-                //== _serialized 는 top → bottom. bottom(마지막)부터 push 해야 top 이 top 으로 복원됨
-                for (int i = _serialized.Count - 1; i >= 0; i--)
-                {
-                    _stack.Push(_serialized[i]);
-                }
+                return;
             }
-        }
-
-        #endregion
-
-        #region Private Helpers
-
-        private void RaiseAdded(T item)
-        {
-            ItemAdded?.Invoke(item);
-            CollectionChanged?.Invoke(this,
-                new NotifyCollectionChangedEventArgs(
-                    NotifyCollectionChangedAction.Add, item));
-        }
-
-        private void RaiseRemoved(T item)
-        {
-            ItemRemoved?.Invoke(item);
-            CollectionChanged?.Invoke(this,
-                new NotifyCollectionChangedEventArgs(
-                    NotifyCollectionChangedAction.Remove, item));
-        }
-
-        private void RaiseReset()
-        {
-            CollectionChanged?.Invoke(this, ResetArgs);
+            for (int i = serialized.Count - 1; i >= 0; i--)
+            {
+                _stack.Push(serialized[i]);
+            }
         }
 
         #endregion

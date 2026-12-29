@@ -92,7 +92,7 @@ namespace Cocoa.Lib.Sound
 
         #region Static
 
-        private static readonly int _channelCount = Enum.GetValues(typeof(SoundChannel)).Length;
+        private static readonly int _channelCount = EnumIndex<SoundChannel>.SlotCount;
 
         private static SoundManager _defaultInstance;
 

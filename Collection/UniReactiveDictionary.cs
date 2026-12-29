@@ -118,19 +118,10 @@ namespace Cocoa.Lib.Collection
 
         protected override void OnEntriesClearing()
         {
-            //== 모든 값의 구독 해제
-            if (_valueToKeys == null)
+            if (_valueToKeys != null)
             {
-                return;
+                UnsubscribeAll();
             }
-            foreach (var value in _valueToKeys.Keys)
-            {
-                if (value != null)
-                {
-                    value.PropertyChanged -= OnValuePropertyChanged;
-                }
-            }
-            _valueToKeys.Clear();
         }
 
         //== 역직렬화로 로드된 항목들에 다시 구독.
@@ -146,14 +137,7 @@ namespace Cocoa.Lib.Collection
             }
             else
             {
-                foreach (var value in _valueToKeys.Keys)
-                {
-                    if (value != null)
-                    {
-                        value.PropertyChanged -= OnValuePropertyChanged;
-                    }
-                }
-                _valueToKeys.Clear();
+                UnsubscribeAll();
             }
 
             //== 로드된 모든 항목 재구독
@@ -166,6 +150,19 @@ namespace Cocoa.Lib.Collection
         #endregion
 
         #region Private Helpers
+
+        //== 모든 값의 구독을 해제하고 역참조를 비웁니다. _valueToKeys 가 있을 때만 부릅니다.
+        private void UnsubscribeAll()
+        {
+            foreach (var value in _valueToKeys.Keys)
+            {
+                if (value != null)
+                {
+                    value.PropertyChanged -= OnValuePropertyChanged;
+                }
+            }
+            _valueToKeys.Clear();
+        }
 
         private void SetupReactive()
         {

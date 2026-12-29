@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.Pool;
 
 using Cocoa.Lib.Collection;
 using Cocoa.Lib.Common;
@@ -16,6 +15,13 @@ namespace Cocoa.Lib.Util
     [System.Serializable]
     public class Factory<T> where T : FactoryObject
     {
+        #region Static Fields
+
+        //== 오류마다 태그 문자열을 다시 만들지 않도록 타입별로 한 번만 만듭니다.
+        private static readonly string LogTag = $"[Factory<{typeof(T).Name}>]";
+
+        #endregion
+
         #region Fields
 
         [SerializeField] private List<T> _innerDatas = new();
@@ -79,19 +85,19 @@ namespace Cocoa.Lib.Util
                 T fObject = _innerDatas[i];
                 if (fObject == null)
                 {
-                    Log.Error($"[Factory<{typeof(T).Name}>] _innerDatas[{i}] is null");
+                    Log.Error($"{LogTag} _innerDatas[{i}] is null");
                     continue;
                 }
 
                 if (string.IsNullOrEmpty(fObject.ID))
                 {
-                    Log.Error($"[Factory<{typeof(T).Name}>] _innerDatas[{i}] has empty ID");
+                    Log.Error($"{LogTag} _innerDatas[{i}] has empty ID");
                     continue;
                 }
 
                 if (_database.ContainsKey(fObject.ID))
                 {
-                    Log.Error($"[Factory<{typeof(T).Name}>] Duplicate ID '{fObject.ID}' at index {i}");
+                    Log.Error($"{LogTag} Duplicate ID '{fObject.ID}' at index {i}");
                     continue;
                 }
 
@@ -133,7 +139,7 @@ namespace Cocoa.Lib.Util
         {
             if (data == null || string.IsNullOrEmpty(data.ID))
             {
-                Log.Error($"[Factory<{typeof(T).Name}>] InsertNewData: invalid data");
+                Log.Error($"{LogTag} InsertNewData: invalid data");
                 return;
             }
 
@@ -243,7 +249,7 @@ namespace Cocoa.Lib.Util
 
             if (!_database.TryGetValue(id, out T prefab))
             {
-                Log.Error($"[Factory<{typeof(T).Name}>] Preload: unregistered ID '{id}'");
+                Log.Error($"{LogTag} Preload: unregistered ID '{id}'");
                 return;
             }
 
@@ -316,7 +322,7 @@ namespace Cocoa.Lib.Util
                 }
                 else
                 {
-                    Log.Error($"[Factory<{typeof(T).Name}>] EnsureCount: '{id}' is not of type {typeof(TItem).Name}");
+                    Log.Error($"{LogTag} EnsureCount: '{id}' is not of type {typeof(TItem).Name}");
                     instance.Return();
                     return;
                 }
@@ -403,14 +409,14 @@ namespace Cocoa.Lib.Util
             //== 프리팹은 항목이 함께 들고 있으므로 사전은 한 번만 찾습니다.
             if (!_pool.TryGetValue(id, out PoolEntry entry))
             {
-                Log.Error($"[Factory<{typeof(T).Name}>] {caller}: unregistered ID '{id}'");
+                Log.Error($"{LogTag} {caller}: unregistered ID '{id}'");
                 return null;
             }
 
             T prefab = entry.Prefab;
             if (ReferenceEquals(prefab, null))
             {
-                Log.Error($"[Factory<{typeof(T).Name}>] {caller}: prefab missing for ID '{id}'");
+                Log.Error($"{LogTag} {caller}: prefab missing for ID '{id}'");
                 return null;
             }
 
@@ -480,7 +486,7 @@ namespace Cocoa.Lib.Util
             T typed = data as T;
             if (typed == null)
             {
-                Log.Error($"[Factory<{typeof(T).Name}>] ReturnMethod: data is not of type {typeof(T).Name}");
+                Log.Error($"{LogTag} ReturnMethod: data is not of type {typeof(T).Name}");
                 return;
             }
 
@@ -619,51 +625,6 @@ namespace Cocoa.Lib.Util
         {
             EnsureInitialized();
             return _database.ContainsKey(id);
-        }
-
-        public bool IsExist(string id)
-        {
-            EnsureInitialized();
-            return _database.ContainsKey(id);
-        }
-
-        public (List<string> ids, System.Action UseEndCallback) GetIDs(System.Type type)
-        {
-            EnsureInitialized();
-
-            List<string> ids = ListPool<string>.Get();
-
-            for (int i = 0; i < _innerDatas.Count; i++)
-            {
-                T ui = _innerDatas[i];
-                if (ui != null && ui.GetType() == type)
-                {
-                    ids.Add(ui.ID);
-                }
-            }
-
-            return (ids, () => ListPool<string>.Release(ids));
-        }
-
-        //== 에디터 전용 진단. 호출 자체가 빌드에서 제거됩니다.
-        [System.Diagnostics.Conditional("UNITY_EDITOR")]
-        public void DuplicateCheck()
-        {
-            HashSet<string> seen = new HashSet<string>();
-            for (int i = 0; i < _innerDatas.Count; i++)
-            {
-                T data = _innerDatas[i];
-                if (data == null)
-                {
-                    Log.Warning($"[Factory<{typeof(T).Name}>] Index {i}: null data");
-                    continue;
-                }
-
-                if (!seen.Add(data.ID))
-                {
-                    Log.Warning($"[Factory<{typeof(T).Name}>] Duplicate ID '{data.ID}' at index {i}");
-                }
-            }
         }
 
         #endregion

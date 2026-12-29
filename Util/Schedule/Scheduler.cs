@@ -255,7 +255,9 @@ namespace Cocoa.Lib.Util
             bool isRealTime = false,
             bool fireImmediately = false)
         {
-            return RegisterIntervalInternal(null, false, delay, count, onTick, onCompleted, isRealTime, fireImmediately);
+            return ValidateInterval(delay, count, onTick != null)
+                ? Register(null, false, delay, count, onTick, onCompleted, isRealTime, fireImmediately)
+                : ScheduleHandle.None;
         }
 
         /// <summary>
@@ -270,13 +272,9 @@ namespace Cocoa.Lib.Util
             bool isRealTime = false,
             bool fireImmediately = false)
         {
-            if (owner == null)
-            {
-                Log.Error("[Scheduler] RegisterIntervalFor: owner 가 null 입니다.");
-                return ScheduleHandle.None;
-            }
-
-            return RegisterIntervalInternal(owner, true, delay, count, onTick, onCompleted, isRealTime, fireImmediately);
+            return ValidateOwner(owner, nameof(RegisterIntervalFor)) && ValidateInterval(delay, count, onTick != null)
+                ? Register(owner, true, delay, count, onTick, onCompleted, isRealTime, fireImmediately)
+                : ScheduleHandle.None;
         }
 
         #endregion
@@ -304,7 +302,9 @@ namespace Cocoa.Lib.Util
             bool isRealTime = false,
             bool fireImmediately = false)
         {
-            return RegisterOverDurationInternal(null, false, duration, count, onTick, onCompleted, isRealTime, fireImmediately);
+            return ValidateOverDuration(duration, count, fireImmediately, onTick != null, out float interval)
+                ? Register(null, false, interval, count, onTick, onCompleted, isRealTime, fireImmediately)
+                : ScheduleHandle.None;
         }
 
         /// <summary>
@@ -319,13 +319,9 @@ namespace Cocoa.Lib.Util
             bool isRealTime = false,
             bool fireImmediately = false)
         {
-            if (owner == null)
-            {
-                Log.Error("[Scheduler] RegisterOverDurationFor: owner 가 null 입니다.");
-                return ScheduleHandle.None;
-            }
-
-            return RegisterOverDurationInternal(owner, true, duration, count, onTick, onCompleted, isRealTime, fireImmediately);
+            return ValidateOwner(owner, nameof(RegisterOverDurationFor)) && ValidateOverDuration(duration, count, fireImmediately, onTick != null, out float interval)
+                ? Register(owner, true, interval, count, onTick, onCompleted, isRealTime, fireImmediately)
+                : ScheduleHandle.None;
         }
 
         #endregion
@@ -340,7 +336,9 @@ namespace Cocoa.Lib.Util
         /// <param name="isRealTime">true 면 unscaledDeltaTime 을 사용하고 PauseAll 에서 면제됩니다.</param>
         public ScheduleHandle ScheduleOnce(float delay, Action onComplete, bool isRealTime = false)
         {
-            return ScheduleOnceInternal(null, false, delay, onComplete, isRealTime);
+            return ValidateOnce(delay, onComplete != null)
+                ? Register(null, false, delay, 1, null, onComplete, isRealTime, false)
+                : ScheduleHandle.None;
         }
 
         /// <summary>
@@ -348,13 +346,9 @@ namespace Cocoa.Lib.Util
         /// </summary>
         public ScheduleHandle ScheduleOnceFor(MonoBehaviour owner, float delay, Action onComplete, bool isRealTime = false)
         {
-            if (owner == null)
-            {
-                Log.Error("[Scheduler] ScheduleOnceFor: owner 가 null 입니다.");
-                return ScheduleHandle.None;
-            }
-
-            return ScheduleOnceInternal(owner, true, delay, onComplete, isRealTime);
+            return ValidateOwner(owner, nameof(ScheduleOnceFor)) && ValidateOnce(delay, onComplete != null)
+                ? Register(owner, true, delay, 1, null, onComplete, isRealTime, false)
+                : ScheduleHandle.None;
         }
 
         #endregion
@@ -377,7 +371,9 @@ namespace Cocoa.Lib.Util
             bool isRealTime = false,
             bool fireImmediately = false)
         {
-            return RegisterIntervalStateInternal(null, false, delay, count, state, onTick, onCompleted, isRealTime, fireImmediately);
+            return ValidateInterval(delay, count, onTick != null)
+                ? RegisterState(null, false, delay, count, state, onTick, onCompleted, isRealTime, fireImmediately)
+                : ScheduleHandle.None;
         }
 
         /// <summary>owner 의 수명에 묶인, 상태를 함께 넘기는 Interval 스케줄입니다.</summary>
@@ -391,13 +387,9 @@ namespace Cocoa.Lib.Util
             bool isRealTime = false,
             bool fireImmediately = false)
         {
-            if (owner == null)
-            {
-                Log.Error("[Scheduler] RegisterIntervalForWithState: owner 가 null 입니다.");
-                return ScheduleHandle.None;
-            }
-
-            return RegisterIntervalStateInternal(owner, true, delay, count, state, onTick, onCompleted, isRealTime, fireImmediately);
+            return ValidateOwner(owner, nameof(RegisterIntervalForWithState)) && ValidateInterval(delay, count, onTick != null)
+                ? RegisterState(owner, true, delay, count, state, onTick, onCompleted, isRealTime, fireImmediately)
+                : ScheduleHandle.None;
         }
 
         /// <summary>RegisterOverDuration 의 상태 전달 버전입니다.</summary>
@@ -410,7 +402,9 @@ namespace Cocoa.Lib.Util
             bool isRealTime = false,
             bool fireImmediately = false)
         {
-            return RegisterOverDurationStateInternal(null, false, duration, count, state, onTick, onCompleted, isRealTime, fireImmediately);
+            return ValidateOverDuration(duration, count, fireImmediately, onTick != null, out float interval)
+                ? RegisterState(null, false, interval, count, state, onTick, onCompleted, isRealTime, fireImmediately)
+                : ScheduleHandle.None;
         }
 
         /// <summary>owner 의 수명에 묶인, 상태를 함께 넘기는 Duration 스케줄입니다.</summary>
@@ -424,13 +418,9 @@ namespace Cocoa.Lib.Util
             bool isRealTime = false,
             bool fireImmediately = false)
         {
-            if (owner == null)
-            {
-                Log.Error("[Scheduler] RegisterOverDurationForWithState: owner 가 null 입니다.");
-                return ScheduleHandle.None;
-            }
-
-            return RegisterOverDurationStateInternal(owner, true, duration, count, state, onTick, onCompleted, isRealTime, fireImmediately);
+            return ValidateOwner(owner, nameof(RegisterOverDurationForWithState)) && ValidateOverDuration(duration, count, fireImmediately, onTick != null, out float interval)
+                ? RegisterState(owner, true, interval, count, state, onTick, onCompleted, isRealTime, fireImmediately)
+                : ScheduleHandle.None;
         }
 
         /// <summary>ScheduleOnce 의 상태 전달 버전입니다.</summary>
@@ -438,19 +428,17 @@ namespace Cocoa.Lib.Util
         /// <param name="onComplete">delay 후 호출할 콜백.</param>
         public ScheduleHandle ScheduleOnceWithState<TState>(float delay, TState state, Action<TState> onComplete, bool isRealTime = false)
         {
-            return ScheduleOnceStateInternal(null, false, delay, state, onComplete, isRealTime);
+            return ValidateOnce(delay, onComplete != null)
+                ? RegisterState<TState>(null, false, delay, 1, state, null, onComplete, isRealTime, false)
+                : ScheduleHandle.None;
         }
 
         /// <summary>owner 의 수명에 묶인, 상태를 함께 넘기는 1회 스케줄입니다.</summary>
         public ScheduleHandle ScheduleOnceForWithState<TState>(MonoBehaviour owner, float delay, TState state, Action<TState> onComplete, bool isRealTime = false)
         {
-            if (owner == null)
-            {
-                Log.Error("[Scheduler] ScheduleOnceForWithState: owner 가 null 입니다.");
-                return ScheduleHandle.None;
-            }
-
-            return ScheduleOnceStateInternal(owner, true, delay, state, onComplete, isRealTime);
+            return ValidateOwner(owner, nameof(ScheduleOnceForWithState)) && ValidateOnce(delay, onComplete != null)
+                ? RegisterState<TState>(owner, true, delay, 1, state, null, onComplete, isRealTime, false)
+                : ScheduleHandle.None;
         }
 
         #endregion
@@ -613,69 +601,17 @@ namespace Cocoa.Lib.Util
 
         #region Private Helpers - Registration
 
-        private ScheduleHandle RegisterIntervalInternal(
+        //== 검증을 마친 값으로 스케줄을 빌려 올립니다. 1회 스케줄은 onTick 없이 완료 콜백 자리에 그대로 넘깁니다(감싸면 호출마다 람다가 할당됩니다).
+        private ScheduleHandle Register(
             MonoBehaviour owner,
             bool trackOwner,
-            float delay,
+            float interval,
             int count,
             Action<TickInfo> onTick,
             Action onCompleted,
             bool isRealTime,
             bool fireImmediately)
         {
-            if (!ValidateInterval(delay, count, onTick != null))
-            {
-                return ScheduleHandle.None;
-            }
-
-            Schedule schedule = RentSchedule();
-            Activate(schedule, delay, count, isRealTime, fireImmediately, owner, trackOwner);
-            schedule.TickHandler = onTick;
-            schedule.CompletedHandler = onCompleted;
-
-            return new ScheduleHandle(this, schedule.Id);
-        }
-
-        private ScheduleHandle RegisterIntervalStateInternal<TState>(
-            MonoBehaviour owner,
-            bool trackOwner,
-            float delay,
-            int count,
-            TState state,
-            Action<TickInfo, TState> onTick,
-            Action<TState> onCompleted,
-            bool isRealTime,
-            bool fireImmediately)
-        {
-            if (!ValidateInterval(delay, count, onTick != null))
-            {
-                return ScheduleHandle.None;
-            }
-
-            StateSchedule<TState> schedule = StateSchedule<TState>.Rent();
-            Activate(schedule, delay, count, isRealTime, fireImmediately, owner, trackOwner);
-            schedule.State = state;
-            schedule.StateTickHandler = onTick;
-            schedule.StateCompletedHandler = onCompleted;
-
-            return new ScheduleHandle(this, schedule.Id);
-        }
-
-        private ScheduleHandle RegisterOverDurationInternal(
-            MonoBehaviour owner,
-            bool trackOwner,
-            float duration,
-            int count,
-            Action<TickInfo> onTick,
-            Action onCompleted,
-            bool isRealTime,
-            bool fireImmediately)
-        {
-            if (!ValidateOverDuration(duration, count, fireImmediately, onTick != null, out float interval))
-            {
-                return ScheduleHandle.None;
-            }
-
             Schedule schedule = RentSchedule();
             Activate(schedule, interval, count, isRealTime, fireImmediately, owner, trackOwner);
             schedule.TickHandler = onTick;
@@ -684,10 +620,10 @@ namespace Cocoa.Lib.Util
             return new ScheduleHandle(this, schedule.Id);
         }
 
-        private ScheduleHandle RegisterOverDurationStateInternal<TState>(
+        private ScheduleHandle RegisterState<TState>(
             MonoBehaviour owner,
             bool trackOwner,
-            float duration,
+            float interval,
             int count,
             TState state,
             Action<TickInfo, TState> onTick,
@@ -695,11 +631,6 @@ namespace Cocoa.Lib.Util
             bool isRealTime,
             bool fireImmediately)
         {
-            if (!ValidateOverDuration(duration, count, fireImmediately, onTick != null, out float interval))
-            {
-                return ScheduleHandle.None;
-            }
-
             StateSchedule<TState> schedule = StateSchedule<TState>.Rent();
             Activate(schedule, interval, count, isRealTime, fireImmediately, owner, trackOwner);
             schedule.State = state;
@@ -709,46 +640,15 @@ namespace Cocoa.Lib.Util
             return new ScheduleHandle(this, schedule.Id);
         }
 
-        private ScheduleHandle ScheduleOnceInternal(
-            MonoBehaviour owner,
-            bool trackOwner,
-            float delay,
-            Action onComplete,
-            bool isRealTime)
+        private static bool ValidateOwner(MonoBehaviour owner, string caller)
         {
-            if (!ValidateOnce(delay, onComplete != null))
+            if (owner != null)
             {
-                return ScheduleHandle.None;
+                return true;
             }
 
-            //== onComplete 를 tick 이 아니라 완료 콜백 자리에 그대로 넘깁니다.
-            //== tick 으로 감싸면 호출마다 람다가 새로 할당되는데, 1회 호출에는 그럴 이유가 없습니다.
-            Schedule schedule = RentSchedule();
-            Activate(schedule, delay, 1, isRealTime, false, owner, trackOwner);
-            schedule.CompletedHandler = onComplete;
-
-            return new ScheduleHandle(this, schedule.Id);
-        }
-
-        private ScheduleHandle ScheduleOnceStateInternal<TState>(
-            MonoBehaviour owner,
-            bool trackOwner,
-            float delay,
-            TState state,
-            Action<TState> onComplete,
-            bool isRealTime)
-        {
-            if (!ValidateOnce(delay, onComplete != null))
-            {
-                return ScheduleHandle.None;
-            }
-
-            StateSchedule<TState> schedule = StateSchedule<TState>.Rent();
-            Activate(schedule, delay, 1, isRealTime, false, owner, trackOwner);
-            schedule.State = state;
-            schedule.StateCompletedHandler = onComplete;
-
-            return new ScheduleHandle(this, schedule.Id);
+            Log.Error($"[Scheduler] {caller}: owner 가 null 입니다.");
+            return false;
         }
 
         private static bool ValidateInterval(float delay, int count, bool hasTick)

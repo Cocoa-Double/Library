@@ -21,10 +21,6 @@ namespace Cocoa.Lib.Collection
     {
         #region Fields
 
-        //== Reset 통지는 담는 내용이 없어 인스턴스를 하나 만들어 계속 공유한다.
-        private static readonly NotifyCollectionChangedEventArgs ResetArgs
-            = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset);
-
         private Dictionary<TKey, TValue> _entries;
         private IEqualityComparer<TValue> _valueComparer = EqualityComparer<TValue>.Default;
 
@@ -37,7 +33,7 @@ namespace Cocoa.Lib.Collection
 
         #region Events
 
-        //== IUniObservableCollection<UniPair> 계약
+        //== IUniObservableCollection<UniPair> 계약. ItemReplaced 는 값이 바뀔 때 발화합니다.
         public event Action<UniPair<TKey, TValue>> ItemAdded;
         public event Action<UniPair<TKey, TValue>> ItemRemoved;
         public event Action<int, UniPair<TKey, TValue>, UniPair<TKey, TValue>> ItemReplaced;
@@ -502,26 +498,7 @@ namespace Cocoa.Lib.Collection
         /// </summary>
         public void OnBeforeSerialize()
         {
-            if (_serialized == null)
-            {
-                _serialized = new List<UniPair<TKey, TValue>>();
-            }
-            if (_entries == null)
-            {
-                _serialized.Clear();
-                return;
-            }
-            if (_serialized.Capacity < _entries.Count)
-            {
-                _serialized.Capacity = _entries.Count;
-            }
-            int index = 0;
-            foreach (var kvp in _entries)
-            {
-                UniPairListUtility.Write(_serialized, index, kvp.Key, kvp.Value);
-                index++;
-            }
-            UniPairListUtility.TrimTo(_serialized, index);
+            SerializedBacking.WriteDictionary(ref _serialized, _entries);
         }
 
         /// <summary>
@@ -535,26 +512,8 @@ namespace Cocoa.Lib.Collection
             {
                 _valueComparer = EqualityComparer<TValue>.Default;
             }
-            if (_entries == null)
-            {
-                _entries = new Dictionary<TKey, TValue>();
-            }
-            else
-            {
-                _entries.Clear();
-            }
-            if (_serialized != null)
-            {
-                for (int i = 0; i < _serialized.Count; i++)
-                {
-                    var pair = _serialized[i];
-                    if (pair == null)
-                    {
-                        continue;
-                    }
-                    _entries[pair.key] = pair.value;
-                }
-            }
+            SerializedBacking.ReadDictionary(ref _entries, _serialized);
+
             //== 파생 클래스(UniReactiveDictionary 등)가 로드된 항목에 재구독할 수 있도록 통지
             OnAfterDeserializeRebuilt();
         }
@@ -653,7 +612,7 @@ namespace Cocoa.Lib.Collection
 
         private void RaiseReset()
         {
-            CollectionChanged?.Invoke(this, ResetArgs);
+            CollectionChanged?.Invoke(this, SerializedBacking.ResetArgs);
         }
 
         #endregion

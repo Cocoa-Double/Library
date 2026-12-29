@@ -295,23 +295,7 @@ namespace Cocoa.Lib.Collection
         /// <summary>직렬화 직전 호출. 집합 내용을 직렬화 백킹 리스트로 복사합니다.</summary>
         public void OnBeforeSerialize()
         {
-            if (_serialized == null)
-            {
-                _serialized = new List<T>();
-            }
-            _serialized.Clear();
-            if (_entries == null)
-            {
-                return;
-            }
-            if (_serialized.Capacity < _entries.Count)
-            {
-                _serialized.Capacity = _entries.Count;
-            }
-            foreach (var item in _entries)
-            {
-                _serialized.Add(item);
-            }
+            SerializedBacking.WriteSet(ref _serialized, _entries);
         }
 
         /// <summary>
@@ -320,22 +304,7 @@ namespace Cocoa.Lib.Collection
         /// </summary>
         public void OnAfterDeserialize()
         {
-            if (_entries == null)
-            {
-                _entries = new HashSet<T>();
-            }
-            else
-            {
-                _entries.Clear();
-            }
-            if (_serialized == null)
-            {
-                return;
-            }
-            for (int i = 0; i < _serialized.Count; i++)
-            {
-                _entries.Add(_serialized[i]);
-            }
+            SerializedBacking.ReadSet(ref _entries, _serialized);
         }
 
         #endregion

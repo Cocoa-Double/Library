@@ -351,7 +351,7 @@ namespace Cocoa.Lib.Util
                 return false;
             }
 
-            if (!_factory.IsExist(id))
+            if (!_factory.CanCreate(id))
             {
                 Log.Error($"[FactoryLoader<{typeof(T).Name}>] '{key}' 를 로드했지만 Factory 에 ID '{id}' 가 없습니다. 프리팹의 FactoryObject.ID 를 확인하세요.");
                 return false;
@@ -364,7 +364,7 @@ namespace Cocoa.Lib.Util
                 await _factory.Preload(id, preloadCount, objectsPerYield);
 
                 //== Preload 도중 해제되면 Preload 는 조용히 멈추므로, 끝난 뒤 등록이 그대로인지 다시 확인합니다.
-                if (!HasLoadedKey(key) || !_factory.IsExist(id))
+                if (!HasLoadedKey(key) || !_factory.CanCreate(id))
                 {
                     return false;
                 }
@@ -521,7 +521,7 @@ namespace Cocoa.Lib.Util
                 return false;
             }
 
-            if (_factory.IsExist(data.ID))
+            if (_factory.CanCreate(data.ID))
             {
                 Log.Warning($"[FactoryLoader<{typeof(T).Name}>] Factory 에 ID '{data.ID}' 가 이미 있어 '{source}' 의 '{prefab.name}' 을 등록하지 않습니다.");
                 return false;

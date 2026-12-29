@@ -21,7 +21,7 @@ namespace Cocoa.Lib.Util
     /// <summary>
     /// 로그 레벨.
     /// </summary>
-    public enum LogLevel
+    internal enum LogLevel
     {
         Info = 0,
         Warning,

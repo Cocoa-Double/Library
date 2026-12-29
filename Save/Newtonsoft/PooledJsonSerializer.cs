@@ -5,6 +5,8 @@ using System.Text;
 
 using Newtonsoft.Json;
 
+using Cocoa.Lib.Util;
+
 namespace Cocoa.Lib.Save
 {
     /// <summary>
@@ -34,9 +36,6 @@ namespace Cocoa.Lib.Save
 
         [ThreadStatic] private static PooledJsonSerializer _default;
 
-        //== 앞에 BOM 이 붙으면 JSON 으로 읽지 못하는 서버가 있어 BOM 없는 인코딩을 씁니다.
-        private static readonly UTF8Encoding _utf8NoBom = new UTF8Encoding(false);
-
         #endregion
 
         #region Static Properties
@@ -65,20 +64,11 @@ namespace Cocoa.Lib.Save
 
         /// <param name="settings">
         /// 직렬화 설정. null 이면 NewtonsoftSerializer.CreateDefaultSettings 를 써서 NewtonsoftSerializer 와 같은 결과를 냅니다.
-        /// ContractResolver 가 비어 있으면 UnitySerializationContractResolver 를 채워 넣습니다.
+        /// ContractResolver 가 비어 있으면 UnitySerializationContractResolver 를 채워 넣습니다. JsonSerializer 는 NewtonsoftSerializer 와 같은 규칙(JsonConvert.DefaultSettings 위에 덮기, CheckAdditionalContent 켬)으로 만듭니다.
         /// </param>
         public PooledJsonSerializer(JsonSerializerSettings settings = null)
         {
-            if (settings == null)
-            {
-                settings = NewtonsoftSerializer.CreateDefaultSettings();
-            }
-            else if (settings.ContractResolver == null)
-            {
-                settings.ContractResolver = UnitySerializationContractResolver.Instance;
-            }
-
-            _serializer = JsonSerializer.Create(settings);
+            _serializer = NewtonsoftSerializer.CreateSerializer(NewtonsoftSerializer.PrepareSettings(settings));
             _stringBuilder = new StringBuilder(InitialBufferCapacity);
             _byteStream = new MemoryStream(InitialBufferCapacity);
         }
@@ -130,7 +120,7 @@ namespace Cocoa.Lib.Save
             }
 
             //== 작성기는 작은 객체라 호출마다 만들고, 비용이 큰 버퍼와 계약 캐시만 재사용합니다.
-            StreamWriter streamWriter = new StreamWriter(destination, _utf8NoBom, StreamWriterBufferSize, true);
+            StreamWriter streamWriter = new StreamWriter(destination, AtomicFile.Utf8NoBom, StreamWriterBufferSize, true);
             JsonTextWriter jsonWriter = new JsonTextWriter(streamWriter);
             _serializer.Serialize(jsonWriter, value, typeof(T));
             jsonWriter.Flush();
@@ -157,7 +147,7 @@ namespace Cocoa.Lib.Save
             if (_byteWriter == null)
             {
                 //== BOM 없는 인코딩이라 스트림 앞에 BOM 이 붙지 않습니다.
-                _byteWriter = new StreamWriter(_byteStream, _utf8NoBom, StreamWriterBufferSize, true);
+                _byteWriter = new StreamWriter(_byteStream, AtomicFile.Utf8NoBom, StreamWriterBufferSize, true);
             }
 
             //== 앞선 호출이 예외로 끊겨 작성기 버퍼에 남은 조각이 있으면 먼저 내보낸 뒤 스트림을 비웁니다.

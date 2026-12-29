@@ -23,7 +23,7 @@ namespace Cocoa.Lib.UI
         private static readonly UILayer[] _priorityOrder = BuildPriorityOrder();
 
         //== 열거값을 배열 인덱스로 쓰기 위한 슬롯 수. 최대 열거값 + 1 입니다.
-        private static readonly int _layerSlotCount = BuildLayerSlotCount();
+        private static readonly int _layerSlotCount = EnumIndex<UILayer>.SlotCount;
 
         /// <summary>라이브러리가 제공하는 공용 스택입니다.</summary>
         public static UIStack Default { get; } = new UIStack();
@@ -350,28 +350,10 @@ namespace Cocoa.Lib.UI
 
         private static UILayer[] BuildPriorityOrder()
         {
-            UILayer[] values = (UILayer[])Enum.GetValues(typeof(UILayer));
+            UILayer[] values = (UILayer[])EnumIndex<UILayer>.Values.Clone();
             Array.Sort(values, (a, b) => ((int)b).CompareTo((int)a));
 
             return values;
-        }
-
-        //== 다른 정적 필드를 읽지 않습니다. 읽으면 선언 순서에 따라 초기화되지 않은 값을 보게 됩니다.
-        private static int BuildLayerSlotCount()
-        {
-            UILayer[] values = (UILayer[])Enum.GetValues(typeof(UILayer));
-
-            int max = 0;
-            for (int i = 0; i < values.Length; i++)
-            {
-                int value = (int)values[i];
-                if (value > max)
-                {
-                    max = value;
-                }
-            }
-
-            return max + 1;
         }
 
         //== 정의되지 않은 열거값이 캐스팅으로 들어올 수 있어 범위를 확인합니다.

@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Collections.Specialized;
 using UnityEngine;
 
 namespace Cocoa.Lib.Collection
@@ -13,37 +12,13 @@ namespace Cocoa.Lib.Collection
     /// </summary>
     [Serializable]
     public class UniObservableHashSet<T>
-        : ISet<T>,
-          IReadOnlyCollection<T>,
-          IUniObservableCollection<T>,
-          ISerializationCallbackReceiver
+        : UniObservableCollectionBase<T>,
+          ISet<T>,
+          IReadOnlyCollection<T>
     {
         #region Fields
 
         private HashSet<T> _entries;
-
-        //== Reset 통지는 담는 내용이 없어 인스턴스를 하나 만들어 계속 공유한다.
-        private static readonly NotifyCollectionChangedEventArgs ResetArgs
-            = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset);
-
-        //== 직렬화 백킹 (모든 빌드 컴파일, JsonUtility/Newtonsoft round-trip).
-        //== 런타임에만 쓰는 인스턴스에 빈 리스트를 미리 만들지 않도록 OnBeforeSerialize 에서 필요할 때 만든다.
-        [SerializeField] private List<T> _serialized;
-
-        #endregion
-
-        #region Events
-
-        //== IUniObservableCollection 계약
-        public event Action<T> ItemAdded;
-        public event Action<T> ItemRemoved;
-
-        /// <summary>HashSet은 요소 교체 개념이 없어 이 이벤트는 발화되지 않습니다 (인터페이스 호환용).</summary>
-#pragma warning disable CS0067
-        public event Action<int, T, T> ItemReplaced;
-#pragma warning restore CS0067
-
-        public event NotifyCollectionChangedEventHandler CollectionChanged;
 
         #endregion
 
@@ -361,77 +336,16 @@ namespace Cocoa.Lib.Collection
 
         #endregion
 
-        #region Serialization Callbacks
+        #region Serialization
 
-        /// <summary>직렬화 직전 호출. 집합 내용을 직렬화 백킹 리스트로 복사합니다.</summary>
-        public void OnBeforeSerialize()
+        protected override void WriteSerialized(List<T> serialized)
         {
-            if (_serialized == null)
-            {
-                _serialized = new List<T>();
-            }
-            _serialized.Clear();
-            if (_entries == null)
-            {
-                return;
-            }
-            if (_serialized.Capacity < _entries.Count)
-            {
-                _serialized.Capacity = _entries.Count;
-            }
-            foreach (var item in _entries)
-            {
-                _serialized.Add(item);
-            }
+            SerializedBacking.WriteSet(ref serialized, _entries);
         }
 
-        /// <summary>
-        /// 역직렬화 직후 호출. 백킹 리스트로부터 집합을 재구성합니다.
-        /// 내부 컬렉션을 직접 채우므로 로드 시 변경 이벤트는 발화되지 않습니다.
-        /// JsonUtility 는 생성자를 호출하지 않으므로 _entries 가 null 일 수 있어 방어적으로 생성합니다.
-        /// </summary>
-        public void OnAfterDeserialize()
+        protected override void ReadSerialized(List<T> serialized)
         {
-            if (_entries == null)
-            {
-                _entries = new HashSet<T>();
-            }
-            else
-            {
-                _entries.Clear();
-            }
-            if (_serialized != null)
-            {
-                for (int i = 0; i < _serialized.Count; i++)
-                {
-                    _entries.Add(_serialized[i]);
-                }
-            }
-        }
-
-        #endregion
-
-        #region Private Helpers
-
-        private void RaiseAdded(T item)
-        {
-            ItemAdded?.Invoke(item);
-            CollectionChanged?.Invoke(this,
-                new NotifyCollectionChangedEventArgs(
-                    NotifyCollectionChangedAction.Add, item));
-        }
-
-        private void RaiseRemoved(T item)
-        {
-            ItemRemoved?.Invoke(item);
-            CollectionChanged?.Invoke(this,
-                new NotifyCollectionChangedEventArgs(
-                    NotifyCollectionChangedAction.Remove, item));
-        }
-
-        private void RaiseReset()
-        {
-            CollectionChanged?.Invoke(this, ResetArgs);
+            SerializedBacking.ReadSet(ref _entries, serialized);
         }
 
         #endregion

@@ -254,56 +254,16 @@ namespace Cocoa.Lib.Collection
         /// </summary>
         public void OnBeforeSerialize()
         {
-            if (_serialized == null)
-            {
-                _serialized = new List<UniPair<TKey, TValue>>();
-            }
-            if (_entries == null)
-            {
-                _serialized.Clear();
-                return;
-            }
-            if (_serialized.Capacity < _entries.Count)
-            {
-                _serialized.Capacity = _entries.Count;
-            }
-            int index = 0;
-            foreach (var kvp in _entries)
-            {
-                UniPairListUtility.Write(_serialized, index, kvp.Key, kvp.Value);
-                index++;
-            }
-            UniPairListUtility.TrimTo(_serialized, index);
+            SerializedBacking.WriteDictionary(ref _serialized, _entries);
         }
 
         /// <summary>
-        /// 역직렬화 직후 호출. 백킹 리스트로부터 사전을 재구성합니다.
+        /// 역직렬화 직후 호출. 백킹 리스트로부터 사전을 재구성합니다. 중복 키는 마지막 값이 남습니다.
         /// JsonUtility 는 생성자를 호출하지 않으므로 _entries 가 null 일 수 있어 방어적으로 생성합니다.
         /// </summary>
         public void OnAfterDeserialize()
         {
-            if (_entries == null)
-            {
-                _entries = new Dictionary<TKey, TValue>();
-            }
-            else
-            {
-                _entries.Clear();
-            }
-            if (_serialized == null)
-            {
-                return;
-            }
-            for (int i = 0; i < _serialized.Count; i++)
-            {
-                var pair = _serialized[i];
-                if (pair == null)
-                {
-                    continue;
-                }
-                //== 인덱서 사용: 중복 키는 마지막 값 우선 (Add 의 예외 회피)
-                _entries[pair.key] = pair.value;
-            }
+            SerializedBacking.ReadDictionary(ref _entries, _serialized);
         }
 
         #endregion
