@@ -44,35 +44,19 @@ namespace Cocoa.Lib.Spine
     {
         #region Nested Types
 
-        //== SpineHandle.OnEnd(Action<SpinePlayResult>) 와 공통 핸들의 OnEnd(Action<AnimationEndReason>) 를 감싸는 람다 없이
-        //== 한 목록에 등록 순서대로 담기 위한 구조체입니다.
-        private readonly struct EndCallback
+        //== PlaybackCallbacks 가 종료 콜백을 부를 때 예외를 로그로 남기게 합니다. 상태가 없어 하나를 함께 씁니다.
+        private sealed class CallbackInvoker : IPlaybackCallbackInvoker
         {
-            private readonly Action<SpinePlayResult> _result;
-            private readonly Action<AnimationEndReason> _reason;
+            public static readonly CallbackInvoker Instance = new CallbackInvoker();
 
-            public EndCallback(Action<SpinePlayResult> result)
+            public void Invoke(Action callback)
             {
-                _result = result;
-                _reason = null;
+                SafeInvoke(callback);
             }
 
-            public EndCallback(Action<AnimationEndReason> reason)
+            public void Invoke(Action<AnimationEndReason> callback, AnimationEndReason reason)
             {
-                _result = null;
-                _reason = reason;
-            }
-
-            public void Invoke(SpinePlayResult value)
-            {
-                if (_result != null)
-                {
-                    _result(value);
-                }
-                else
-                {
-                    _reason((AnimationEndReason)value);
-                }
+                SafeInvoke(callback, reason);
             }
         }
 
@@ -98,8 +82,9 @@ namespace Cocoa.Lib.Spine
             //== 재생을 건 AnimationState. 대상이 다시 초기화되어 상태가 바뀌면 옛 TrackEntry 에는 종료 신호가 오지 않으므로 이 값으로 감지합니다.
             public SpineState State;
             public SpineTrackEntry TrackEntry;
-            public bool IsResolved;
-            public SpinePlayResult Result;
+
+            //== 결과와 종료 콜백(OnEnd, OnComplete, OnInterrupt), 기다리기.
+            public readonly PlaybackCallbacks Callbacks = new PlaybackCallbacks();
 
             //== 이 기록의 콜백을 부르는 중인 깊이. 0 보다 크면 콜백 안에서 Play 가 불려도 이 기록은 풀로 돌아가지 않습니다.
             public int InvokeDepth;
@@ -107,20 +92,15 @@ namespace Cocoa.Lib.Spine
             //== 종료 알림이 _pendingNotifications 에서 차례를 기다리는 중인지. 기다리는 동안은 풀로 돌아가지 않습니다.
             public bool IsNotifyPending;
 
-            //== 콜백은 모두 리스트로 들고 기록과 함께 풀에서 재사용합니다. 멀티캐스트 델리게이트를 합치지 않아
+            //== 이벤트 콜백도 리스트로 들고 기록과 함께 풀에서 재사용합니다. 멀티캐스트 델리게이트를 합치지 않아
             //== 등록과 호출에 할당이 없고, 한 구독자의 예외가 나머지를 막지 않으며, 구독자 사이에서 끝났는지 다시 확인할 수 있습니다.
-            public readonly List<EndCallback> Ends = new List<EndCallback>();
-            public readonly List<Action> Completes = new List<Action>();
-            public readonly List<Action> Interrupts = new List<Action>();
             public readonly List<Action<string>> AnyEvents = new List<Action<string>>();
 
             //== 이벤트 이름별 구독자. 이벤트를 쓰는 재생에서 처음 만들고, 이후에는 비우기만 해 다음 재생에서 다시 씁니다.
             public Dictionary<string, List<Action>> EventCallbacks;
 
-#if COCOALIB_UNITASK
-            //== WaitAsync 를 처음 부를 때 만듭니다. 여러 곳에서 함께 기다릴 수 있습니다.
-            public UniTaskCompletionSource<SpinePlayResult> Completion;
-#endif
+            //== 종료 콜백을 부른 뒤, 기다리는 쪽을 깨우기 전에 이벤트 콜백 목록을 비웁니다. 한 번만 만들어 재사용합니다.
+            public readonly Action ClearEventCallbacks;
 
             public PlayEntry(SpineAnimator owner)
             {
@@ -129,6 +109,12 @@ namespace Cocoa.Lib.Spine
                 InterruptHandler = OnTrackInterrupt;
                 DisposeHandler = OnTrackDispose;
                 EventFiredHandler = OnTrackEvent;
+                ClearEventCallbacks = ClearCallbacks;
+            }
+
+            public bool IsResolved
+            {
+                get { return Callbacks.IsResolved; }
             }
 
             public void Reset()
@@ -141,21 +127,14 @@ namespace Cocoa.Lib.Spine
                 IsAlive = null;
                 State = null;
                 TrackEntry = null;
-                IsResolved = false;
-                Result = default;
                 InvokeDepth = 0;
                 IsNotifyPending = false;
+                Callbacks.Reset();
                 ClearCallbacks();
-#if COCOALIB_UNITASK
-                Completion = null;
-#endif
             }
 
             public void ClearCallbacks()
             {
-                Ends.Clear();
-                Completes.Clear();
-                Interrupts.Clear();
                 AnyEvents.Clear();
                 if (EventCallbacks != null)
                 {
@@ -171,19 +150,19 @@ namespace Cocoa.Lib.Spine
                 //== 루프는 한 바퀴마다 Complete 가 오므로 끝으로 보지 않습니다.
                 if (!Loop)
                 {
-                    Owner.Resolve(this, SpinePlayResult.Completed);
+                    Owner.Resolve(this, AnimationEndReason.Completed);
                 }
             }
 
             private void OnTrackInterrupt(SpineTrackEntry trackEntry)
             {
-                Owner.Resolve(this, SpinePlayResult.Interrupted);
+                Owner.Resolve(this, AnimationEndReason.Interrupted);
             }
 
             //== 큐에서 시작하기 전에 지워진 항목은 Interrupt 없이 Dispose 만 옵니다.
             private void OnTrackDispose(SpineTrackEntry trackEntry)
             {
-                Owner.Resolve(this, SpinePlayResult.Interrupted);
+                Owner.Resolve(this, AnimationEndReason.Interrupted);
             }
 
             private void OnTrackEvent(SpineTrackEntry trackEntry, SpineEvent spineEvent)
@@ -319,7 +298,7 @@ namespace Cocoa.Lib.Spine
             {
                 for (int i = 0; i < active.Count; i++)
                 {
-                    Resolve(active[i], SpinePlayResult.Canceled);
+                    Resolve(active[i], AnimationEndReason.Canceled);
                 }
             }
             finally
@@ -385,7 +364,6 @@ namespace Cocoa.Lib.Spine
 
         #region IAnimationHandleSource
 
-        //== SpinePlayResult 와 AnimationEndReason 은 값의 순서가 같아 그대로 바꿉니다.
         bool IAnimationHandleSource.IsActive(long id)
         {
             return IsActiveEntry(id);
@@ -393,18 +371,7 @@ namespace Cocoa.Lib.Spine
 
         void IAnimationHandleSource.AddEnd(long id, Action<AnimationEndReason> callback)
         {
-            if (callback == null || !_entries.TryGetValue(id, out PlayEntry entry))
-            {
-                return;
-            }
-
-            if (entry.IsResolved)
-            {
-                SafeInvoke(callback, (AnimationEndReason)entry.Result);
-                return;
-            }
-
-            entry.Ends.Add(new EndCallback(callback));
+            AddEnd(id, callback);
         }
 
         void IAnimationHandleSource.AddComplete(long id, Action callback)
@@ -433,9 +400,9 @@ namespace Cocoa.Lib.Spine
         }
 
 #if COCOALIB_UNITASK
-        async UniTask<AnimationEndReason> IAnimationHandleSource.WaitAsync(long id, CancellationToken cancellationToken)
+        UniTask<AnimationEndReason> IAnimationHandleSource.WaitAsync(long id, CancellationToken cancellationToken)
         {
-            return (AnimationEndReason)await WaitAsync(id, cancellationToken);
+            return WaitAsync(id, cancellationToken);
         }
 #endif
 
@@ -448,60 +415,28 @@ namespace Cocoa.Lib.Spine
             return _entries.TryGetValue(id, out PlayEntry entry) && !entry.IsResolved;
         }
 
-        internal void AddEnd(long id, Action<SpinePlayResult> callback)
+        internal void AddEnd(long id, Action<AnimationEndReason> callback)
         {
-            if (callback == null || !_entries.TryGetValue(id, out PlayEntry entry))
+            if (_entries.TryGetValue(id, out PlayEntry entry))
             {
-                return;
+                entry.Callbacks.AddEnd(callback, CallbackInvoker.Instance);
             }
-
-            if (entry.IsResolved)
-            {
-                SafeInvoke(callback, entry.Result);
-                return;
-            }
-
-            entry.Ends.Add(new EndCallback(callback));
         }
 
         internal void AddComplete(long id, Action callback)
         {
-            if (callback == null || !_entries.TryGetValue(id, out PlayEntry entry))
+            if (_entries.TryGetValue(id, out PlayEntry entry))
             {
-                return;
+                entry.Callbacks.AddComplete(callback, CallbackInvoker.Instance);
             }
-
-            if (entry.IsResolved)
-            {
-                if (entry.Result == SpinePlayResult.Completed)
-                {
-                    SafeInvoke(callback);
-                }
-
-                return;
-            }
-
-            entry.Completes.Add(callback);
         }
 
         internal void AddInterrupt(long id, Action callback)
         {
-            if (callback == null || !_entries.TryGetValue(id, out PlayEntry entry))
+            if (_entries.TryGetValue(id, out PlayEntry entry))
             {
-                return;
+                entry.Callbacks.AddInterrupt(callback, CallbackInvoker.Instance);
             }
-
-            if (entry.IsResolved)
-            {
-                if (entry.Result == SpinePlayResult.Interrupted)
-                {
-                    SafeInvoke(callback);
-                }
-
-                return;
-            }
-
-            entry.Interrupts.Add(callback);
         }
 
         internal void AddEvent(long id, string eventName, Action callback)
@@ -556,29 +491,17 @@ namespace Cocoa.Lib.Spine
         {
             if (_entries.TryGetValue(id, out PlayEntry entry))
             {
-                Resolve(entry, SpinePlayResult.Canceled);
+                Resolve(entry, AnimationEndReason.Canceled);
             }
         }
 
 #if COCOALIB_UNITASK
-        internal UniTask<SpinePlayResult> WaitAsync(long id, CancellationToken cancellationToken)
+        //== 취소할 수 없는 토큰이면 취소를 붙이지 않습니다(기다릴 때마다 생기는 할당과 등록을 줄임).
+        internal UniTask<AnimationEndReason> WaitAsync(long id, CancellationToken cancellationToken)
         {
-            if (!_entries.TryGetValue(id, out PlayEntry entry))
-            {
-                return UniTask.FromResult(SpinePlayResult.Canceled);
-            }
-
-            if (entry.IsResolved)
-            {
-                return UniTask.FromResult(entry.Result);
-            }
-
-            if (entry.Completion == null)
-            {
-                entry.Completion = new UniTaskCompletionSource<SpinePlayResult>();
-            }
-
-            return entry.Completion.Task.AttachExternalCancellation(cancellationToken);
+            return _entries.TryGetValue(id, out PlayEntry entry)
+                ? entry.Callbacks.WaitAsync(cancellationToken)
+                : UniTask.FromResult(AnimationEndReason.Canceled);
         }
 #endif
 
@@ -627,7 +550,7 @@ namespace Cocoa.Lib.Spine
             if (state == null)
             {
                 Log.Warning($"[SpineAnimator] '{_target.Name}' 에 AnimationState 가 없어 '{animationName}' 을 재생할 수 없습니다.");
-                Resolve(entry, SpinePlayResult.AnimationNotFound);
+                Resolve(entry, AnimationEndReason.AnimationNotFound);
                 return new SpineHandle(this, entry.Id);
             }
 
@@ -639,7 +562,7 @@ namespace Cocoa.Lib.Spine
                 List<string> names = SpineDiagnostics.GetAnimationNames(data);
                 string list = names.Count > 0 ? string.Join(", ", names) : "(조회 불가)";
                 Log.Warning($"[SpineAnimator] '{_target.Name}' 에 '{animationName}' 애니메이션이 없습니다. 있는 애니메이션: {list}");
-                Resolve(entry, SpinePlayResult.AnimationNotFound);
+                Resolve(entry, AnimationEndReason.AnimationNotFound);
                 return new SpineHandle(this, entry.Id);
             }
 
@@ -659,7 +582,7 @@ namespace Cocoa.Lib.Spine
             //== 이미 사라진 대상이면 감시 루프를 기다리지 않고 바로 끝냅니다.
             if (!IsOwnerAlive(entry))
             {
-                Resolve(entry, SpinePlayResult.OwnerInactive);
+                Resolve(entry, AnimationEndReason.OwnerInactive);
             }
 #if COCOALIB_UNITASK
             else
@@ -735,7 +658,7 @@ namespace Cocoa.Lib.Spine
             }
         }
 
-        private void Resolve(PlayEntry entry, SpinePlayResult result)
+        private void Resolve(PlayEntry entry, AnimationEndReason result)
         {
             if (entry.IsResolved)
             {
@@ -743,13 +666,12 @@ namespace Cocoa.Lib.Spine
             }
 
             //== 완료나 중단이어도 owner 가 사라졌으면 OwnerInactive 로 바꿉니다. OnComplete, OnInterrupt 가 재사용된 객체를 건드리지 않게 합니다.
-            if ((result == SpinePlayResult.Completed || result == SpinePlayResult.Interrupted) && !IsOwnerAlive(entry))
+            if ((result == AnimationEndReason.Completed || result == AnimationEndReason.Interrupted) && !IsOwnerAlive(entry))
             {
-                result = SpinePlayResult.OwnerInactive;
+                result = AnimationEndReason.OwnerInactive;
             }
 
-            entry.IsResolved = true;
-            entry.Result = result;
+            entry.Callbacks.Resolve(result);
             Unwire(entry);
 
             if (_startDepth > 0)
@@ -766,34 +688,15 @@ namespace Cocoa.Lib.Spine
         {
             //== 콜백을 부르는 동안에는 InvokeDepth 로 이 기록이 풀로 돌아가지 않으므로 목록을 그대로 돌며 부르고 끝나면 비웁니다.
             //== 이미 끝난 기록이라 콜백 안에서 새로 거는 종료 콜백은 목록에 쌓이지 않고 바로 불립니다.
-            SpinePlayResult result = entry.Result;
-#if COCOALIB_UNITASK
-            UniTaskCompletionSource<SpinePlayResult> completion = entry.Completion;
-#endif
             entry.InvokeDepth++;
             try
             {
-                if (result == SpinePlayResult.Interrupted)
-                {
-                    InvokeAll(entry.Interrupts);
-                }
-                else if (result == SpinePlayResult.Completed)
-                {
-                    InvokeAll(entry.Completes);
-                }
-
-                InvokeAll(entry.Ends, result);
+                entry.Callbacks.Notify(CallbackInvoker.Instance, entry.ClearEventCallbacks);
             }
             finally
             {
                 entry.InvokeDepth--;
             }
-
-            entry.ClearCallbacks();
-
-#if COCOALIB_UNITASK
-            completion?.TrySetResult(result);
-#endif
         }
 
         private void FlushNotifications()
@@ -993,12 +896,12 @@ namespace Cocoa.Lib.Spine
 
                     if (!IsOwnerAlive(entry, isTargetActive))
                     {
-                        Resolve(entry, SpinePlayResult.OwnerInactive);
+                        Resolve(entry, AnimationEndReason.OwnerInactive);
                         isTargetActive = _target.IsActive;
                     }
                     else if (!ReferenceEquals(entry.State, currentState))
                     {
-                        Resolve(entry, SpinePlayResult.Interrupted);
+                        Resolve(entry, AnimationEndReason.Interrupted);
                         isTargetActive = _target.IsActive;
                     }
                 }
@@ -1048,32 +951,6 @@ namespace Cocoa.Lib.Spine
             for (int i = 0; i < count && i < list.Count && IsPending(entry, id); i++)
             {
                 SafeInvoke(list[i], value);
-            }
-        }
-
-        //== 종료 콜백 목록을 모두 부릅니다. 한 구독자의 예외가 나머지를 막지 않고, 할당하지 않습니다.
-        private static void InvokeAll(List<Action> list)
-        {
-            int count = list.Count;
-            for (int i = 0; i < count && i < list.Count; i++)
-            {
-                SafeInvoke(list[i]);
-            }
-        }
-
-        private static void InvokeAll(List<EndCallback> list, SpinePlayResult result)
-        {
-            int count = list.Count;
-            for (int i = 0; i < count && i < list.Count; i++)
-            {
-                try
-                {
-                    list[i].Invoke(result);
-                }
-                catch (Exception e)
-                {
-                    Log.Error($"[SpineAnimator] 콜백에서 예외 발생: {e}");
-                }
             }
         }
 

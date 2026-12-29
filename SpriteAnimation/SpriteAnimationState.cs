@@ -55,9 +55,10 @@ namespace Cocoa.Lib.SpriteAnimation
             public double StopAt;
             public bool IsStarted;
             public bool IsOnTrack;
-            public bool IsResolved;
-            public SpritePlayResult Result;
             public Func<bool> IsAlive;
+
+            //== 결과와 종료 콜백(OnEnd, OnComplete, OnInterrupt), 기다리기.
+            public readonly PlaybackCallbacks Callbacks = new PlaybackCallbacks();
 
             //== 콜백은 모두 리스트로 들고 기록과 함께 풀에서 재사용합니다. 멀티캐스트 델리게이트를 합치거나 GetInvocationList 로 펼치지 않아
             //== 등록과 호출에 할당이 없고, 구독자 사이에서 끝났는지 다시 확인할 수 있습니다.
@@ -65,12 +66,19 @@ namespace Cocoa.Lib.SpriteAnimation
             public readonly List<Action> Loops = new List<Action>();
             public readonly List<AnyEventCallback> AnyEvents = new List<AnyEventCallback>();
             public readonly Dictionary<string, List<EventCallback>> EventCallbacks = new Dictionary<string, List<EventCallback>>(StringComparer.Ordinal);
-            public readonly List<EndCallback> Ends = new List<EndCallback>();
-            public readonly List<Action> Completes = new List<Action>();
-            public readonly List<Action> Interrupts = new List<Action>();
-#if COCOALIB_UNITASK
-            public UniTaskCompletionSource<SpritePlayResult> Completion;
-#endif
+
+            //== 종료 콜백을 부른 뒤, 기다리는 쪽을 깨우기 전에 나머지 콜백 목록을 비웁니다. 한 번만 만들어 재사용합니다.
+            public readonly Action ClearOtherCallbacks;
+
+            public Entry()
+            {
+                ClearOtherCallbacks = ClearCallbacks;
+            }
+
+            public bool IsResolved
+            {
+                get { return Callbacks.IsResolved; }
+            }
 
             public void Reset()
             {
@@ -84,13 +92,9 @@ namespace Cocoa.Lib.SpriteAnimation
                 StopAt = double.PositiveInfinity;
                 IsStarted = false;
                 IsOnTrack = false;
-                IsResolved = false;
-                Result = SpritePlayResult.Completed;
                 IsAlive = null;
+                Callbacks.Reset();
                 ClearCallbacks();
-#if COCOALIB_UNITASK
-                Completion = null;
-#endif
             }
 
             public void ClearCallbacks()
@@ -102,10 +106,6 @@ namespace Cocoa.Lib.SpriteAnimation
                 {
                     subscribers.Clear();
                 }
-
-                Ends.Clear();
-                Completes.Clear();
-                Interrupts.Clear();
             }
         }
 
@@ -178,34 +178,24 @@ namespace Cocoa.Lib.SpriteAnimation
             }
         }
 
-        //== 종료 구독자: SpriteAnimHandle.OnEnd(Action<SpritePlayResult>) 또는 공통 핸들의 OnEnd(Action<AnimationEndReason>)
-        private readonly struct EndCallback : ICallback<SpritePlayResult>
+        //== PlaybackCallbacks 가 종료 콜백을 부를 때 InvokeOnce(_callbackDepth 를 올리고 예외를 로그로 남김)를 쓰게 합니다.
+        private sealed class CallbackInvoker : IPlaybackCallbackInvoker
         {
-            private readonly Action<SpritePlayResult> _result;
-            private readonly Action<AnimationEndReason> _reason;
+            private readonly SpriteAnimationState _state;
 
-            public EndCallback(Action<SpritePlayResult> result)
+            public CallbackInvoker(SpriteAnimationState state)
             {
-                _result = result;
-                _reason = null;
+                _state = state;
             }
 
-            public EndCallback(Action<AnimationEndReason> reason)
+            public void Invoke(Action callback)
             {
-                _result = null;
-                _reason = reason;
+                _state.InvokeOnce(callback);
             }
 
-            public void Invoke(SpritePlayResult value)
+            public void Invoke(Action<AnimationEndReason> callback, AnimationEndReason reason)
             {
-                if (_result != null)
-                {
-                    _result(value);
-                }
-                else
-                {
-                    _reason((AnimationEndReason)value);
-                }
+                _state.InvokeOnce(callback, reason);
             }
         }
 
@@ -253,6 +243,9 @@ namespace Cocoa.Lib.SpriteAnimation
         //== 콜백을 부르는 중인 깊이. 콜백 안에서 Play 해도 처리 중인 기록을 풀로 돌려 재사용하지 않게 합니다.
         private int _callbackDepth;
 
+        //== 종료 콜백(PlaybackCallbacks)을 _callbackDepth 를 올린 채 부릅니다.
+        private readonly CallbackInvoker _invoker;
+
         //== Update 도중(이벤트·시작·반복·종료 콜백 안) 부른 SwapSheet 는 칸을 훑는 중인 시간표를 바꾸면 안 되므로 Update 가 끝날 때 적용합니다. 여러 번 부르면 마지막 것만 씁니다.
         private bool _hasPendingSwap;
         private SpriteSheetAsset _pendingSwap;
@@ -289,7 +282,7 @@ namespace Cocoa.Lib.SpriteAnimation
                 }
 
                 _sheet = value;
-                EndAll(SpritePlayResult.Interrupted);
+                EndAll(AnimationEndReason.Interrupted);
             }
         }
 
@@ -340,6 +333,7 @@ namespace Cocoa.Lib.SpriteAnimation
         {
             _sheet = sheet;
             IsOwnerAlive = isOwnerAlive;
+            _invoker = new CallbackInvoker(this);
         }
 
         #endregion
@@ -382,13 +376,13 @@ namespace Cocoa.Lib.SpriteAnimation
             DetachAll(target, _scratch);
             target.Wait = 0d;
             SetFrame(target, -1);
-            ResolveScratch(SpritePlayResult.Interrupted);
+            ResolveScratch(AnimationEndReason.Interrupted);
         }
 
         /// <summary>모든 트랙의 재생과 큐를 Interrupted 로 끝내고 비웁니다.</summary>
         public void ClearAll()
         {
-            EndAll(SpritePlayResult.Interrupted);
+            EndAll(AnimationEndReason.Interrupted);
         }
 
         /// <summary>
@@ -411,7 +405,7 @@ namespace Cocoa.Lib.SpriteAnimation
                 }
             }
 
-            ResolveScratch(SpritePlayResult.Canceled);
+            ResolveScratch(AnimationEndReason.Canceled);
         }
 
         /// <summary>
@@ -419,7 +413,7 @@ namespace Cocoa.Lib.SpriteAnimation
         /// </summary>
         public void Deactivate()
         {
-            EndAll(SpritePlayResult.OwnerInactive);
+            EndAll(AnimationEndReason.OwnerInactive);
         }
 
         #endregion
@@ -530,7 +524,7 @@ namespace Cocoa.Lib.SpriteAnimation
             //== 같은 프레임 번호라도 시트가 달라 그림이 다르므로 렌더러가 다시 그리게 합니다.
             _version++;
             SheetSwapped?.Invoke(sheet);
-            ResolveScratch(SpritePlayResult.Interrupted);
+            ResolveScratch(AnimationEndReason.Interrupted);
             return interrupted;
         }
 
@@ -789,7 +783,7 @@ namespace Cocoa.Lib.SpriteAnimation
 
         #region IAnimationHandleSource
 
-        //== 공통 핸들(AnimationHandle)이 부르는 쪽입니다. SpritePlayResult 와 AnimationEndReason 은 값의 순서가 같아 그대로 바꿉니다.
+        //== 공통 핸들(AnimationHandle)이 부르는 쪽입니다.
         bool IAnimationHandleSource.IsActive(long id)
         {
             return IsActiveEntry(id);
@@ -797,18 +791,7 @@ namespace Cocoa.Lib.SpriteAnimation
 
         void IAnimationHandleSource.AddEnd(long id, Action<AnimationEndReason> callback)
         {
-            if (callback == null || !_entryById.TryGetValue(id, out Entry entry))
-            {
-                return;
-            }
-
-            if (entry.IsResolved)
-            {
-                InvokeOnce(callback, (AnimationEndReason)entry.Result);
-                return;
-            }
-
-            entry.Ends.Add(new EndCallback(callback));
+            AddEnd(id, callback);
         }
 
         void IAnimationHandleSource.AddComplete(long id, Action callback)
@@ -840,9 +823,9 @@ namespace Cocoa.Lib.SpriteAnimation
         }
 
 #if COCOALIB_UNITASK
-        async UniTask<AnimationEndReason> IAnimationHandleSource.WaitAsync(long id, CancellationToken cancellationToken)
+        UniTask<AnimationEndReason> IAnimationHandleSource.WaitAsync(long id, CancellationToken cancellationToken)
         {
-            return (AnimationEndReason)await WaitAsync(id, cancellationToken);
+            return WaitAsync(id, cancellationToken);
         }
 #endif
 
@@ -863,60 +846,28 @@ namespace Cocoa.Lib.SpriteAnimation
             }
         }
 
-        internal void AddEnd(long id, Action<SpritePlayResult> callback)
+        internal void AddEnd(long id, Action<AnimationEndReason> callback)
         {
-            if (callback == null || !_entryById.TryGetValue(id, out Entry entry))
+            if (_entryById.TryGetValue(id, out Entry entry))
             {
-                return;
+                entry.Callbacks.AddEnd(callback, _invoker);
             }
-
-            if (entry.IsResolved)
-            {
-                InvokeOnce(callback, entry.Result);
-                return;
-            }
-
-            entry.Ends.Add(new EndCallback(callback));
         }
 
         internal void AddComplete(long id, Action callback)
         {
-            if (callback == null || !_entryById.TryGetValue(id, out Entry entry))
+            if (_entryById.TryGetValue(id, out Entry entry))
             {
-                return;
+                entry.Callbacks.AddComplete(callback, _invoker);
             }
-
-            if (entry.IsResolved)
-            {
-                if (entry.Result == SpritePlayResult.Completed)
-                {
-                    InvokeOnce(callback);
-                }
-
-                return;
-            }
-
-            entry.Completes.Add(callback);
         }
 
         internal void AddInterrupt(long id, Action callback)
         {
-            if (callback == null || !_entryById.TryGetValue(id, out Entry entry))
+            if (_entryById.TryGetValue(id, out Entry entry))
             {
-                return;
+                entry.Callbacks.AddInterrupt(callback, _invoker);
             }
-
-            if (entry.IsResolved)
-            {
-                if (entry.Result == SpritePlayResult.Interrupted)
-                {
-                    InvokeOnce(callback);
-                }
-
-                return;
-            }
-
-            entry.Interrupts.Add(callback);
         }
 
         internal void AddLoop(long id, Action callback)
@@ -974,31 +925,16 @@ namespace Cocoa.Lib.SpriteAnimation
         {
             if (_entryById.TryGetValue(id, out Entry entry))
             {
-                Resolve(entry, SpritePlayResult.Canceled);
+                Resolve(entry, AnimationEndReason.Canceled);
             }
         }
 
 #if COCOALIB_UNITASK
-        internal UniTask<SpritePlayResult> WaitAsync(long id, CancellationToken cancellationToken)
+        internal UniTask<AnimationEndReason> WaitAsync(long id, CancellationToken cancellationToken)
         {
-            if (!_entryById.TryGetValue(id, out Entry entry))
-            {
-                return UniTask.FromResult(SpritePlayResult.Canceled);
-            }
-
-            if (entry.IsResolved)
-            {
-                return UniTask.FromResult(entry.Result);
-            }
-
-            if (entry.Completion == null)
-            {
-                entry.Completion = new UniTaskCompletionSource<SpritePlayResult>();
-            }
-
-            return cancellationToken.CanBeCanceled
-                ? entry.Completion.Task.AttachExternalCancellation(cancellationToken)
-                : entry.Completion.Task;
+            return _entryById.TryGetValue(id, out Entry entry)
+                ? entry.Callbacks.WaitAsync(cancellationToken)
+                : UniTask.FromResult(AnimationEndReason.Canceled);
         }
 #endif
 
@@ -1021,7 +957,7 @@ namespace Cocoa.Lib.SpriteAnimation
             if (trackIndex < 0 || trackIndex >= MaxTracks)
             {
                 Log.Warning($"[SpriteAnimation] 트랙 {trackIndex} 는 쓸 수 없습니다(0~{MaxTracks - 1}). '{animationName}' 을 재생하지 않습니다.");
-                Resolve(entry, SpritePlayResult.AnimationNotFound);
+                Resolve(entry, AnimationEndReason.AnimationNotFound);
                 return new SpriteAnimHandle(this, entry.Id);
             }
 
@@ -1030,7 +966,7 @@ namespace Cocoa.Lib.SpriteAnimation
             {
                 string sheetName = _sheet != null ? _sheet.name : "(시트 없음)";
                 Log.Warning($"[SpriteAnimation] '{sheetName}' 에 애니메이션 '{animationName}' 이 없거나 프레임이 비어 있습니다.");
-                Resolve(entry, SpritePlayResult.AnimationNotFound);
+                Resolve(entry, AnimationEndReason.AnimationNotFound);
                 return new SpriteAnimHandle(this, entry.Id);
             }
 
@@ -1047,7 +983,7 @@ namespace Cocoa.Lib.SpriteAnimation
             track.Wait = 0d;
             entry.IsOnTrack = true;
             SetFrame(track, FrameAt(entry, 0d));
-            ResolveScratch(SpritePlayResult.Interrupted);
+            ResolveScratch(AnimationEndReason.Interrupted);
             return new SpriteAnimHandle(this, entry.Id);
         }
 
@@ -1213,7 +1149,7 @@ namespace Cocoa.Lib.SpriteAnimation
                 SetFrame(track, -1);
             }
 
-            Resolve(entry, entry.Loop ? SpritePlayResult.Interrupted : SpritePlayResult.Completed);
+            Resolve(entry, entry.Loop ? AnimationEndReason.Interrupted : AnimationEndReason.Completed);
         }
 
         //== (from, target] 사이에 시작하는 칸의 이벤트와 바퀴 경계를 순서대로 보냅니다. isEnding 이면 target 자체의 칸은 보내지 않습니다.
@@ -1410,7 +1346,7 @@ namespace Cocoa.Lib.SpriteAnimation
 
             if (!isAlive)
             {
-                Resolve(entry, SpritePlayResult.OwnerInactive);
+                Resolve(entry, AnimationEndReason.OwnerInactive);
 
                 //== 종료 콜백이 owner 상태를 바꿨을 수 있으므로 공통 술어는 다음 재생에서 다시 부릅니다.
                 sharedAlive = 0;
@@ -1421,7 +1357,7 @@ namespace Cocoa.Lib.SpriteAnimation
 
         #region Private Helpers - Resolve
 
-        private void Resolve(Entry entry, SpritePlayResult result)
+        private void Resolve(Entry entry, AnimationEndReason result)
         {
             if (entry.IsResolved)
             {
@@ -1429,37 +1365,20 @@ namespace Cocoa.Lib.SpriteAnimation
             }
 
             //== 완료나 중단이어도 주인이 사라졌으면 OwnerInactive 로 바꿔, 재사용된 오브젝트에 콜백이 가지 않게 합니다.
-            if ((result == SpritePlayResult.Completed || result == SpritePlayResult.Interrupted) && !IsEntryAlive(entry))
+            if ((result == AnimationEndReason.Completed || result == AnimationEndReason.Interrupted) && !IsEntryAlive(entry))
             {
-                result = SpritePlayResult.OwnerInactive;
+                result = AnimationEndReason.OwnerInactive;
             }
 
-            entry.IsResolved = true;
-            entry.Result = result;
+            entry.Callbacks.Resolve(result);
             if (!entry.IsOnTrack)
             {
                 _hasReleasable = true;
             }
 
             //== 기록은 콜백을 부르는 동안 풀로 돌아가지 않으므로(_callbackDepth) 목록을 그대로 돌며 부르고 끝나면 비웁니다.
-            //== 이미 끝난 기록이라 콜백 안에서 새로 거는 종료 콜백은 목록에 쌓이지 않고 바로 불립니다.
-#if COCOALIB_UNITASK
-            UniTaskCompletionSource<SpritePlayResult> completion = entry.Completion;
-#endif
-            if (result == SpritePlayResult.Interrupted)
-            {
-                InvokeAll(entry.Interrupts);
-            }
-            else if (result == SpritePlayResult.Completed)
-            {
-                InvokeAll(entry.Completes);
-            }
-
-            InvokeAll(entry.Ends, result);
-            entry.ClearCallbacks();
-#if COCOALIB_UNITASK
-            completion?.TrySetResult(result);
-#endif
+            //== 나머지 콜백 목록도 기다리는 쪽을 깨우기 전에 비웁니다(깨운 뒤에는 이 기록이 다른 재생에 재사용될 수 있음).
+            entry.Callbacks.Notify(_invoker, entry.ClearOtherCallbacks);
         }
 
         private bool IsEntryAlive(Entry entry)
@@ -1491,7 +1410,7 @@ namespace Cocoa.Lib.SpriteAnimation
             }
         }
 
-        private void EndAll(SpritePlayResult result)
+        private void EndAll(AnimationEndReason result)
         {
             for (int i = 0; i < _tracks.Count; i++)
             {
@@ -1532,7 +1451,7 @@ namespace Cocoa.Lib.SpriteAnimation
             }
         }
 
-        private void ResolveScratch(SpritePlayResult result)
+        private void ResolveScratch(AnimationEndReason result)
         {
             if (_scratch.Count == 0)
             {
@@ -1673,39 +1592,6 @@ namespace Cocoa.Lib.SpriteAnimation
         {
             int count = list.Count;
             for (int i = 0; i < count && i < list.Count && IsPending(entry, id); i++)
-            {
-                _callbackDepth++;
-                try
-                {
-                    list[i].Invoke(value);
-                }
-                catch (Exception exception)
-                {
-                    Log.Error($"[SpriteAnimation] 콜백에서 예외 발생: {exception}");
-                }
-                finally
-                {
-                    _callbackDepth--;
-                }
-            }
-        }
-
-        //== 종료 콜백 목록을 모두 부릅니다. 한 구독자의 예외가 나머지를 막지 않고, 할당하지 않습니다.
-        //== 부르기 시작할 때의 개수만 부르므로 콜백 안에서 목록이 늘어나도 이번 호출에는 섞이지 않습니다.
-        private void InvokeAll(List<Action> list)
-        {
-            int count = list.Count;
-            for (int i = 0; i < count && i < list.Count; i++)
-            {
-                InvokeOnce(list[i]);
-            }
-        }
-
-        private void InvokeAll<TCallback, T>(List<TCallback> list, T value)
-            where TCallback : struct, ICallback<T>
-        {
-            int count = list.Count;
-            for (int i = 0; i < count && i < list.Count; i++)
             {
                 _callbackDepth++;
                 try

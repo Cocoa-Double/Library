@@ -1,9 +1,8 @@
 namespace Cocoa.Lib.Common
 {
     /// <summary>
-    /// 애니메이션 재생이 끝난 사유입니다. Spine(SpinePlayResult)과 스프라이트 시트(SpritePlayResult)의 결과를 같은 값으로 다룹니다.
+    /// 애니메이션 재생이 끝난 사유입니다. Spine(SpineHandle)과 스프라이트 시트(SpriteAnimHandle), 공통 핸들(AnimationHandle)이 모두 이 형식을 씁니다.
     /// </summary>
-    /// <remarks>값의 순서는 SpinePlayResult, SpritePlayResult 와 같아야 합니다. 두 결과를 이 형식으로 그대로 바꿔 씁니다.</remarks>
     public enum AnimationEndReason
     {
         //== 반복하지 않는 애니메이션이 끝까지 재생됐습니다.

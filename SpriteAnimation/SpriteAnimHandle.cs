@@ -99,7 +99,7 @@ namespace Cocoa.Lib.SpriteAnimation
         }
 
         /// <summary>어떤 사유로든 재생이 끝나면 결과와 함께 한 번 호출합니다.</summary>
-        public SpriteAnimHandle OnEnd(Action<SpritePlayResult> callback)
+        public SpriteAnimHandle OnEnd(Action<AnimationEndReason> callback)
         {
             _owner?.AddEnd(_id, callback);
             return this;
@@ -165,11 +165,11 @@ namespace Cocoa.Lib.SpriteAnimation
         /// 기다리기만 그만두며, 취소되면 OperationCanceledException 을 던집니다. 재생에는 영향이 없습니다.
         /// 이미 끝난 재생이면 토큰과 상관없이 결과를 바로 돌려줍니다.
         /// </param>
-        public UniTask<SpritePlayResult> WaitAsync(CancellationToken cancellationToken = default)
+        public UniTask<AnimationEndReason> WaitAsync(CancellationToken cancellationToken = default)
         {
             return _owner != null
                 ? _owner.WaitAsync(_id, cancellationToken)
-                : UniTask.FromResult(SpritePlayResult.Canceled);
+                : UniTask.FromResult(AnimationEndReason.Canceled);
         }
 #endif
 
