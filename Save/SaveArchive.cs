@@ -70,7 +70,6 @@ namespace Cocoa.Lib.Save
         #region Constants
 
         private const string Extension = ".arc";
-        private const string TempSuffix = ".tmp";
         private const string NameFormat = "yyyy-MM-dd_HH";
         private const string PreRestoreName = "pre_restore";
 
@@ -167,11 +166,7 @@ namespace Cocoa.Lib.Save
                 return Task.FromResult(false);
             }
 
-#if UNITY_WEBGL && !UNITY_EDITOR
-            return Task.FromResult(WriteAndPrune(snapshot));
-#else
-            return Task.Run(() => WriteAndPrune(snapshot));
-#endif
+            return BackgroundWork.Run(() => WriteAndPrune(snapshot));
         }
 
         #endregion
@@ -305,7 +300,7 @@ namespace Cocoa.Lib.Save
         {
             lock (_writeGate)
             {
-                return TryDeleteFile(info.Path);
+                return AtomicFile.TryDelete(info.Path, "[SaveArchive]");
             }
         }
 
@@ -405,7 +400,7 @@ namespace Cocoa.Lib.Save
                 lock (_writeGate)
                 {
                     Directory.CreateDirectory(_directoryPath);
-                    WriteAtomically(PreRestore.Path, json);
+                    AtomicFile.WriteAllText(PreRestore.Path, json, null, false);
                 }
             }
             catch (Exception exception)
@@ -451,7 +446,7 @@ namespace Cocoa.Lib.Save
                 try
                 {
                     Directory.CreateDirectory(_directoryPath);
-                    WriteAtomically(path, snapshot.Json);
+                    AtomicFile.WriteAllText(path, snapshot.Json, null, false);
                     _lastSequenceByPath[path] = snapshot.Sequence;
                 }
                 catch (Exception exception)
@@ -472,33 +467,6 @@ namespace Cocoa.Lib.Save
 
                 return true;
             }
-        }
-
-        private static void WriteAtomically(string path, string text)
-        {
-            string tempPath = path + TempSuffix;
-            byte[] bytes = Encoding.UTF8.GetBytes(text);
-            using (FileStream stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                stream.Write(bytes, 0, bytes.Length);
-                stream.Flush(true);
-            }
-
-            //== 지운 뒤 옮기면 그 사이에 꺼질 때 본 파일 없이 임시 파일만 남습니다. 있으면 한 번에 바꿔치기합니다.
-            if (File.Exists(path))
-            {
-                try
-                {
-                    File.Replace(tempPath, path, null);
-                    return;
-                }
-                catch (PlatformNotSupportedException)
-                {
-                    File.Delete(path);
-                }
-            }
-
-            File.Move(tempPath, path);
         }
 
         //== 최신 MinKeepCount 개는 무조건, HourlyWindow 안은 모두, DailyWindow 안은 하루의 마지막 하나만 남기고 나머지는 지웁니다.
@@ -535,7 +503,7 @@ namespace Cocoa.Lib.Save
                     }
                     else
                     {
-                        TryDeleteFile(archive.Path);
+                        AtomicFile.TryDelete(archive.Path, "[SaveArchive]");
                     }
 
                     continue;
@@ -565,7 +533,7 @@ namespace Cocoa.Lib.Save
                 }
                 else
                 {
-                    TryDeleteFile(archive.Path);
+                    AtomicFile.TryDelete(archive.Path, "[SaveArchive]");
                 }
             }
         }
@@ -574,10 +542,10 @@ namespace Cocoa.Lib.Save
         //== 본 파일이 없으면 바꿔치기 직전에 꺼진 완성본일 수 있어 제자리로 옮기고, 본 파일이 있으면 지웁니다.
         private void RecoverOrDeleteTemps()
         {
-            string[] temps = Directory.GetFiles(_directoryPath, "*" + Extension + TempSuffix);
+            string[] temps = Directory.GetFiles(_directoryPath, "*" + Extension + AtomicFile.TempSuffix);
             for (int i = 0; i < temps.Length; i++)
             {
-                string target = temps[i].Substring(0, temps[i].Length - TempSuffix.Length);
+                string target = temps[i].Substring(0, temps[i].Length - AtomicFile.TempSuffix.Length);
                 try
                 {
                     if (File.Exists(target))
@@ -609,25 +577,6 @@ namespace Cocoa.Lib.Save
             }
             catch (Exception)
             {
-                return false;
-            }
-        }
-
-        private static bool TryDeleteFile(string path)
-        {
-            try
-            {
-                if (!File.Exists(path))
-                {
-                    return false;
-                }
-
-                File.Delete(path);
-                return true;
-            }
-            catch (Exception exception)
-            {
-                Log.Warning($"[SaveArchive] '{path}' 삭제 실패.\n{exception}");
                 return false;
             }
         }

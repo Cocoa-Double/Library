@@ -69,6 +69,8 @@ namespace Cocoa.Lib.Diagnostics
 
         internal const string SessionLogFileName = "session.log";
 
+        private const string LogTag = "[CrashReporter]";
+
         private const string MarkerFileName = "running.flag";
         private const string PreviousLogFileName = "previous_session.log";
         private const string PendingFolderName = "pending";
@@ -284,7 +286,7 @@ namespace Cocoa.Lib.Diagnostics
 
             for (int i = 0; i < _newReports.Count; i++)
             {
-                RaiseCrashDetected(_newReports[i]);
+                SafeEvent.Raise(_crashDetected, _newReports[i], LogTag, nameof(CrashDetected));
             }
 
             _newReports.Clear();
@@ -483,7 +485,7 @@ namespace Cocoa.Lib.Diagnostics
         {
             for (int i = 0; i < _pendingReports.Count; i++)
             {
-                DeleteDirectory(_pendingReports[i].Directory);
+                AtomicFile.TryDeleteDirectory(_pendingReports[i].Directory, LogTag);
             }
 
             _pendingReports.Clear();
@@ -538,7 +540,7 @@ namespace Cocoa.Lib.Diagnostics
             else if (File.Exists(sessionLogPath))
             {
                 //== 정상 종료한 직전 로그도 고객 지원용으로 한 벌 남겨 둡니다.
-                ReplaceFile(sessionLogPath, Path.Combine(_directory, PreviousLogFileName));
+                AtomicFile.MoveOverwrite(sessionLogPath, Path.Combine(_directory, PreviousLogFileName));
             }
 
             LoadPendingReports();
@@ -692,15 +694,16 @@ namespace Cocoa.Lib.Diagnostics
 
                 if (File.Exists(sessionLogPath))
                 {
-                    ReplaceFile(sessionLogPath, Path.Combine(reportDirectory, SessionLogFileName));
+                    AtomicFile.MoveOverwrite(sessionLogPath, Path.Combine(reportDirectory, SessionLogFileName));
                 }
 
                 //== 같은 세션을 다시 감지했다면(표시를 지우지 못한 경우) 기존 실패 횟수를 이어 갑니다.
                 int previousAttempts = 0;
                 string existingReportPath = Path.Combine(reportDirectory, ReportFileName);
-                if (File.Exists(existingReportPath))
+                string existingJson = AtomicFile.ReadAllTextOrNull(existingReportPath);
+                if (existingJson != null)
                 {
-                    CrashReport.Data existing = JsonUtility.FromJson<CrashReport.Data>(File.ReadAllText(existingReportPath, Encoding.UTF8));
+                    CrashReport.Data existing = JsonUtility.FromJson<CrashReport.Data>(existingJson);
                     previousAttempts = existing != null ? existing.sendAttempts : 0;
                 }
 
@@ -719,7 +722,7 @@ namespace Cocoa.Lib.Diagnostics
                     operatingSystem = SystemInfo.operatingSystem
                 };
 
-                File.WriteAllText(Path.Combine(reportDirectory, ReportFileName), JsonUtility.ToJson(data), new UTF8Encoding(false));
+                AtomicFile.WriteAllText(Path.Combine(reportDirectory, ReportFileName), JsonUtility.ToJson(data));
                 return new CrashReport(data, reportDirectory);
             }
             catch (Exception exception)
@@ -765,7 +768,7 @@ namespace Cocoa.Lib.Diagnostics
                     operatingSystem = SystemInfo.operatingSystem
                 };
 
-                File.WriteAllText(Path.Combine(reportDirectory, ReportFileName), JsonUtility.ToJson(data), new UTF8Encoding(false));
+                AtomicFile.WriteAllText(Path.Combine(reportDirectory, ReportFileName), JsonUtility.ToJson(data));
 
                 CrashReport report = new CrashReport(data, reportDirectory);
                 _pendingReports.Add(report);
@@ -778,7 +781,7 @@ namespace Cocoa.Lib.Diagnostics
             catch (Exception exception)
             {
                 Log.Error($"[CrashReporter] 보고서 만들기 실패.\n{exception}");
-                DeleteDirectory(reportDirectory);
+                AtomicFile.TryDeleteDirectory(reportDirectory, LogTag);
                 return null;
             }
         }
@@ -809,14 +812,14 @@ namespace Cocoa.Lib.Diagnostics
                 try
                 {
                     string reportPath = Path.Combine(directories[i], ReportFileName);
-                    CrashReport.Data data = File.Exists(reportPath)
-                        ? JsonUtility.FromJson<CrashReport.Data>(File.ReadAllText(reportPath, Encoding.UTF8))
-                        : null;
+                    //== 정보 파일을 바꾸기 직전에 꺼졌으면 임시 파일을 되살려 읽습니다.
+                    string json = AtomicFile.ReadAllTextOrNull(reportPath);
+                    CrashReport.Data data = json != null ? JsonUtility.FromJson<CrashReport.Data>(json) : null;
 
                     if (data == null)
                     {
                         //== 정보 파일이 없는 폴더는 보고서를 만들다 꺼진 조각입니다.
-                        DeleteDirectory(directories[i]);
+                        AtomicFile.TryDeleteDirectory(directories[i], LogTag);
                         continue;
                     }
 
@@ -827,7 +830,7 @@ namespace Cocoa.Lib.Diagnostics
                 catch (Exception exception)
                 {
                     Log.Warning($"[CrashReporter] 보고서 '{directories[i]}' 를 읽지 못해 지웁니다.\n{exception}");
-                    DeleteDirectory(directories[i]);
+                    AtomicFile.TryDeleteDirectory(directories[i], LogTag);
                 }
             }
 
@@ -852,7 +855,7 @@ namespace Cocoa.Lib.Diagnostics
                 CrashReport removed = _pendingReports[victim];
                 _pendingReports.RemoveAt(victim);
                 _newReports.Remove(removed);
-                DeleteDirectory(removed.Directory);
+                AtomicFile.TryDeleteDirectory(removed.Directory, LogTag);
             }
         }
 
@@ -875,7 +878,7 @@ namespace Cocoa.Lib.Diagnostics
             if (isSuccess)
             {
                 _pendingReports.Remove(report);
-                DeleteDirectory(report.Directory);
+                AtomicFile.TryDeleteDirectory(report.Directory, LogTag);
                 Log.Info($"[CrashReporter] 보고서 {report.ReportId} 를 보냈습니다.");
             }
             else
@@ -902,13 +905,14 @@ namespace Cocoa.Lib.Diagnostics
             {
                 Log.Warning($"[CrashReporter] 보고서 {report.ReportId} 를 {data.sendAttempts}번 보내지 못해 버립니다.");
                 _pendingReports.Remove(report);
-                DeleteDirectory(report.Directory);
+                AtomicFile.TryDeleteDirectory(report.Directory, LogTag);
                 return;
             }
 
             try
             {
-                File.WriteAllText(Path.Combine(report.Directory, ReportFileName), JsonUtility.ToJson(data), new UTF8Encoding(false));
+                //== 제자리에 덮어쓰다 꺼지면 보고서가 깨져 다음 실행에서 버려지므로 임시 파일을 거쳐 바꿉니다.
+                AtomicFile.WriteAllText(Path.Combine(report.Directory, ReportFileName), JsonUtility.ToJson(data));
             }
             catch (Exception exception)
             {
@@ -916,28 +920,6 @@ namespace Cocoa.Lib.Diagnostics
             }
 
             Log.Warning($"[CrashReporter] 보고서 {report.ReportId} 전송 실패({data.sendAttempts}번째). 다음 실행에서 다시 보냅니다.");
-        }
-
-        private void RaiseCrashDetected(CrashReport report)
-        {
-            Action<CrashReport> handlers = _crashDetected;
-            if (handlers == null)
-            {
-                return;
-            }
-
-            Delegate[] list = handlers.GetInvocationList();
-            for (int i = 0; i < list.Length; i++)
-            {
-                try
-                {
-                    ((Action<CrashReport>)list[i]).Invoke(report);
-                }
-                catch (Exception exception)
-                {
-                    Log.Error($"[CrashReporter] CrashDetected 구독자에서 예외 발생: {exception}");
-                }
-            }
         }
 
         #endregion
@@ -1102,40 +1084,15 @@ namespace Cocoa.Lib.Diagnostics
 #endif
         }
 
-        private static void ReplaceFile(string source, string destination)
-        {
-            if (File.Exists(destination))
-            {
-                File.Delete(destination);
-            }
-
-            File.Move(source, destination);
-        }
-
         private static void TryReplaceFile(string source, string destination)
         {
             try
             {
-                ReplaceFile(source, destination);
+                AtomicFile.MoveOverwrite(source, destination);
             }
             catch (Exception exception)
             {
                 Log.Warning($"[CrashReporter] '{source}' 보존 실패: {exception.Message}");
-            }
-        }
-
-        private static void DeleteDirectory(string path)
-        {
-            try
-            {
-                if (Directory.Exists(path))
-                {
-                    Directory.Delete(path, true);
-                }
-            }
-            catch (Exception exception)
-            {
-                Log.Warning($"[CrashReporter] '{path}' 삭제 실패.\n{exception}");
             }
         }
 

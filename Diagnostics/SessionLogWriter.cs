@@ -1,7 +1,8 @@
 using System;
 using System.IO;
-using System.Text;
 using UnityEngine;
+
+using Cocoa.Lib.Util;
 
 namespace Cocoa.Lib.Diagnostics
 {
@@ -36,8 +37,6 @@ namespace Cocoa.Lib.Diagnostics
 
         #region Fields
 
-        private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
-
         //== LogType 값 순서(Error, Assert, Warning, Log, Exception)의 이름. 줄마다 enum 을 문자열로 바꾸면 할당이 생겨 미리 만들어 둡니다.
         private static readonly string[] LogTypeNames = { "Error", "Assert", "Warning", "Log", "Exception" };
 
@@ -64,7 +63,7 @@ namespace Cocoa.Lib.Diagnostics
 
             //== 다른 도구가 실행 중에 파일을 열어 볼 수 있게 읽기 공유를 허용합니다.
             FileStream stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
-            _writer = new StreamWriter(stream, Utf8, WriterBufferSize);
+            _writer = new StreamWriter(stream, AtomicFile.Utf8NoBom, WriterBufferSize);
         }
 
         #endregion
@@ -234,7 +233,7 @@ namespace Cocoa.Lib.Diagnostics
             _writer.Write(text);
 
             //== 한글은 글자당 3바이트라 글자 수로 세면 실제 파일이 한도의 몇 배가 됩니다. 인코딩한 바이트 수로 셉니다.
-            _bytes += Utf8.GetByteCount(text);
+            _bytes += AtomicFile.Utf8NoBom.GetByteCount(text);
         }
 
         //== text 의 앞 length 글자만 씁니다.
@@ -247,7 +246,7 @@ namespace Cocoa.Lib.Diagnostics
 
             text.CopyTo(0, _scratch, 0, length);
             _writer.Write(_scratch, 0, length);
-            _bytes += Utf8.GetByteCount(_scratch, 0, length);
+            _bytes += AtomicFile.Utf8NoBom.GetByteCount(_scratch, 0, length);
         }
 
         private void WriteNewLine()

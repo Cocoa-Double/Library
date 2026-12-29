@@ -80,6 +80,7 @@ namespace Cocoa.Lib.Sound
         private const int DefaultMinSourceCount = 5;
         private const int DefaultMaxSourceCount = 32;
         private const int DefaultFadeTickRate = 30;
+        private const string LogTag = "[SoundManager]";
 
         //== AudioClip 을 직접 재생할 때 붙는 ID 접두사. 등록 ID 와 겹치지 않게 구분합니다.
         private const string DirectClipIdPrefix = "__direct_";
@@ -103,22 +104,7 @@ namespace Cocoa.Lib.Sound
         {
             get
             {
-                if (_defaultInstance != null)
-                {
-                    return _defaultInstance;
-                }
-
-                //== 종료 중에 만들면 정리되지 않은 GameObject 가 남습니다.
-                if (AppLifecycle.IsQuitting)
-                {
-                    return null;
-                }
-
-                GameObject host = new GameObject("[Cocoa.Lib] SoundManager");
-                DontDestroyOnLoad(host);
-                _defaultInstance = host.AddComponent<SoundManager>();
-
-                return _defaultInstance;
+                return PersistentHost.GetOrCreate(ref _defaultInstance, PersistentHost.NamePrefix + "SoundManager");
             }
         }
 
@@ -368,17 +354,7 @@ namespace Cocoa.Lib.Sound
 
             _settingsStorage.Save(channel, state);
 
-            if (StateChanged != null)
-            {
-                try
-                {
-                    StateChanged(channel, state);
-                }
-                catch (Exception exception)
-                {
-                    Log.Error($"[SoundManager] StateChanged 핸들러에서 예외가 발생했습니다.\n{exception}");
-                }
-            }
+            SafeEvent.Raise(StateChanged, channel, state, LogTag, nameof(StateChanged));
         }
 
         /// <summary>채널 볼륨만 바꿉니다.</summary>
@@ -589,10 +565,7 @@ namespace Cocoa.Lib.Sound
                 FlushSettings();
             }
 
-            if (_defaultInstance == this)
-            {
-                _defaultInstance = null;
-            }
+            PersistentHost.Release(ref _defaultInstance, this);
         }
 
         #endregion
@@ -654,7 +627,7 @@ namespace Cocoa.Lib.Sound
             ApplyVolume(sound);
             source.Play();
 
-            RaiseSoundStarted(sound.ClipId, sound.Channel);
+            SafeEvent.Raise(SoundStarted, sound.ClipId, sound.Channel, LogTag, nameof(SoundStarted));
 
             if (fadeIn > 0f)
             {
@@ -702,7 +675,7 @@ namespace Cocoa.Lib.Sound
             sound.Reset();
             _soundPool.Push(sound);
 
-            RaiseSoundStopped(clipId, channel);
+            SafeEvent.Raise(SoundStopped, clipId, channel, LogTag, nameof(SoundStopped));
         }
 
         private AudioSource AcquireSource()
@@ -926,40 +899,6 @@ namespace Cocoa.Lib.Sound
             catch (Exception exception)
             {
                 Log.Error($"[SoundManager] 설정 저장 중 예외가 발생했습니다.\n{exception}");
-            }
-        }
-
-        private void RaiseSoundStarted(string clipId, SoundChannel channel)
-        {
-            if (SoundStarted == null)
-            {
-                return;
-            }
-
-            try
-            {
-                SoundStarted(clipId, channel);
-            }
-            catch (Exception exception)
-            {
-                Log.Error($"[SoundManager] SoundStarted 핸들러에서 예외가 발생했습니다.\n{exception}");
-            }
-        }
-
-        private void RaiseSoundStopped(string clipId, SoundChannel channel)
-        {
-            if (SoundStopped == null)
-            {
-                return;
-            }
-
-            try
-            {
-                SoundStopped(clipId, channel);
-            }
-            catch (Exception exception)
-            {
-                Log.Error($"[SoundManager] SoundStopped 핸들러에서 예외가 발생했습니다.\n{exception}");
             }
         }
 

@@ -50,22 +50,7 @@ namespace Cocoa.Lib.Util
         {
             get
             {
-                if (_defaultInstance != null)
-                {
-                    return _defaultInstance;
-                }
-
-                //== 종료 중에 만들면 정리되지 않은 GameObject 가 남습니다.
-                if (AppLifecycle.IsQuitting)
-                {
-                    return null;
-                }
-
-                GameObject host = new GameObject("[Cocoa.Lib] CoroutineHandler");
-                DontDestroyOnLoad(host);
-                _defaultInstance = host.AddComponent<CoroutineHandler>();
-
-                return _defaultInstance;
+                return PersistentHost.GetOrCreate(ref _defaultInstance, PersistentHost.NamePrefix + "CoroutineHandler");
             }
         }
 
@@ -226,10 +211,7 @@ namespace Cocoa.Lib.Util
         private void OnDestroy()
         {
             //== 공용 인스턴스가 파괴되면 정적 참조를 끊어 다음 접근에서 새로 만들게 합니다.
-            if (_defaultInstance == this)
-            {
-                _defaultInstance = null;
-            }
+            PersistentHost.Release(ref _defaultInstance, this);
         }
 
         #endregion

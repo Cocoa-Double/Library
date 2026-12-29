@@ -21,7 +21,6 @@ namespace Cocoa.Lib.Save
     {
         #region Constants
 
-        private const string TempSuffix = ".tmp";
         private const string BackupSuffix = ".bak";
 
         #endregion
@@ -78,32 +77,20 @@ namespace Cocoa.Lib.Save
                 EnsureDirectory();
 
                 string mainPath = GetPath(key);
-                string tempPath = mainPath + TempSuffix;
                 string backupPath = mainPath + BackupSuffix;
 
                 try
                 {
-                    WriteFlushed(tempPath, data);
+                    AtomicFile.WriteAllText(mainPath, data, backupPath, false);
                 }
                 catch (DirectoryNotFoundException)
                 {
                     //== 만들어 둔 폴더가 실행 중에 지워졌습니다. 다시 만들고 한 번 더 씁니다.
                     _isDirectoryReady = false;
                     EnsureDirectory();
-                    WriteFlushed(tempPath, data);
+                    AtomicFile.WriteAllText(mainPath, data, backupPath, false);
                 }
 
-                if (File.Exists(mainPath))
-                {
-                    if (File.Exists(backupPath))
-                    {
-                        File.Delete(backupPath);
-                    }
-
-                    File.Move(mainPath, backupPath);
-                }
-
-                File.Move(tempPath, mainPath);
                 return true;
             }
             catch (Exception exception)
@@ -158,7 +145,7 @@ namespace Cocoa.Lib.Save
                 //== 백업과 임시 파일을 남기면 같은 키로 다시 읽을 때 지운 데이터가 백업에서 되살아납니다.
                 DeleteIfExists(mainPath);
                 DeleteIfExists(mainPath + BackupSuffix);
-                DeleteIfExists(mainPath + TempSuffix);
+                DeleteIfExists(mainPath + AtomicFile.TempSuffix);
                 return deleted;
             }
             catch (Exception exception)
@@ -231,18 +218,6 @@ namespace Cocoa.Lib.Save
         private string GetPath(string key)
         {
             return Path.Combine(_directoryPath, key + _extension);
-        }
-
-        private static void WriteFlushed(string path, string data)
-        {
-            byte[] bytes = Encoding.UTF8.GetBytes(data ?? string.Empty);
-            using (FileStream stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                stream.Write(bytes, 0, bytes.Length);
-
-                //== OS 버퍼에 머문 채로 이름을 바꾸면, 직후 전원이 꺼질 때 내용이 빈 본 파일이 남을 수 있어 디스크까지 내립니다.
-                stream.Flush(true);
-            }
         }
 
         private static bool TryReadFile(string path, out string data)

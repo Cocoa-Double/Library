@@ -13,6 +13,12 @@ namespace Cocoa.Lib.Util
     /// </remarks>
     public static class AppLifecycle
     {
+        #region Constants
+
+        private const string LogTag = "[AppLifecycle]";
+
+        #endregion
+
         #region Static Fields
 
         private static Action<bool> _pauseChanged;
@@ -114,13 +120,13 @@ namespace Cocoa.Lib.Util
         internal static void SetPaused(bool isPaused)
         {
             IsPaused = isPaused;
-            Raise(_pauseChanged, isPaused, nameof(PauseChanged));
+            SafeEvent.Raise(_pauseChanged, isPaused, LogTag, nameof(PauseChanged));
         }
 
         internal static void SetFocus(bool hasFocus)
         {
             HasFocus = hasFocus;
-            Raise(_focusChanged, hasFocus, nameof(FocusChanged));
+            SafeEvent.Raise(_focusChanged, hasFocus, LogTag, nameof(FocusChanged));
         }
 
         #endregion
@@ -130,48 +136,7 @@ namespace Cocoa.Lib.Util
         private static void OnApplicationQuitting()
         {
             IsQuitting = true;
-
-            Action handlers = Quitting;
-            if (handlers == null)
-            {
-                return;
-            }
-
-            Delegate[] list = handlers.GetInvocationList();
-            for (int i = 0; i < list.Length; i++)
-            {
-                try
-                {
-                    ((Action)list[i]).Invoke();
-                }
-                catch (Exception e)
-                {
-                    Log.Error($"[AppLifecycle] {nameof(Quitting)} 구독자에서 예외 발생: {e}");
-                }
-            }
-        }
-
-        //== 구독자 하나의 예외가 나머지를 막지 않도록 개별로 호출합니다.
-        //== GetInvocationList 는 배열을 만들지만 이 이벤트들은 세션당 몇 번 수준이라 문제되지 않습니다.
-        private static void Raise(Action<bool> handlers, bool value, string eventName)
-        {
-            if (handlers == null)
-            {
-                return;
-            }
-
-            Delegate[] list = handlers.GetInvocationList();
-            for (int i = 0; i < list.Length; i++)
-            {
-                try
-                {
-                    ((Action<bool>)list[i]).Invoke(value);
-                }
-                catch (Exception e)
-                {
-                    Log.Error($"[AppLifecycle] {eventName} 구독자에서 예외 발생: {e}");
-                }
-            }
+            SafeEvent.Raise(Quitting, LogTag, nameof(Quitting));
         }
 
         private static void EnsureDriver()
@@ -183,10 +148,7 @@ namespace Cocoa.Lib.Util
 
             //== OnApplicationPause 와 OnApplicationFocus 는 MonoBehaviour 메시지라 씬에 실체가 있어야 받습니다.
             //== 구독자가 생기는 시점에만 만들어, 쓰지 않는 프로젝트에는 오브젝트를 남기지 않습니다.
-            GameObject host = new GameObject("[Cocoa.Lib] AppLifecycle");
-            UnityEngine.Object.DontDestroyOnLoad(host);
-
-            _driver = host.AddComponent<AppLifecycleDriver>();
+            _driver = PersistentHost.Create<AppLifecycleDriver>(PersistentHost.NamePrefix + "AppLifecycle");
         }
 
         #endregion

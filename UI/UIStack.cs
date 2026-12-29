@@ -162,7 +162,7 @@ namespace Cocoa.Lib.UI
             //== 열린 UI 수를 세거나 배경을 흐리게 하는 구독자가 어긋납니다.
             if (isNew)
             {
-                Raise(GetCachedInvocationList(_opened, ref _openedList), ui, nameof(Opened));
+                SafeEvent.Raise(SafeEvent.GetCachedInvocationList(_opened, ref _openedList), ui, "[UIStack]", nameof(Opened));
             }
         }
 
@@ -185,7 +185,7 @@ namespace Cocoa.Lib.UI
             GetStack(layer).Remove(ui);
             _layerByUI.Remove(ui);
 
-            Raise(GetCachedInvocationList(_closed, ref _closedList), ui, nameof(Closed));
+            SafeEvent.Raise(SafeEvent.GetCachedInvocationList(_closed, ref _closedList), ui, "[UIStack]", nameof(Closed));
         }
 
         #endregion
@@ -409,43 +409,6 @@ namespace Cocoa.Lib.UI
             }
 
             return false;
-        }
-
-        //== 구독자가 없으면 null. 캐시가 비어 있으면 지금 구독자로 만들어 둡니다.
-        private static Delegate[] GetCachedInvocationList(Delegate handlers, ref Delegate[] cache)
-        {
-            if (handlers == null)
-            {
-                return null;
-            }
-
-            if (cache == null)
-            {
-                cache = handlers.GetInvocationList();
-            }
-
-            return cache;
-        }
-
-        //== 구독자 하나의 예외가 나머지를 막지 않도록 개별로 호출합니다.
-        private static void Raise(Delegate[] list, IUI ui, string eventName)
-        {
-            if (list == null)
-            {
-                return;
-            }
-
-            for (int i = 0; i < list.Length; i++)
-            {
-                try
-                {
-                    ((Action<IUI>)list[i]).Invoke(ui);
-                }
-                catch (Exception e)
-                {
-                    Log.Error($"[UIStack] {eventName} 구독자에서 예외 발생: {e}");
-                }
-            }
         }
 
         #endregion

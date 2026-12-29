@@ -17,6 +17,7 @@ namespace Cocoa.Lib.Security
         #region Fields
 
         private readonly string _name;
+        private readonly string _logTag;
         private readonly float _checkIntervalSeconds;
         private Action<CheatDetection> _detected;
         private ScheduleHandle _schedule;
@@ -59,6 +60,7 @@ namespace Cocoa.Lib.Security
         protected CheatDetectorBase(string name, float checkIntervalSeconds)
         {
             _name = string.IsNullOrEmpty(name) ? GetType().Name : name;
+            _logTag = "[" + _name + "]";
             _checkIntervalSeconds = checkIntervalSeconds;
         }
 
@@ -151,23 +153,7 @@ namespace Cocoa.Lib.Security
         /// <summary>구독자를 하나씩 불러, 한 구독자의 예외가 나머지 구독자와 검사 흐름을 막지 않게 합니다.</summary>
         protected void InvokeSafely<T>(Action<T> handlers, T arg, string eventName)
         {
-            if (handlers == null)
-            {
-                return;
-            }
-
-            Delegate[] list = handlers.GetInvocationList();
-            for (int i = 0; i < list.Length; i++)
-            {
-                try
-                {
-                    ((Action<T>)list[i]).Invoke(arg);
-                }
-                catch (Exception e)
-                {
-                    Log.Error($"[{_name}] {eventName} 구독자에서 예외 발생: {e}");
-                }
-            }
+            SafeEvent.Raise(handlers, arg, _logTag, eventName);
         }
 
         #endregion

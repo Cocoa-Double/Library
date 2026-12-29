@@ -170,7 +170,7 @@ namespace Cocoa.Lib.Save
 
             data = null;
             Log.Error($"[EncryptedSaveStorage] '{key}' 가 서명과 맞지 않습니다. 조작, 손상, 다른 계정의 파일 중 하나입니다.");
-            RaiseIntegrityFailed(key);
+            SafeEvent.Raise(_integrityFailed, key, "[EncryptedSaveStorage]", nameof(IntegrityFailed));
             return false;
         }
 
@@ -287,28 +287,6 @@ namespace Cocoa.Lib.Save
 
             cipher = slot.Cipher;
             return true;
-        }
-
-        private void RaiseIntegrityFailed(string key)
-        {
-            Action<string> handlers = _integrityFailed;
-            if (handlers == null)
-            {
-                return;
-            }
-
-            Delegate[] list = handlers.GetInvocationList();
-            for (int i = 0; i < list.Length; i++)
-            {
-                try
-                {
-                    ((Action<string>)list[i]).Invoke(key);
-                }
-                catch (Exception exception)
-                {
-                    Log.Error($"[EncryptedSaveStorage] IntegrityFailed 구독자에서 예외 발생: {exception}");
-                }
-            }
         }
 
         private static byte[] Associated(string key)

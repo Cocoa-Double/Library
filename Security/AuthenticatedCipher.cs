@@ -2,6 +2,8 @@ using System;
 using System.Security.Cryptography;
 using System.Text;
 
+using Cocoa.Lib.Util;
+
 namespace Cocoa.Lib.Security
 {
     /// <summary>
@@ -65,8 +67,8 @@ namespace Cocoa.Lib.Security
                 throw new ArgumentException($"마스터 키는 {MinMasterKeySize}바이트 이상이어야 합니다.", nameof(masterKey));
             }
 
-            _encryptionKey = DeriveKey(masterKey, EncryptionLabel);
-            _macKey = DeriveKey(masterKey, MacLabel);
+            _encryptionKey = HashUtil.HmacSha256(masterKey, EncryptionLabel);
+            _macKey = HashUtil.HmacSha256(masterKey, MacLabel);
         }
 
         #endregion
@@ -236,14 +238,6 @@ namespace Cocoa.Lib.Security
             }
 
             return diff == 0;
-        }
-
-        private static byte[] DeriveKey(byte[] masterKey, byte[] label)
-        {
-            using (HMACSHA256 hmac = new HMACSHA256(masterKey))
-            {
-                return hmac.ComputeHash(label);
-            }
         }
 
         #endregion

@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 
+using Cocoa.Lib.Util;
+
 namespace Cocoa.Lib.MasterTable
 {
     /// <summary>
@@ -29,9 +31,6 @@ namespace Cocoa.Lib.MasterTable
         /// <summary>코드 생성 뒤 스크립트 리로드를 기다리라는 SessionState 키.</summary>
         public const string AwaitReloadSessionKey = "Cocoa.Lib.Localization.TableSync.AwaitReload";
 
-        private const ulong FnvOffset = 14695981039346656037UL;
-        private const ulong FnvPrime = 1099511628211UL;
-
         #endregion
 
         #region Public API
@@ -39,18 +38,14 @@ namespace Cocoa.Lib.MasterTable
         /// <summary>키 이름 목록(행 순서)의 지문을 userData 형식("cocoalib.keys:개수:해시")으로 만듭니다. null 키는 빈 문자열로 봅니다.</summary>
         public static string ComputeKeysMarker(IReadOnlyList<string> keys)
         {
-            ulong hash = FnvOffset;
+            ulong hash = HashUtil.Fnv1a64Offset;
             int count = keys != null ? keys.Count : 0;
             for (int i = 0; i < count; i++)
             {
-                string key = keys[i] ?? string.Empty;
-                for (int c = 0; c < key.Length; c++)
-                {
-                    hash = (hash ^ key[c]) * FnvPrime;
-                }
+                hash = HashUtil.Fnv1a64(hash, keys[i]);
 
                 //== 키 경계를 넣어 "ab","c" 와 "a","bc" 가 같은 지문이 되지 않게 합니다.
-                hash = (hash ^ '\n') * FnvPrime;
+                hash = HashUtil.Fnv1a64(hash, '\n');
             }
 
             return KeysPrefix + count.ToString(CultureInfo.InvariantCulture) + ":" + hash.ToString("x16", CultureInfo.InvariantCulture);

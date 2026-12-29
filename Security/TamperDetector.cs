@@ -103,24 +103,8 @@ namespace Cocoa.Lib.Security
 
             Log.Warning($"[TamperDetector] 메모리 변조 감지: {info}");
 
-            if (handlers == null)
-            {
-                return;
-            }
-
             //== 구독자 하나의 예외가 다른 구독자와 값을 읽던 코드를 막지 않도록 개별로 호출합니다.
-            Delegate[] list = handlers.GetInvocationList();
-            for (int i = 0; i < list.Length; i++)
-            {
-                try
-                {
-                    ((Action<TamperInfo>)list[i]).Invoke(info);
-                }
-                catch (Exception e)
-                {
-                    Log.Error($"[TamperDetector] Detected 구독자에서 예외 발생: {e}");
-                }
-            }
+            SafeEvent.Raise(handlers, info, "[TamperDetector]", nameof(Detected));
         }
 
         //== 값 타입에는 이름이 없어, 그 값을 읽던 메서드를 남깁니다. 감지했을 때 한 번만 부르므로 StackTrace 비용은 문제되지 않습니다.

@@ -2,6 +2,8 @@ using System;
 using System.Security.Cryptography;
 using System.Text;
 
+using Cocoa.Lib.Util;
+
 namespace Cocoa.Lib.Save
 {
     /// <summary>
@@ -61,10 +63,7 @@ namespace Cocoa.Lib.Save
             //== 소유자가 그대로면 같은 배열을 돌려줘 저장소가 다시 만들지 않게 합니다.
             if (_cachedKey == null || !string.Equals(_cachedOwnerId, ownerId, StringComparison.Ordinal))
             {
-                using (HMACSHA256 hmac = new HMACSHA256(_secret))
-                {
-                    _cachedKey = hmac.ComputeHash(Encoding.UTF8.GetBytes("Cocoa.Lib.SaveKey|" + ownerId));
-                }
+                _cachedKey = HashUtil.HmacSha256(_secret, Encoding.UTF8.GetBytes("Cocoa.Lib.SaveKey|" + ownerId));
 
                 _cachedOwnerId = ownerId;
             }

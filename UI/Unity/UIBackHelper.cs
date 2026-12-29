@@ -14,6 +14,12 @@ namespace Cocoa.Lib.UI
     /// </remarks>
     public class UIBackHelper : MonoBehaviour
     {
+        #region Constants
+
+        private const string LogTag = "[UIBackHelper]";
+
+        #endregion
+
         #region Fields
 
 #if ENABLE_LEGACY_INPUT_MANAGER
@@ -88,22 +94,22 @@ namespace Cocoa.Lib.UI
             {
                 case BackResult.Closed:
                     {
-                        Raise(Closed, closed);
+                        SafeEvent.Raise(Closed, closed, LogTag, nameof(Closed));
                         break;
                     }
                 case BackResult.Blocked:
                     {
-                        Raise(Blocked);
+                        SafeEvent.Raise(Blocked, LogTag, nameof(Blocked));
                         break;
                     }
                 case BackResult.Empty:
                     {
-                        Raise(Empty);
+                        SafeEvent.Raise(Empty, LogTag, nameof(Empty));
                         break;
                     }
                 case BackResult.Suppressed:
                     {
-                        Raise(Suppressed);
+                        SafeEvent.Raise(Suppressed, LogTag, nameof(Suppressed));
                         break;
                     }
             }
@@ -130,40 +136,6 @@ namespace Cocoa.Lib.UI
 #endif
 
             return false;
-        }
-
-        private static void Raise(Action handler)
-        {
-            if (handler == null)
-            {
-                return;
-            }
-
-            try
-            {
-                handler.Invoke();
-            }
-            catch (Exception e)
-            {
-                Log.Error($"[UIBackHelper] 콜백에서 예외 발생: {e}");
-            }
-        }
-
-        private static void Raise(Action<IUI> handler, IUI ui)
-        {
-            if (handler == null)
-            {
-                return;
-            }
-
-            try
-            {
-                handler.Invoke(ui);
-            }
-            catch (Exception e)
-            {
-                Log.Error($"[UIBackHelper] 콜백에서 예외 발생: {e}");
-            }
         }
 
         #endregion

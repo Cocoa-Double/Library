@@ -149,9 +149,7 @@ namespace Cocoa.Lib.Util
 
             try
             {
-                GameObject host = new GameObject("[Cocoa.Lib] SystemPower");
-                UnityEngine.Object.DontDestroyOnLoad(host);
-                _driver = host.AddComponent<SystemPowerDriver>();
+                _driver = PersistentHost.Create<SystemPowerDriver>(PersistentHost.NamePrefix + "SystemPower");
             }
             catch (Exception e)
             {
@@ -181,12 +179,12 @@ namespace Cocoa.Lib.Util
 
             for (int i = 0; i < suspends; i++)
             {
-                Raise(_suspended, nameof(Suspended));
+                SafeEvent.Raise(_suspended, "[SystemPower]", nameof(Suspended));
             }
 
             for (int i = 0; i < resumes; i++)
             {
-                Raise(_resumed, nameof(Resumed));
+                SafeEvent.Raise(_resumed, "[SystemPower]", nameof(Resumed));
             }
         }
 
@@ -239,27 +237,6 @@ namespace Cocoa.Lib.Util
             }
 
             _driver = null;
-        }
-
-        private static void Raise(Action handlers, string eventName)
-        {
-            if (handlers == null)
-            {
-                return;
-            }
-
-            Delegate[] list = handlers.GetInvocationList();
-            for (int i = 0; i < list.Length; i++)
-            {
-                try
-                {
-                    ((Action)list[i]).Invoke();
-                }
-                catch (Exception e)
-                {
-                    Log.Error($"[SystemPower] {eventName} 구독자에서 예외 발생: {e}");
-                }
-            }
         }
 
         #endregion
