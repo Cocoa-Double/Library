@@ -13,7 +13,9 @@ namespace Cocoa.Lib.Reddot
         private string _resolvedKey;
 
         //== ID 를 정합니다. 바뀌었으면 true. 박싱된 int/long 은 정수 경로로 옮겨, 같은 정수가 다시 오면 바뀌지 않은 것으로 봅니다.
-        public bool SetId(object id)
+        //== valueIdsOnly 면 같은 값으로 볼 수 있는 ID(null, 문자열, 숫자, enum)만 Equals 로 넘기고, 다른 객체는 내용(ToString)이 바뀌었을 수 있어 늘 바뀐 것으로 봅니다(ReddotBadge).
+        //== false 면 모든 ID 를 Equals 로 비교합니다(ReddotAction).
+        public bool SetId(object id, bool valueIdsOnly)
         {
             if (id is int intId)
             {
@@ -25,7 +27,7 @@ namespace Cocoa.Lib.Reddot
                 return SetId(longId);
             }
 
-            if (!_hasNumericId && Equals(_id, id))
+            if (!_hasNumericId && Equals(_id, id) && (!valueIdsOnly || IsValueId(id)))
             {
                 return false;
             }
@@ -35,6 +37,11 @@ namespace Cocoa.Lib.Reddot
             _id = id;
             _resolvedKey = null;
             return true;
+        }
+
+        private static bool IsValueId(object id)
+        {
+            return id == null || id is string || id is System.Enum || id is decimal || id.GetType().IsPrimitive;
         }
 
         public bool SetId(long id)

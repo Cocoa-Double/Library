@@ -122,7 +122,10 @@ namespace Cocoa.Lib.Collection
             return true;
         }
 
-        /// <summary>모든 항목의 번호를 -1 로 쓰고 비웁니다.</summary>
+        /// <summary>
+        /// 모든 항목의 번호를 -1 로 쓰고 비웁니다.
+        /// 제자리 순회 중에는 모든 자리를 비워 두기만 하고(남은 항목은 건너뜀) 순회가 끝난 뒤 정리합니다.
+        /// </summary>
         public void Clear()
         {
             for (int i = 0; i < _items.Count; i++)
@@ -132,6 +135,17 @@ namespace Cocoa.Lib.Collection
                 {
                     _setIndex(item, -1);
                 }
+            }
+
+            if (_iterationDepth > 0)
+            {
+                for (int i = 0; i < _items.Count; i++)
+                {
+                    _items[i] = null;
+                }
+
+                _holeCount = _items.Count;
+                return;
             }
 
             _items.Clear();
@@ -154,7 +168,7 @@ namespace Cocoa.Lib.Collection
             try
             {
                 int count = _items.Count;
-                for (int i = 0; i < count; i++)
+                for (int i = 0; i < count && i < _items.Count; i++)
                 {
                     T item = _items[i];
                     if (item == null)

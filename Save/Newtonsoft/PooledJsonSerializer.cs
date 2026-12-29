@@ -64,11 +64,12 @@ namespace Cocoa.Lib.Save
 
         /// <param name="settings">
         /// 직렬화 설정. null 이면 NewtonsoftSerializer.CreateDefaultSettings 를 써서 NewtonsoftSerializer 와 같은 결과를 냅니다.
-        /// ContractResolver 가 비어 있으면 UnitySerializationContractResolver 를 채워 넣습니다. JsonSerializer 는 NewtonsoftSerializer 와 같은 규칙(JsonConvert.DefaultSettings 위에 덮기, CheckAdditionalContent 켬)으로 만듭니다.
+        /// ContractResolver 가 비어 있으면 UnitySerializationContractResolver 를 채워 넣습니다.
+        /// JsonSerializer 는 JsonSerializer.Create 로 만들어 JsonConvert.DefaultSettings 를 섞지 않습니다(저장 바이트를 0.12 와 같게 유지).
         /// </param>
         public PooledJsonSerializer(JsonSerializerSettings settings = null)
         {
-            _serializer = NewtonsoftSerializer.CreateSerializer(NewtonsoftSerializer.PrepareSettings(settings));
+            _serializer = JsonSerializer.Create(NewtonsoftSerializer.PrepareSettings(settings));
             _stringBuilder = new StringBuilder(InitialBufferCapacity);
             _byteStream = new MemoryStream(InitialBufferCapacity);
         }

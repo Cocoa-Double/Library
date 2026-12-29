@@ -162,6 +162,54 @@ namespace Cocoa.Lib.Editor.Tests
             Assert.AreEqual(0, registry.Count);
         }
 
+        [Test]
+        public void Clear_DuringForEach_SkipsRestAndEmptiesAfterLoop()
+        {
+            IndexedRegistry<Item> registry = Create();
+            Item a = new Item("a"), b = new Item("b"), c = new Item("c");
+            registry.Add(a);
+            registry.Add(b);
+            registry.Add(c);
+            List<string> visited = new List<string>();
+            List<Exception> errors = new List<Exception>();
+
+            registry.ForEach((item, list) =>
+            {
+                list.Add(item.Name);
+                if (item == a)
+                {
+                    registry.Clear();
+                    registry.Add(new Item("late"));
+                }
+            }, visited, (item, exception) => errors.Add(exception));
+
+            CollectionAssert.IsEmpty(errors);
+            CollectionAssert.AreEqual(new[] { "a" }, visited);
+            Assert.AreEqual(-1, b.Index);
+            Assert.AreEqual(-1, c.Index);
+            Assert.AreEqual(1, registry.Count);
+            visited.Clear();
+            registry.ForEach((item, list) => list.Add(item.Name), visited);
+            CollectionAssert.AreEqual(new[] { "late" }, visited);
+        }
+
+        [Test]
+        public void Clear_DuringForEachSnapshot_LeavesRegistryEmpty()
+        {
+            IndexedRegistry<Item> registry = Create();
+            Item a = new Item("a"), b = new Item("b");
+            registry.Add(a);
+            registry.Add(b);
+            List<Exception> errors = new List<Exception>();
+
+            registry.ForEachSnapshot((item, r) => r.Clear(), registry, (item, exception) => errors.Add(exception));
+
+            CollectionAssert.IsEmpty(errors);
+            Assert.AreEqual(0, registry.Count);
+            Assert.AreEqual(-1, a.Index);
+            Assert.AreEqual(-1, b.Index);
+        }
+
         #endregion
     }
 }

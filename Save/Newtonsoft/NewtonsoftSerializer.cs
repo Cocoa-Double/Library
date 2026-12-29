@@ -98,8 +98,12 @@ namespace Cocoa.Lib.Save
                 return serializer;
             }
 
-            //== 두 스레드가 동시에 만들어도 같은 설정의 객체라 어느 쪽을 써도 됩니다.
-            serializer = CreateSerializer(_settings);
+            //== JsonConvert.DeserializeObject 는 설정에서 따로 정하지 않았으면 CheckAdditionalContent 를 켜 뒤에 남은 내용이 있을 때 실패하게 하므로 같게 맞춥니다.
+            //== 설정의 CheckAdditionalContent 는 null 이 될 수 없는 bool 이라 '정하지 않음'과 '끔'을 밖에서 가릴 수 없습니다(JsonConvert 는 내부 API 로 가립니다).
+            //== 그래서 설정에서 켠 경우와 정하지 않은 경우 모두 켜지고, 일부러 false 로 끈 설정만 JsonConvert 와 달리 켜집니다.
+            //== 직렬화에는 영향이 없습니다. 두 스레드가 동시에 만들어도 같은 설정의 객체라 어느 쪽을 써도 됩니다.
+            serializer = JsonSerializer.CreateDefault(_settings);
+            serializer.CheckAdditionalContent = true;
             _serializer = serializer;
             return serializer;
         }
@@ -123,17 +127,6 @@ namespace Cocoa.Lib.Save
             }
 
             return settings;
-        }
-
-        //== JsonConvert 와 같게 JsonConvert.DefaultSettings 를 바탕에 깔고 넘긴 설정을 덮어 만듭니다.
-        //== JsonConvert.DeserializeObject 는 설정에서 따로 정하지 않았으면 CheckAdditionalContent 를 켜 뒤에 남은 내용이 있을 때 실패하게 하므로 같게 맞춥니다.
-        //== 설정의 CheckAdditionalContent 는 null 이 될 수 없는 bool 이라 '정하지 않음'과 '끔'을 밖에서 가릴 수 없습니다(JsonConvert 는 내부 API 로 가립니다).
-        //== 그래서 설정에서 켠 경우와 정하지 않은 경우 모두 켜지고, 일부러 false 로 끈 설정만 JsonConvert 와 달리 켜집니다. 직렬화에는 영향이 없습니다.
-        internal static JsonSerializer CreateSerializer(JsonSerializerSettings settings)
-        {
-            JsonSerializer serializer = JsonSerializer.CreateDefault(settings);
-            serializer.CheckAdditionalContent = true;
-            return serializer;
         }
 
         #endregion

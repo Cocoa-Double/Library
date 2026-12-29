@@ -110,7 +110,7 @@ namespace Cocoa.Lib.Util
             return Task.FromResult(value);
         }
 
-        /// <summary>기다리지 않고 돌립니다. 작업이 실패하면 예외를 관찰해 Log.Error 로 남깁니다(관찰되지 않은 예외로 사라지지 않게).</summary>
+        /// <summary>기다리지 않고 돌립니다. 작업이 실패하면 예외를 관찰해 Debug.LogException 으로 남깁니다(관찰되지 않은 예외로 사라지지 않게). 취소는 남기지 않습니다.</summary>
         public static void Forget(this Task task)
         {
             if (task == null)
@@ -137,8 +137,9 @@ namespace Cocoa.Lib.Util
 
         private static void ReportFault(Task task)
         {
+            //== 예전 async void 처럼 LogType.Exception 으로 남겨, 세션 로그가 바로 기록하게 합니다.
             Exception exception = task.Exception;
-            Log.Error($"[AsyncCompat] 기다리지 않은 작업에서 예외 발생: {(exception != null && exception.InnerException != null ? exception.InnerException : exception)}");
+            UnityEngine.Debug.LogException(exception != null && exception.InnerException != null ? exception.InnerException : exception);
         }
 
         #endregion

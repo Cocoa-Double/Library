@@ -65,7 +65,7 @@ namespace Cocoa.Lib.Sound
             ApplyVolume(sound);
             source.Play();
 
-            SafeEvent.Raise(SoundStarted, sound.ClipId, sound.Channel, LogTag, nameof(SoundStarted));
+            SafeEvent.Raise(SafeEvent.GetCachedInvocationList(_soundStarted, ref _soundStartedList), sound.ClipId, sound.Channel, LogTag, nameof(SoundStarted));
 
             if (fadeIn > 0f)
             {
@@ -113,7 +113,7 @@ namespace Cocoa.Lib.Sound
             sound.Reset();
             _soundPool.Push(sound);
 
-            SafeEvent.Raise(SoundStopped, clipId, channel, LogTag, nameof(SoundStopped));
+            SafeEvent.Raise(SafeEvent.GetCachedInvocationList(_soundStopped, ref _soundStoppedList), clipId, channel, LogTag, nameof(SoundStopped));
         }
 
         private AudioSource AcquireSource()

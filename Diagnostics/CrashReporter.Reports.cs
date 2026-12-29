@@ -33,8 +33,16 @@ namespace Cocoa.Lib.Diagnostics
                 string existingJson = AtomicFile.ReadAllTextOrNull(existingReportPath);
                 if (existingJson != null)
                 {
-                    CrashReport.Data existing = JsonUtility.FromJson<CrashReport.Data>(existingJson);
-                    previousAttempts = existing != null ? existing.sendAttempts : 0;
+                    //== 쓰다 끊긴 임시 파일이 올라왔을 수 있어, 읽지 못하면 실패 횟수 없이 새로 씁니다.
+                    try
+                    {
+                        CrashReport.Data existing = JsonUtility.FromJson<CrashReport.Data>(existingJson);
+                        previousAttempts = existing != null ? existing.sendAttempts : 0;
+                    }
+                    catch (Exception exception)
+                    {
+                        Log.Warning($"[CrashReporter] 기존 보고서를 읽지 못해 새로 씁니다: {existingReportPath}\n{exception.Message}");
+                    }
                 }
 
                 CrashReport.Data data = CreateData(ReportKind.Crash, sessionId, sessionId, previous.StartedAtUtcTicks, previous.AppVersion);

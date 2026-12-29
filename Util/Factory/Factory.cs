@@ -627,6 +627,15 @@ namespace Cocoa.Lib.Util
             return _database.ContainsKey(id);
         }
 
+        /// <summary>
+        /// ID 가 등록돼 있는지만 확인합니다. <see cref="CanCreate"/> 와 달리 하위 클래스가 바꿀 수 없어, 등록 여부 자체를 따지는 곳(FactoryLoader 등)에서 씁니다.
+        /// </summary>
+        public bool IsRegistered(string id)
+        {
+            EnsureInitialized();
+            return _database.ContainsKey(id);
+        }
+
         #endregion
     }
 }

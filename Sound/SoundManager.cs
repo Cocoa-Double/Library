@@ -137,18 +137,62 @@ namespace Cocoa.Lib.Sound
         private ISoundSettingsStorage _settingsStorage;
         private bool _isInitialized;
 
+        //== 이벤트 구독자와 그 호출 목록 캐시. 구독이 바뀔 때만 목록을 다시 만들어, 알릴 때마다 배열을 할당하지 않습니다.
+        private Action<SoundChannel, SoundState> _stateChanged;
+        private Delegate[] _stateChangedList;
+        private Action<string, SoundChannel> _soundStarted;
+        private Delegate[] _soundStartedList;
+        private Action<string, SoundChannel> _soundStopped;
+        private Delegate[] _soundStoppedList;
+
         #endregion
 
         #region Events
 
         /// <summary>채널 상태가 실제로 바뀌었을 때 발생합니다. (channel, newState)</summary>
-        public event Action<SoundChannel, SoundState> StateChanged;
+        public event Action<SoundChannel, SoundState> StateChanged
+        {
+            add
+            {
+                _stateChanged += value;
+                _stateChangedList = null;
+            }
+            remove
+            {
+                _stateChanged -= value;
+                _stateChangedList = null;
+            }
+        }
 
         /// <summary>재생이 시작되었을 때 발생합니다. (clipId, channel)</summary>
-        public event Action<string, SoundChannel> SoundStarted;
+        public event Action<string, SoundChannel> SoundStarted
+        {
+            add
+            {
+                _soundStarted += value;
+                _soundStartedList = null;
+            }
+            remove
+            {
+                _soundStarted -= value;
+                _soundStartedList = null;
+            }
+        }
 
         /// <summary>재생이 끝났거나 정지되었을 때 발생합니다. (clipId, channel)</summary>
-        public event Action<string, SoundChannel> SoundStopped;
+        public event Action<string, SoundChannel> SoundStopped
+        {
+            add
+            {
+                _soundStopped += value;
+                _soundStoppedList = null;
+            }
+            remove
+            {
+                _soundStopped -= value;
+                _soundStoppedList = null;
+            }
+        }
 
         #endregion
 
@@ -354,7 +398,7 @@ namespace Cocoa.Lib.Sound
 
             _settingsStorage.Save(channel, state);
 
-            SafeEvent.Raise(StateChanged, channel, state, LogTag, nameof(StateChanged));
+            SafeEvent.Raise(SafeEvent.GetCachedInvocationList(_stateChanged, ref _stateChangedList), channel, state, LogTag, nameof(StateChanged));
         }
 
         /// <summary>채널 볼륨만 바꿉니다.</summary>

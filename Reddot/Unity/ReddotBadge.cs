@@ -187,10 +187,13 @@ namespace Cocoa.Lib.Reddot
             Rebind();
         }
 
-        /// <summary>ID 를 정합니다. Use Id 가 켜져 있을 때 키 뒤에 붙습니다. 예: SetId("sword") → NewItem#sword. null 이면 꺼집니다. 같은 ID 가 다시 오면 아무것도 하지 않습니다.</summary>
+        /// <summary>
+        /// ID 를 정합니다. Use Id 가 켜져 있을 때 키 뒤에 붙습니다. 예: SetId("sword") → NewItem#sword. null 이면 꺼집니다.
+        /// 같은 문자열·숫자·enum ID 가 다시 오면 아무것도 하지 않고, 다른 객체는 같은 객체여도 키를 다시 만듭니다(ToString 이 바뀌었을 수 있음).
+        /// </summary>
         public void SetId(object id)
         {
-            if (_idKey.SetId(id))
+            if (_idKey.SetId(id, true))
             {
                 Rebind();
             }

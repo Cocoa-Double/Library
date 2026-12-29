@@ -33,21 +33,79 @@ namespace Cocoa.Lib.UI
         //== 대상 스택. null 이면 Default 를 씁니다.
         private UIStack _stack;
 
+        //== 이벤트 구독자와 그 호출 목록 캐시. 구독이 바뀔 때만 목록을 다시 만들어, 알릴 때마다 배열을 할당하지 않습니다.
+        private Action<IUI> _closed;
+        private Delegate[] _closedList;
+        private Action _blocked;
+        private Delegate[] _blockedList;
+        private Action _empty;
+        private Delegate[] _emptyList;
+        private Action _suppressed;
+        private Delegate[] _suppressedList;
+
         #endregion
 
         #region Events
 
         /// <summary>최상단 UI 가 닫혔을 때 발생합니다. 인자는 닫힌 UI 입니다.</summary>
-        public event Action<IUI> Closed;
+        public event Action<IUI> Closed
+        {
+            add
+            {
+                _closed += value;
+                _closedList = null;
+            }
+            remove
+            {
+                _closed -= value;
+                _closedList = null;
+            }
+        }
 
         /// <summary>최상단 UI 가 닫힘을 거부해 막혔을 때 발생합니다.</summary>
-        public event Action Blocked;
+        public event Action Blocked
+        {
+            add
+            {
+                _blocked += value;
+                _blockedList = null;
+            }
+            remove
+            {
+                _blocked -= value;
+                _blockedList = null;
+            }
+        }
 
         /// <summary>닫을 UI 가 없을 때 발생합니다. 앱 종료 확인을 띄우는 자리로 씁니다.</summary>
-        public event Action Empty;
+        public event Action Empty
+        {
+            add
+            {
+                _empty += value;
+                _emptyList = null;
+            }
+            remove
+            {
+                _empty -= value;
+                _emptyList = null;
+            }
+        }
 
         /// <summary>전역 차단 조건으로 Back 입력 자체가 무시되었을 때 발생합니다.</summary>
-        public event Action Suppressed;
+        public event Action Suppressed
+        {
+            add
+            {
+                _suppressed += value;
+                _suppressedList = null;
+            }
+            remove
+            {
+                _suppressed -= value;
+                _suppressedList = null;
+            }
+        }
 
         #endregion
 
@@ -94,22 +152,22 @@ namespace Cocoa.Lib.UI
             {
                 case BackResult.Closed:
                     {
-                        SafeEvent.Raise(Closed, closed, LogTag, nameof(Closed));
+                        SafeEvent.Raise(SafeEvent.GetCachedInvocationList(_closed, ref _closedList), closed, LogTag, nameof(Closed));
                         break;
                     }
                 case BackResult.Blocked:
                     {
-                        SafeEvent.Raise(Blocked, LogTag, nameof(Blocked));
+                        SafeEvent.Raise(SafeEvent.GetCachedInvocationList(_blocked, ref _blockedList), LogTag, nameof(Blocked));
                         break;
                     }
                 case BackResult.Empty:
                     {
-                        SafeEvent.Raise(Empty, LogTag, nameof(Empty));
+                        SafeEvent.Raise(SafeEvent.GetCachedInvocationList(_empty, ref _emptyList), LogTag, nameof(Empty));
                         break;
                     }
                 case BackResult.Suppressed:
                     {
-                        SafeEvent.Raise(Suppressed, LogTag, nameof(Suppressed));
+                        SafeEvent.Raise(SafeEvent.GetCachedInvocationList(_suppressed, ref _suppressedList), LogTag, nameof(Suppressed));
                         break;
                     }
             }

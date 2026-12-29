@@ -183,7 +183,7 @@ namespace Cocoa.Lib.Reddot
         /// <summary>ID 를 정합니다. Use Id 가 켜져 있을 때 키 뒤에 붙습니다. '켜질 때' 실행이면 ID 가 바뀌는 순간에도 실행합니다.</summary>
         public void SetId(object id)
         {
-            OnIdSet(_idKey.SetId(id));
+            OnIdSet(_idKey.SetId(id, false));
         }
 
         /// <summary>정수 ID 를 정합니다. SetId((object)id) 와 같은 키가 되지만 박싱하지 않습니다. int 도 이 오버로드로 옵니다.</summary>
