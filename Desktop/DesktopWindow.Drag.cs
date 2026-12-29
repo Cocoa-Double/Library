@@ -89,14 +89,7 @@ namespace Cocoa.Lib.Desktop
             //== 끌기 동안 SetWindowPos 를 반복하면 일부 환경에서 투명이 풀려 wpc 처럼 끝날 때 다시 적용합니다.
             ForceReapply();
 
-            try
-            {
-                DragEnded?.Invoke(target);
-            }
-            catch (Exception exception)
-            {
-                Log.Error($"[DesktopWindow] DragEnded 처리 중 예외.\n{exception}");
-            }
+            SafeEvent.Raise(DragEnded, target, LogTag, nameof(DragEnded));
         }
 
         #endregion
@@ -144,14 +137,7 @@ namespace Cocoa.Lib.Desktop
             _dragStartCursor = startCursor ?? cursor;
             _isDragging = true;
 
-            try
-            {
-                DragStarted?.Invoke(target);
-            }
-            catch (Exception exception)
-            {
-                Log.Error($"[DesktopWindow] DragStarted 처리 중 예외.\n{exception}");
-            }
+            SafeEvent.Raise(DragStarted, target, LogTag, nameof(DragStarted));
 
             return true;
         }

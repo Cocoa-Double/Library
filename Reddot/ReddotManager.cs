@@ -1397,33 +1397,11 @@ namespace Cocoa.Lib.Reddot
             RaiseChanged(node);
         }
 
+        //== 캐시한 배열은 고치지 않고 구독이 바뀌면 새로 만드므로, 순회 도중 구독이 바뀌어도 이번 순회는 지금 배열로 끝납니다.
         private static void RaiseChanged(Node node)
         {
-            Action<string, int> changed = _changed;
-            if (changed == null)
-            {
-                return;
-            }
-
-            //== 캐시한 배열은 고치지 않고 구독이 바뀌면 새로 만드므로, 순회 도중 구독이 바뀌어도 이번 순회는 지금 배열로 끝납니다.
-            Delegate[] changedList = _changedInvocationList;
-            if (changedList == null)
-            {
-                changedList = changed.GetInvocationList();
-                _changedInvocationList = changedList;
-            }
-
-            for (int i = 0; i < changedList.Length; i++)
-            {
-                try
-                {
-                    ((Action<string, int>)changedList[i]).Invoke(node.Key, node.Count);
-                }
-                catch (Exception exception)
-                {
-                    Log.Error($"[ReddotManager] Changed 구독자에서 예외 발생: {exception}");
-                }
-            }
+            Delegate[] list = SafeEvent.GetCachedInvocationList(_changed, ref _changedInvocationList);
+            SafeEvent.Raise(list, node.Key, node.Count, "[ReddotManager]", nameof(Changed));
         }
 
         private static void InvokeSafely(Subscription subscription, string key, int count)

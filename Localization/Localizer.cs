@@ -6,6 +6,7 @@ using UnityEngine.Localization;
 using UnityEngine.Localization.Settings;
 using UnityEngine.ResourceManagement.AsyncOperations;
 
+using Cocoa.Lib.Collection;
 using Cocoa.Lib.Util;
 
 #if COCOALIB_UNITASK
@@ -176,10 +177,9 @@ namespace Cocoa.Lib.Localization
         private static int _waitingRequests;
 
         //== 언어가 적용될 때 알릴 UI 컴포넌트 목록. 공개 이벤트 대신 쓰는 이유는 ILocalizedTarget 설명을 보세요.
-        private static readonly List<ILocalizedTarget> _targets = new List<ILocalizedTarget>();
-
-        //== 알리는 동안 대상이 등록·해제돼도 순회가 깨지지 않도록 복사해 두는 버퍼. 대상 수가 늘 때만 다시 만듭니다.
-        private static ILocalizedTarget[] _targetBuffer = new ILocalizedTarget[0];
+        private static readonly IndexedRegistry<ILocalizedTarget> _targets = new IndexedRegistry<ILocalizedTarget>(t => t.TargetIndex, (t, i) => t.TargetIndex = i);
+        private static readonly Action<ILocalizedTarget, bool> NotifyTarget = (target, initialized) => target.OnLanguageApplied(initialized);
+        private static readonly Action<ILocalizedTarget, Exception> ReportTargetError = (target, e) => Log.Error($"{LogTag} 현지화 컴포넌트 갱신 중 예외 발생: {e}");
 
         //== 플레이 세대 번호. 도메인 리로드를 끈 에디터에서 ResetStatics 가 올립니다. 비동기 흐름은 시작할 때 값을 잡고, await 뒤 달라졌으면 정적 상태를 건드리지 않고 끝냅니다.
         private static int _epoch;
@@ -590,9 +590,9 @@ namespace Cocoa.Lib.Localization
             ReportProgress(LocalizationStage.Ready, 1f, null);
             Log.Info($"{LogTag} 초기화 완료: {code}", LogColor.Green);
 
-            RaiseLanguageEvent(BeforeTargetsNotified, code, nameof(BeforeTargetsNotified));
+            SafeEvent.Raise(BeforeTargetsNotified, code, LogTag, nameof(BeforeTargetsNotified));
             NotifyTargets(true);
-            RaiseLanguageEvent(LanguageInitialized, code, nameof(LanguageInitialized));
+            SafeEvent.Raise(LanguageInitialized, code, LogTag, nameof(LanguageInitialized));
             NotifyLanguageApplied(code);
             return true;
         }
@@ -651,9 +651,9 @@ namespace Cocoa.Lib.Localization
             }
 
             ReportProgress(LocalizationStage.Ready, 1f, null);
-            RaiseLanguageEvent(BeforeTargetsNotified, code, nameof(BeforeTargetsNotified));
+            SafeEvent.Raise(BeforeTargetsNotified, code, LogTag, nameof(BeforeTargetsNotified));
             NotifyTargets(false);
-            RaiseLanguageEvent(LanguageChanged, code, nameof(LanguageChanged));
+            SafeEvent.Raise(LanguageChanged, code, LogTag, nameof(LanguageChanged));
 
             //== 구독자가 다시 그린 화면이 한 번 렌더링된 뒤에 이전 언어 리소스를 풀도록 한 프레임 기다립니다.
             await NextFrame();
@@ -928,18 +928,6 @@ namespace Cocoa.Lib.Localization
         /// </remarks>
         internal static void RegisterTarget(ILocalizedTarget target)
         {
-            if (target == null)
-            {
-                return;
-            }
-
-            int index = target.TargetIndex;
-            if (index >= 0 && index < _targets.Count && ReferenceEquals(_targets[index], target))
-            {
-                return;
-            }
-
-            target.TargetIndex = _targets.Count;
             _targets.Add(target);
         }
 
@@ -948,64 +936,18 @@ namespace Cocoa.Lib.Localization
         /// </summary>
         internal static void UnregisterTarget(ILocalizedTarget target)
         {
-            if (target == null)
-            {
-                return;
-            }
-
-            int index = target.TargetIndex;
-            target.TargetIndex = -1;
-            if (index < 0 || index >= _targets.Count || !ReferenceEquals(_targets[index], target))
-            {
-                return;
-            }
-
-            int last = _targets.Count - 1;
-            if (index != last)
-            {
-                ILocalizedTarget moved = _targets[last];
-                _targets[index] = moved;
-                moved.TargetIndex = index;
-            }
-
-            _targets.RemoveAt(last);
+            _targets.Remove(target);
         }
 
         #endregion
 
         #region Private Helpers - Progress & Events
 
-        //== 등록된 UI 컴포넌트에 언어 적용을 알립니다. 대상이 알림 안에서 다른 대상을 켜고 끌 수 있으므로 버퍼에 복사한 뒤 돕니다.
-        //== 대상 하나의 예외가 나머지를 막지 않게 따로 잡습니다. 다 돈 뒤 버퍼를 비워 파괴된 컴포넌트를 붙잡지 않습니다.
+        //== 등록된 UI 컴포넌트에 언어 적용을 알립니다. 대상이 알림 안에서 다른 대상을 켜고 끌 수 있으므로 복사본으로 돕니다(대상마다 예외를 따로 잡음).
         private static void NotifyTargets(bool initialized)
         {
-            int count = _targets.Count;
-            if (count == 0)
-            {
-                return;
-            }
-
-            if (_targetBuffer.Length < count)
-            {
-                _targetBuffer = new ILocalizedTarget[Math.Max(count, _targetBuffer.Length * 2)];
-            }
-
-            _targets.CopyTo(_targetBuffer);
-            for (int i = 0; i < count; i++)
-            {
-                try
-                {
-                    _targetBuffer[i].OnLanguageApplied(initialized);
-                }
-                catch (Exception e)
-                {
-                    Log.Error($"{LogTag} 현지화 컴포넌트 갱신 중 예외 발생: {e}");
-                }
-            }
-
-            Array.Clear(_targetBuffer, 0, count);
+            _targets.ForEachSnapshot(NotifyTarget, initialized, ReportTargetError);
         }
-
 
         private static void BeginOperation(IProgress<LocalizationProgress> progress)
         {
@@ -1058,29 +1000,6 @@ namespace Cocoa.Lib.Localization
             catch (Exception e)
             {
                 Log.Error($"{LogTag} 진행률 구독자에서 예외 발생: {e}");
-            }
-        }
-
-        //== 구독자 하나의 예외가 나머지를 막지 않도록 개별로 호출합니다.
-        //== GetInvocationList 는 배열을 만들지만 언어 이벤트는 세션당 몇 번 수준이라 문제되지 않습니다.
-        private static void RaiseLanguageEvent(Action<string> handlers, string code, string eventName)
-        {
-            if (handlers == null)
-            {
-                return;
-            }
-
-            Delegate[] list = handlers.GetInvocationList();
-            for (int i = 0; i < list.Length; i++)
-            {
-                try
-                {
-                    ((Action<string>)list[i]).Invoke(code);
-                }
-                catch (Exception e)
-                {
-                    Log.Error($"{LogTag} {eventName} 구독자에서 예외 발생: {e}");
-                }
             }
         }
 

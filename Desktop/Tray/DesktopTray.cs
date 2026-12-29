@@ -29,6 +29,7 @@ namespace Cocoa.Lib.Desktop
         #region Constants
 
         //== 체크·활성 함수를 다시 평가하는 간격. 메뉴는 사람이 여는 것이라 이 정도 지연은 보이지 않습니다.
+        private const string LogTag = "[DesktopTray]";
         private const float StateRefreshInterval = 0.25f;
 
         #endregion
@@ -221,14 +222,7 @@ namespace Cocoa.Lib.Desktop
                     Log.Warning("[DesktopTray] 트레이 아이콘을 등록하지 못했습니다. 작업 표시줄 버튼을 다시 보이게 합니다.");
                 }
 
-                try
-                {
-                    IconFailedChanged?.Invoke(iconFailed);
-                }
-                catch (Exception exception)
-                {
-                    Log.Error($"[DesktopTray] 아이콘 상태 처리 중 예외.\n{exception}");
-                }
+                SafeEvent.Raise(IconFailedChanged, iconFailed, LogTag, nameof(IconFailedChanged));
             }
 
             if (_isStructureDirty || now >= _nextStateRefresh)
@@ -324,22 +318,17 @@ namespace Cocoa.Lib.Desktop
         //== 메뉴 클릭 처리기를 돌리는 숨은 컴포넌트를 만듭니다. DesktopWindow 가 꺼져 있어도 메뉴(특히 종료)가 동작해야 하기 때문입니다.
         internal static void EnsurePump()
         {
-            if (_pump != null || !Application.isPlaying)
+            if (!Application.isPlaying)
             {
                 return;
             }
 
-            GameObject host = new GameObject("CocoaLib.DesktopTrayPump") { hideFlags = HideFlags.HideInHierarchy | HideFlags.DontSave };
-            UnityEngine.Object.DontDestroyOnLoad(host);
-            _pump = host.AddComponent<DesktopTrayPump>();
+            PersistentHost.GetOrCreate(ref _pump, PersistentHost.NamePrefix + "DesktopTrayPump", HideFlags.HideInHierarchy | HideFlags.DontSave);
         }
 
         internal static void DetachPump(DesktopTrayPump pump)
         {
-            if (ReferenceEquals(_pump, pump))
-            {
-                _pump = null;
-            }
+            PersistentHost.Release(ref _pump, pump);
         }
 
         #endregion
@@ -376,14 +365,7 @@ namespace Cocoa.Lib.Desktop
             int leftClicks = Interlocked.Exchange(ref _pendingLeftClicks, 0);
             for (int i = 0; i < leftClicks; i++)
             {
-                try
-                {
-                    LeftClicked?.Invoke();
-                }
-                catch (Exception exception)
-                {
-                    Log.Error($"[DesktopTray] 왼쪽 클릭 처리 중 예외.\n{exception}");
-                }
+                SafeEvent.Raise(LeftClicked, LogTag, nameof(LeftClicked));
             }
 
             lock (CommandLock)
@@ -405,14 +387,7 @@ namespace Cocoa.Lib.Desktop
                     continue;
                 }
 
-                try
-                {
-                    item.OnClick();
-                }
-                catch (Exception exception)
-                {
-                    Log.Error($"[DesktopTray] '{item.Label}' 처리 중 예외.\n{exception}");
-                }
+                SafeEvent.Invoke(item.OnClick, LogTag, $"'{item.Label}'");
             }
 
             DrainBuffer.Clear();

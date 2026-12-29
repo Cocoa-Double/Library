@@ -32,6 +32,8 @@ namespace Cocoa.Lib.Desktop
     {
         #region Constants
 
+        private const string LogTag = "[DesktopWindow]";
+
         //== 디스플레이 변경 메시지를 놓친 경우를 대비해 모니터 배치를 다시 확인하는 간격(초).
         private const float MonitorPollInterval = 2f;
 
@@ -770,14 +772,7 @@ namespace Cocoa.Lib.Desktop
         private void NotifyClickThroughChanged()
         {
             bool clickThrough = IsClickThrough;
-            try
-            {
-                ClickThroughChanged?.Invoke(clickThrough);
-            }
-            catch (Exception exception)
-            {
-                Log.Error($"[DesktopWindow] ClickThroughChanged 처리 중 예외.\n{exception}");
-            }
+            SafeEvent.Raise(ClickThroughChanged, clickThrough, LogTag, nameof(ClickThroughChanged));
         }
 
         #endregion
@@ -806,14 +801,7 @@ namespace Cocoa.Lib.Desktop
             ApplyLayout(true);
             ForceReapply();
 
-            try
-            {
-                DisplayChanged?.Invoke();
-            }
-            catch (Exception exception)
-            {
-                Log.Error($"[DesktopWindow] DisplayChanged 처리 중 예외.\n{exception}");
-            }
+            SafeEvent.Raise(DisplayChanged, LogTag, nameof(DisplayChanged));
         }
 
         private void RefreshMonitors()

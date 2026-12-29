@@ -4,6 +4,7 @@ using System.Reflection;
 using TMPro;
 using UnityEngine;
 
+using Cocoa.Lib.Collection;
 using Cocoa.Lib.Util;
 
 using Conditional = System.Diagnostics.ConditionalAttribute;
@@ -106,8 +107,9 @@ namespace Cocoa.Lib.Localization
         private static readonly FieldInfo _cachedTextElementField = typeof(TMP_Text).GetField("m_cached_TextElement", InstanceFieldFlags);
         private static readonly FieldInfo _textInfoField = typeof(TMP_Text).GetField("m_textInfo", InstanceFieldFlags);
 
-        private static readonly List<AutoLocalizedFont> _targets = new List<AutoLocalizedFont>();
-        private static AutoLocalizedFont[] _targetBuffer = new AutoLocalizedFont[0];
+        private static readonly IndexedRegistry<AutoLocalizedFont> _targets = new IndexedRegistry<AutoLocalizedFont>(t => t.FontTargetIndex, (t, i) => t.FontTargetIndex = i);
+        private static readonly Action<AutoLocalizedFont, int> _notifyTarget = (target, unused) => target.OnFontGroupChanged();
+        private static readonly Action<AutoLocalizedFont, Exception> _reportTargetError = (target, e) => Log.Error($"{LogTag} 폰트 적용 중 예외 발생: {e}");
 
         //== 옮기기에서 빼는 글자(LanguageDropdown 의 언어 이름 글자).
         private static readonly HashSet<TMP_Text> _excludedTexts = new HashSet<TMP_Text>();
@@ -308,44 +310,12 @@ namespace Cocoa.Lib.Localization
         //== 폰트는 언어가 아니라 그룹이 바뀔 때만 다시 적용하면 되므로(언어가 달라도 그룹이 같을 수 있음) Localizer 목록과 따로 둡니다.
         internal static void RegisterTarget(AutoLocalizedFont target)
         {
-            if (target == null)
-            {
-                return;
-            }
-
-            int index = target.FontTargetIndex;
-            if (index >= 0 && index < _targets.Count && ReferenceEquals(_targets[index], target))
-            {
-                return;
-            }
-
-            target.FontTargetIndex = _targets.Count;
             _targets.Add(target);
         }
 
         internal static void UnregisterTarget(AutoLocalizedFont target)
         {
-            if (target == null)
-            {
-                return;
-            }
-
-            int index = target.FontTargetIndex;
-            target.FontTargetIndex = -1;
-            if (index < 0 || index >= _targets.Count || !ReferenceEquals(_targets[index], target))
-            {
-                return;
-            }
-
-            int last = _targets.Count - 1;
-            if (index != last)
-            {
-                AutoLocalizedFont moved = _targets[last];
-                _targets[index] = moved;
-                moved.FontTargetIndex = index;
-            }
-
-            _targets.RemoveAt(last);
+            _targets.Remove(target);
         }
 
         //== 정리(새 폰트로 옮기기)에서 빼는 글자를 등록하고 풉니다. LanguageDropdown 이 언어 이름 글자에 씁니다.
@@ -509,7 +479,7 @@ namespace Cocoa.Lib.Localization
 
             WarnExcludedTextsUsingGroupFont();
             NotifyTargets();
-            RaiseFontChanged(_current);
+            SafeEvent.Raise(FontChanged, _current, LogTag, nameof(FontChanged));
         }
 
         //== 준비기의 OnLanguageApplied. 성공이면 화면이 새 폰트로 그려진 다음 프레임이고, 실패면 바뀌지 않은 지금 언어 코드로 옵니다.
@@ -1008,57 +978,10 @@ namespace Cocoa.Lib.Localization
 
         #region Private Helpers - Notify
 
-        //== 대상이 알림 안에서 다른 대상을 켜고 끌 수 있으므로 버퍼에 복사한 뒤 돕니다. 대상 하나의 예외가 나머지를 막지 않게 따로 잡습니다.
+        //== 대상이 알림 안에서 다른 대상을 켜고 끌 수 있으므로 복사본으로 돕니다. 대상 하나의 예외가 나머지를 막지 않게 따로 잡습니다.
         private static void NotifyTargets()
         {
-            int count = _targets.Count;
-            if (count == 0)
-            {
-                return;
-            }
-
-            if (_targetBuffer.Length < count)
-            {
-                _targetBuffer = new AutoLocalizedFont[Math.Max(count, _targetBuffer.Length * 2)];
-            }
-
-            _targets.CopyTo(_targetBuffer);
-            for (int i = 0; i < count; i++)
-            {
-                try
-                {
-                    _targetBuffer[i].OnFontGroupChanged();
-                }
-                catch (Exception e)
-                {
-                    Log.Error($"{LogTag} 폰트 적용 중 예외 발생: {e}");
-                }
-            }
-
-            Array.Clear(_targetBuffer, 0, count);
-        }
-
-        //== 구독자 하나의 예외가 나머지를 막지 않도록 개별로 호출합니다. 폰트가 바뀔 때만 불려 GetInvocationList 의 할당은 문제되지 않습니다.
-        private static void RaiseFontChanged(FontGroup group)
-        {
-            Action<FontGroup> handlers = FontChanged;
-            if (handlers == null)
-            {
-                return;
-            }
-
-            Delegate[] list = handlers.GetInvocationList();
-            for (int i = 0; i < list.Length; i++)
-            {
-                try
-                {
-                    ((Action<FontGroup>)list[i]).Invoke(group);
-                }
-                catch (Exception e)
-                {
-                    Log.Error($"{LogTag} {nameof(FontChanged)} 구독자에서 예외 발생: {e}");
-                }
-            }
+            _targets.ForEachSnapshot(_notifyTarget, 0, _reportTargetError);
         }
 
         #endregion

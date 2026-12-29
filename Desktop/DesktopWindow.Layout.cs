@@ -224,14 +224,7 @@ namespace Cocoa.Lib.Desktop
         //== 구독자 예외가 배치 흐름(첫 적용 뒤의 클릭 통과 설정, DisplayChanged 알림 등)을 끊지 않게 감쌉니다.
         private void NotifyLayoutCompleted()
         {
-            try
-            {
-                LayoutCompleted?.Invoke();
-            }
-            catch (Exception exception)
-            {
-                Log.Error($"[DesktopWindow] LayoutCompleted 처리 중 예외.\n{exception}");
-            }
+            SafeEvent.Raise(LayoutCompleted, LogTag, nameof(LayoutCompleted));
         }
 
         private RectInt ComputeCharacterRect(bool restore)

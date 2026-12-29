@@ -288,14 +288,7 @@ namespace Cocoa.Lib.Desktop
 
             _store?.MarkDirty(_runtime);
 
-            try
-            {
-                SettingsChanged?.Invoke(Settings);
-            }
-            catch (Exception exception)
-            {
-                Log.Error($"[DesktopWindow] SettingsChanged 처리 중 예외.\n{exception}");
-            }
+            SafeEvent.Raise(SettingsChanged, Settings, LogTag, nameof(SettingsChanged));
         }
 
         #endregion
