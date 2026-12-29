@@ -3,7 +3,6 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
-using System.Text;
 using UnityEditor;
 using UnityEditor.Callbacks;
 using UnityEngine;
@@ -467,7 +466,7 @@ namespace Cocoa.Lib.Editor.MasterTable
             {
                 EnumBucket bucket = buckets[i];
                 string source = TableCodeGenerator.GenerateEnum(bucket.TypeName, bucket.OrderedValues, settings.TableNamespace);
-                WriteIfChanged(Path.Combine(settings.TableOutputPath, $"{bucket.TypeName}.cs"), source, writtenPaths);
+                CodeGenUtility.WriteIfChanged(Path.Combine(settings.TableOutputPath, $"{bucket.TypeName}.cs"), source, writtenPaths);
             }
         }
 
@@ -501,7 +500,7 @@ namespace Cocoa.Lib.Editor.MasterTable
 
                     string source = TableCodeGenerator.GenerateClusterSubClass(
                         cluster, clusterNamespace, settings.EnumExternalMaps);
-                    WriteIfChanged(Path.Combine(clusterFolder, $"{cluster.SubClassSimpleName}.cs"), source, writtenPaths);
+                    CodeGenUtility.WriteIfChanged(Path.Combine(clusterFolder, $"{cluster.SubClassSimpleName}.cs"), source, writtenPaths);
                 }
             }
         }
@@ -537,7 +536,7 @@ namespace Cocoa.Lib.Editor.MasterTable
                     inheritedFieldNames,
                     ResolveLocalizationCollection(settings, sheet.SheetName),
                     ResolveLocalizationColumns(settings, sheet));
-                WriteIfChanged(Path.Combine(settings.TableOutputPath, $"{sheet.SheetName}.cs"), tableSource, writtenPaths);
+                CodeGenUtility.WriteIfChanged(Path.Combine(settings.TableOutputPath, $"{sheet.SheetName}.cs"), tableSource, writtenPaths);
             }
 
             string masterSource = TableCodeGenerator.GenerateMasterTableClass(
@@ -547,7 +546,7 @@ namespace Cocoa.Lib.Editor.MasterTable
                 settings.MasterTableNamespace,
                 settings.RuntimeNamespace,
                 settings.EnumExternalMaps);
-            WriteIfChanged(
+            CodeGenUtility.WriteIfChanged(
                 Path.Combine(settings.MasterTableOutputPath, $"MasterTable_{sheet.SheetName}.cs"),
                 masterSource,
                 writtenPaths);
@@ -1206,27 +1205,6 @@ namespace Cocoa.Lib.Editor.MasterTable
 
         #region Private Helpers - 파일 / 에셋
 
-        //== 내용이 같으면 쓰지 않습니다. 파일 시각만 바뀌어도 Unity 가 전체 재컴파일을 돕니다.
-        private static void WriteIfChanged(string path, string content, List<string> writtenPaths)
-        {
-            string directory = Path.GetDirectoryName(path);
-            if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
-            {
-                Directory.CreateDirectory(directory);
-            }
-
-            if (File.Exists(path) && File.ReadAllText(path) == content)
-            {
-                return;
-            }
-
-            File.WriteAllText(path, content, new UTF8Encoding(false));
-            if (writtenPaths != null)
-            {
-                writtenPaths.Add(path.Replace('\\', '/'));
-            }
-        }
-
         //== 새로 만든 폴더와 파일을 AssetDatabase 에 알립니다. 건너뛰면 방금 만든 폴더를 모르는 상태로 남습니다.
         private static void ImportWrittenAssets(List<string> writtenPaths)
         {
@@ -1291,7 +1269,7 @@ namespace Cocoa.Lib.Editor.MasterTable
             return created;
         }
 
-        //== Directory.CreateDirectory 만 쓰면 Refresh 전까지 AssetDatabase 가 폴더를 몰라 같은 프레임의 CreateAsset 이 실패합니다.
+        //== Assets 밖(Packages 등)은 AssetDatabase 로 폴더를 만들 수 없어 파일 시스템에 바로 만듭니다.
         private static bool EnsureAssetFolder(string folder)
         {
             if (string.IsNullOrEmpty(folder))
@@ -1299,37 +1277,13 @@ namespace Cocoa.Lib.Editor.MasterTable
                 return false;
             }
 
-            string normalized = folder.Replace('\\', '/');
-            if (!normalized.StartsWith("Assets"))
+            if (!EditorAssetPaths.IsUnderAssets(folder))
             {
-                Directory.CreateDirectory(normalized);
+                Directory.CreateDirectory(folder);
                 return true;
             }
 
-            if (AssetDatabase.IsValidFolder(normalized))
-            {
-                return true;
-            }
-
-            string[] segments = normalized.Split('/');
-            string current = segments[0];
-            for (int i = 1; i < segments.Length; i++)
-            {
-                if (string.IsNullOrEmpty(segments[i]))
-                {
-                    continue;
-                }
-
-                string next = $"{current}/{segments[i]}";
-                if (!AssetDatabase.IsValidFolder(next))
-                {
-                    AssetDatabase.CreateFolder(current, segments[i]);
-                }
-
-                current = next;
-            }
-
-            return AssetDatabase.IsValidFolder(normalized);
+            return EditorAssetPaths.EnsureFolder(folder) != null;
         }
 
         #endregion

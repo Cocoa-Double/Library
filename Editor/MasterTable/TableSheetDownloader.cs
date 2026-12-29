@@ -92,13 +92,7 @@ namespace Cocoa.Lib.Editor.MasterTable
         {
             List<List<string>> rows = new List<List<string>>();
 
-            Dictionary<string, object> root = TableJson.Parse(json) as Dictionary<string, object>;
-            if (root == null || !root.TryGetValue("values", out object valuesValue))
-            {
-                return rows;
-            }
-
-            List<object> values = valuesValue as List<object>;
+            List<object> values = (EditorJson.Parse(json) as EditorJson.JsonObject)?.GetArray("values");
             if (values == null)
             {
                 return rows;

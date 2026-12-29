@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 
@@ -12,79 +13,30 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
     /// 시트는 어트리뷰트에 적은 같은 깊이의 필드, 그 다음 같은 오브젝트의 애니메이터 컴포넌트(SpriteSheetAnimator, SpriteSheetGraphic)에서 찾습니다.
     /// </remarks>
     [CustomPropertyDrawer(typeof(SpriteAnimationNameAttribute))]
-    public sealed class SpriteAnimationNameDrawer : PropertyDrawer
+    public sealed class SpriteAnimationNameDrawer : StringPickerDrawer<SpriteSheetAsset>
     {
-        #region Constants
+        #region Properties
 
-        private const float ButtonWidth = 20f;
-
-        #endregion
-
-        #region Public API
-
-        public override float GetPropertyHeight(SerializedProperty property, GUIContent label)
+        protected override string AttributeName
         {
-            return EditorGUIUtility.singleLineHeight;
+            get { return "[SpriteAnimationName]"; }
         }
 
-        public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
+        protected override string MissingSourceTooltip
         {
-            if (property.propertyType != SerializedPropertyType.String)
-            {
-                EditorGUI.LabelField(position, label.text, "[SpriteAnimationName] 는 string 에만 붙일 수 있습니다.");
-                return;
-            }
+            get { return "시트를 먼저 지정하세요."; }
+        }
 
-            SpriteSheetAsset sheet = FindSheet(property);
-            string value = property.stringValue;
-            bool isKnown = string.IsNullOrEmpty(value) || sheet == null || sheet.HasClip(value);
-
-            GUIContent content = new GUIContent(label);
-            if (!isKnown)
-            {
-                content.tooltip = $"'{value}' 은 시트 '{sheet.name}' 에 없습니다.";
-            }
-
-            EditorGUI.BeginProperty(position, content, property);
-            Rect fieldRect = new Rect(position.x, position.y, position.width - ButtonWidth - 2f, position.height);
-            Rect buttonRect = new Rect(position.xMax - ButtonWidth, position.y, ButtonWidth, position.height);
-
-            Color previous = GUI.color;
-            if (!isKnown)
-            {
-                GUI.color = new Color(1f, 0.55f, 0.55f);
-            }
-
-            bool previousMixed = EditorGUI.showMixedValue;
-            EditorGUI.showMixedValue = property.hasMultipleDifferentValues;
-            EditorGUI.BeginChangeCheck();
-            string edited = EditorGUI.DelayedTextField(fieldRect, content, value);
-            if (EditorGUI.EndChangeCheck())
-            {
-                property.stringValue = edited.Trim();
-            }
-
-            EditorGUI.showMixedValue = previousMixed;
-            GUI.color = previous;
-
-            using (new EditorGUI.DisabledScope(sheet == null))
-            {
-                if (GUI.Button(buttonRect, new GUIContent("▾", sheet == null ? "시트를 먼저 지정하세요." : "시트의 애니메이션에서 고르기"), EditorStyles.miniButton))
-                {
-                    //== 입력 칸에 확정하지 않은 글자가 있으면 고른 값을 덮어쓰므로 입력 포커스를 먼저 풉니다.
-                    GUIUtility.keyboardControl = 0;
-                    ShowMenu(property, sheet, value);
-                }
-            }
-
-            EditorGUI.EndProperty();
+        protected override string PickTooltip
+        {
+            get { return "시트의 애니메이션에서 고르기"; }
         }
 
         #endregion
 
-        #region Private Helpers
+        #region StringPickerDrawer
 
-        private SpriteSheetAsset FindSheet(SerializedProperty property)
+        protected override SpriteSheetAsset FindSource(SerializedProperty property)
         {
             SpriteAnimationNameAttribute target = (SpriteAnimationNameAttribute)attribute;
             if (!string.IsNullOrEmpty(target.SheetField))
@@ -118,39 +70,25 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             return null;
         }
 
-        private static void ShowMenu(SerializedProperty property, SpriteSheetAsset sheet, string current)
+        protected override bool Contains(SpriteSheetAsset source, string value)
         {
-            SerializedObject serializedObject = property.serializedObject;
-            string propertyPath = property.propertyPath;
-            GenericMenu menu = new GenericMenu();
-            menu.AddItem(new GUIContent("(없음)"), string.IsNullOrEmpty(current), () => Assign(serializedObject, propertyPath, string.Empty));
-            menu.AddSeparator(string.Empty);
-            foreach (string name in SpriteEditorGui.GetClipNames(sheet))
-            {
-                string value = name;
-                menu.AddItem(new GUIContent(value.Replace('/', '∕')), value == current, () => Assign(serializedObject, propertyPath, value));
-            }
-
-            menu.ShowAsContext();
+            return source.HasClip(value);
         }
 
-        //== 메뉴 콜백은 OnGUI 밖에서 불리므로 SerializedObject 를 다시 갱신하고 적용합니다.
-        private static void Assign(SerializedObject serializedObject, string propertyPath, string value)
+        protected override void CollectOptions(SpriteSheetAsset source, List<(string value, string label)> options)
         {
-            if (serializedObject == null || serializedObject.targetObject == null)
+            foreach (string name in SpriteEditorGui.GetClipNames(source))
             {
-                return;
+                options.Add((name, name));
             }
+        }
 
-            serializedObject.Update();
-            SerializedProperty property = serializedObject.FindProperty(propertyPath);
-            if (property == null)
+        protected override void DecorateLabel(SerializedProperty property, SpriteSheetAsset source, string value, bool isKnown, GUIContent content)
+        {
+            if (!isKnown)
             {
-                return;
+                content.tooltip = $"'{value}' 은 시트 '{source.name}' 에 없습니다.";
             }
-
-            property.stringValue = value;
-            serializedObject.ApplyModifiedProperties();
         }
 
         #endregion

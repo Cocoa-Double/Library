@@ -84,39 +84,17 @@ namespace Cocoa.Lib.Editor.Sound
         /// <summary>클립으로 만들어질 SoundDefinition 의 에셋 경로를 반환합니다.</summary>
         public static string GetDefinitionPath(AudioClip clip, string parentFolder)
         {
-            return $"{NormalizePath(parentFolder)}/{DefinitionsFolderName}/{AssetNamePrefix}{ExtractId(clip.name)}.asset";
+            return $"{EditorAssetPaths.Normalize(parentFolder)}/{DefinitionsFolderName}/{AssetNamePrefix}{ExtractId(clip.name)}.asset";
         }
 
         #endregion
 
         #region Public API - Paths
 
-        /// <summary>
-        /// 경로 구분자를 '/' 로 통일하고 끝의 '/' 를 뗍니다.
-        /// System.IO.Path 는 Windows 에서 '\' 를 돌려주는데, AssetDatabase 경로와 섞이면 같은 폴더도 다른 문자열이 되어 비교가 어긋납니다.
-        /// </summary>
-        public static string NormalizePath(string path)
-        {
-            if (string.IsNullOrEmpty(path))
-            {
-                return string.Empty;
-            }
-
-            return path.Replace('\\', '/').TrimEnd('/');
-        }
-
-        /// <summary>에셋 경로의 부모 폴더 경로를 '/' 구분자로 반환합니다.</summary>
-        public static string GetParentFolder(string assetPath)
-        {
-            string normalized = NormalizePath(assetPath);
-            int slash = normalized.LastIndexOf('/');
-            return slash > 0 ? normalized.Substring(0, slash) : normalized;
-        }
-
         /// <summary>부모 폴더 아래 SoundDefinitions 폴더를 확보하고 경로를 반환합니다. 부모 폴더가 없으면 null.</summary>
         public static string EnsureDefinitionsFolder(string parentFolder)
         {
-            string parent = NormalizePath(parentFolder);
+            string parent = EditorAssetPaths.Normalize(parentFolder);
             if (!AssetDatabase.IsValidFolder(parent))
             {
                 Log.Warning($"[SoundEditorTools] '{parent}' 는 유효한 폴더가 아닙니다.");
@@ -152,7 +130,7 @@ namespace Cocoa.Lib.Editor.Sound
 
             if (string.IsNullOrEmpty(parentFolder))
             {
-                parentFolder = GetParentFolder(AssetDatabase.GetAssetPath(clip));
+                parentFolder = EditorAssetPaths.GetParent(AssetDatabase.GetAssetPath(clip));
             }
 
             //== 다시 실행해도 같은 클립의 에셋이 _1, _2 로 불어나지 않도록 기존 에셋을 돌려줍니다.
@@ -230,8 +208,8 @@ namespace Cocoa.Lib.Editor.Sound
                 return false;
             }
 
-            string targetFolder = $"{NormalizePath(libraryFolder)}/{DefinitionsFolderName}";
-            if (string.Equals(GetParentFolder(currentPath), targetFolder, StringComparison.OrdinalIgnoreCase))
+            string targetFolder = $"{EditorAssetPaths.Normalize(libraryFolder)}/{DefinitionsFolderName}";
+            if (string.Equals(EditorAssetPaths.GetParent(currentPath), targetFolder, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }

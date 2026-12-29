@@ -533,7 +533,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             SpriteSheetCreatedPaths created = new SpriteSheetCreatedPaths();
-            string folder = EnsureFolder(request.SaveFolder, created);
+            string folder = EditorAssetPaths.EnsureFolder(request.SaveFolder, created.Folders);
             if (folder == null)
             {
                 error = $"저장 폴더 '{request.SaveFolder}' 를 만들 수 없습니다.";
@@ -876,41 +876,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         #region Public API - Folders
 
-        /// <summary>Assets 아래 폴더를 (중간 폴더까지) 만들고 경로를 돌려줍니다. 새로 만든 폴더는 created 에 남깁니다. Assets 밖이면 null.</summary>
-        public static string EnsureFolder(string folder, SpriteSheetCreatedPaths created = null)
-        {
-            if (string.IsNullOrEmpty(folder))
-            {
-                return null;
-            }
-
-            folder = folder.Replace('\\', '/').TrimEnd('/');
-            if (folder != "Assets" && !folder.StartsWith("Assets/", StringComparison.Ordinal))
-            {
-                return null;
-            }
-
-            if (AssetDatabase.IsValidFolder(folder))
-            {
-                return folder;
-            }
-
-            string current = "Assets";
-            foreach (string part in folder.Substring("Assets".Length).Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries))
-            {
-                string next = current + "/" + part;
-                if (!AssetDatabase.IsValidFolder(next))
-                {
-                    AssetDatabase.CreateFolder(current, part);
-                    created?.Folders.Add(next);
-                }
-
-                current = next;
-            }
-
-            return AssetDatabase.IsValidFolder(current) ? current : null;
-        }
-
         /// <summary>폴더 선택 창을 띄워 Assets 안의 폴더를 고릅니다. 취소하면 null, Assets 밖이면 null 과 사유.</summary>
         public static string PickAssetsFolder(string title, string current, out string error)
         {
@@ -973,7 +938,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             error = null;
             List<string> result = new List<string>();
             SpriteSheetCreatedPaths attempt = new SpriteSheetCreatedPaths();
-            string folder = EnsureFolder(targetFolder, attempt);
+            string folder = EditorAssetPaths.EnsureFolder(targetFolder, attempt.Folders);
             if (folder == null)
             {
                 error = "복사할 폴더는 Assets 안이어야 합니다.";
@@ -1261,7 +1226,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             List<string> candidates = new List<string>();
             try
             {
-                if (MiniJson.Parse(File.ReadAllText(jsonPath)) is MiniJson.JsonObject root)
+                if (EditorJson.Parse(File.ReadAllText(jsonPath)) is EditorJson.JsonObject root)
                 {
                     string image = root.GetObject("meta")?.GetString("image");
                     if (!string.IsNullOrEmpty(image))

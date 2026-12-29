@@ -27,17 +27,6 @@ namespace Cocoa.Lib.Editor.Reddot
 
         private const string GeneratedPathKey = "Cocoa.Lib.Reddot.GeneratedPath";
 
-        private static readonly HashSet<string> CSharpKeywords = new HashSet<string>
-        {
-            "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked", "class", "const", "continue",
-            "decimal", "default", "delegate", "do", "double", "else", "enum", "event", "explicit", "extern", "false", "finally",
-            "fixed", "float", "for", "foreach", "goto", "if", "implicit", "in", "int", "interface", "internal", "is", "lock",
-            "long", "namespace", "new", "null", "object", "operator", "out", "override", "params", "private", "protected",
-            "public", "readonly", "ref", "return", "sbyte", "sealed", "short", "sizeof", "stackalloc", "static", "string",
-            "struct", "switch", "this", "throw", "true", "try", "typeof", "uint", "ulong", "unchecked", "unsafe", "ushort",
-            "using", "virtual", "void", "volatile", "while"
-        };
-
         #endregion
 
         #region Unity Messages
@@ -285,14 +274,17 @@ namespace Cocoa.Lib.Editor.Reddot
             }
 
             EditorPrefs.SetString(GeneratedPathKey, path);
-            File.WriteAllText(path, BuildSource(registry, Path.GetFileNameWithoutExtension(path)), new UTF8Encoding(false));
-            AssetDatabase.ImportAsset(path);
+            if (CodeGenUtility.WriteIfChanged(path, BuildSource(registry, Path.GetFileNameWithoutExtension(path))))
+            {
+                AssetDatabase.ImportAsset(path);
+            }
+
             Debug.Log($"[ReddotRegistry] 키 상수를 생성했습니다: {path}");
         }
 
         private static string BuildSource(ReddotRegistry registry, string className)
         {
-            string safeClassName = Sanitize(className);
+            string safeClassName = CodeGenUtility.ToIdentifier(className);
             StringBuilder builder = new StringBuilder();
             builder.AppendLine("// 이 파일은 ReddotRegistry 에서 생성했습니다. 직접 고치지 말고 레드닷 목록을 고친 뒤 다시 생성하세요.");
             builder.AppendLine();
@@ -304,62 +296,24 @@ namespace Cocoa.Lib.Editor.Reddot
             List<string> keys = ReddotEditorUtility.CollectKeys(registry);
             foreach (string key in keys)
             {
-                string baseName = Sanitize(key);
+                string baseName = CodeGenUtility.ToIdentifier(key);
 
                 //== "New Item" 과 "New_Item" 처럼 같은 이름이 나오면 숫자를 붙여 둘 다 남기고 알립니다.
-                string name = baseName;
-                for (int suffix = 2; !usedNames.Add(name); suffix++)
-                {
-                    name = baseName + suffix;
-                }
-
+                string name = CodeGenUtility.MakeUnique(baseName, usedNames);
                 if (name != baseName)
                 {
                     Debug.LogWarning($"[ReddotRegistry] '{key}' 의 상수 이름이 겹쳐 {name} 으로 만듭니다.");
                 }
 
-                if (CSharpKeywords.Contains(name))
-                {
-                    name = "@" + name;
-                }
-
                 string description = registry.GetDescription(key);
                 string chain = registry.DescribeChain(key);
                 string summary = description.Length > 0 ? $"{description} ({chain})" : chain;
-                builder.AppendLine($"    /// <summary>{EscapeXml(summary)}</summary>");
-                builder.AppendLine($"    public const string {name} = \"{EscapeLiteral(key)}\";");
+                builder.AppendLine($"    /// <summary>{CodeGenUtility.EscapeXmlDoc(summary)}</summary>");
+                builder.AppendLine($"    public const string {CodeGenUtility.EscapeKeyword(name)} = \"{CodeGenUtility.EscapeStringLiteral(key)}\";");
                 builder.AppendLine();
             }
 
             builder.AppendLine("}");
-            return builder.ToString();
-        }
-
-        private static string EscapeLiteral(string text)
-        {
-            return text.Replace("\\", "\\\\").Replace("\"", "\\\"");
-        }
-
-        private static string EscapeXml(string text)
-        {
-            return text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\r", " ").Replace("\n", " ");
-        }
-
-        //== C# 식별자로 쓸 수 없는 문자는 밑줄로 바꾸고, 숫자로 시작하거나 비어 있으면 앞에 밑줄을 붙입니다.
-        private static string Sanitize(string text)
-        {
-            StringBuilder builder = new StringBuilder(text.Length + 1);
-            for (int i = 0; i < text.Length; i++)
-            {
-                char c = text[i];
-                builder.Append(char.IsLetterOrDigit(c) || c == '_' ? c : '_');
-            }
-
-            if (builder.Length == 0 || char.IsDigit(builder[0]))
-            {
-                builder.Insert(0, '_');
-            }
-
             return builder.ToString();
         }
 

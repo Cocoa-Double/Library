@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
-using System.Text;
 using UnityEditor;
 using UnityEngine;
 
@@ -288,33 +287,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     return candidate;
                 }
             }
-        }
-
-        /// <summary>C# 식별자로 쓸 수 없는 문자는 밑줄로 바꾸고, 숫자로 시작하거나 비어 있으면 앞에 밑줄을 붙입니다. 첫 글자는 대문자로 바꿉니다.</summary>
-        public static string ToIdentifier(string text)
-        {
-            StringBuilder builder = new StringBuilder(text.Length + 1);
-            bool upper = true;
-            foreach (char c in text)
-            {
-                if (char.IsLetterOrDigit(c))
-                {
-                    builder.Append(upper ? char.ToUpperInvariant(c) : c);
-                    upper = false;
-                }
-                else
-                {
-                    //== 구분 기호 다음 글자를 대문자로 만들어 run_fast → RunFast 처럼 이어 붙입니다.
-                    upper = true;
-                }
-            }
-
-            if (builder.Length == 0 || char.IsDigit(builder[0]))
-            {
-                builder.Insert(0, '_');
-            }
-
-            return builder.ToString();
         }
 
         #endregion

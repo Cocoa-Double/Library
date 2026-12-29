@@ -1199,7 +1199,7 @@ namespace Cocoa.Lib.Editor.Localization
                 return null;
             }
 
-            EnsureFolder(folder);
+            EditorAssetPaths.EnsureFolder(folder);
             return LocalizationEditorSettings.CreateStringTableCollection(collectionName, folder);
         }
 
@@ -1224,27 +1224,6 @@ namespace Cocoa.Lib.Editor.Localization
             }
 
             return DefaultCollectionFolder;
-        }
-
-        private static void EnsureFolder(string folder)
-        {
-            if (AssetDatabase.IsValidFolder(folder))
-            {
-                return;
-            }
-
-            string[] parts = folder.Split('/');
-            string current = parts[0];
-            for (int i = 1; i < parts.Length; i++)
-            {
-                string next = current + "/" + parts[i];
-                if (!AssetDatabase.IsValidFolder(next))
-                {
-                    AssetDatabase.CreateFolder(current, parts[i]);
-                }
-
-                current = next;
-            }
         }
 
         private static string Join(List<string> values)

@@ -34,7 +34,7 @@ namespace Cocoa.Lib.Editor.Sound
         public static string WatchFolder
         {
             get { return EditorPrefs.GetString(WatchFolderKey, DefaultWatchFolder); }
-            set { EditorPrefs.SetString(WatchFolderKey, SoundEditorTools.NormalizePath(value)); }
+            set { EditorPrefs.SetString(WatchFolderKey, EditorAssetPaths.Normalize(value)); }
         }
 
         #endregion
@@ -48,7 +48,7 @@ namespace Cocoa.Lib.Editor.Sound
                 return;
             }
 
-            string watchFolder = SoundEditorTools.NormalizePath(WatchFolder);
+            string watchFolder = EditorAssetPaths.Normalize(WatchFolder);
             if (string.IsNullOrEmpty(watchFolder))
             {
                 return;
@@ -79,7 +79,7 @@ namespace Cocoa.Lib.Editor.Sound
                 }
 
                 //== 재임포트될 때마다 다시 만들지 않도록 이미 있는 것은 건너뜁니다.
-                string definitionPath = SoundEditorTools.GetDefinitionPath(clip, SoundEditorTools.GetParentFolder(path));
+                string definitionPath = SoundEditorTools.GetDefinitionPath(clip, EditorAssetPaths.GetParent(path));
                 if (AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(definitionPath) != null)
                 {
                     continue;

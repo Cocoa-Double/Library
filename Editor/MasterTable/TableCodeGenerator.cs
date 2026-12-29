@@ -76,9 +76,9 @@ namespace Cocoa.Lib.Editor.MasterTable
             {
                 //== 키 열 이름을 함께 적어, 동기화 도구가 키 열을 값 비교로 추측하지 않게 합니다.
                 //== 언어 열도 적어, 동기화 도구가 설명·메모 같은 다른 문자열 열을 언어 열로 읽지 않게 합니다. 이름은 생성된 필드 식별자와 같습니다.
-                string keyFieldArgument = keyField != null ? $", KeyField = \"{EscapeString(keyField.Name)}\"" : string.Empty;
+                string keyFieldArgument = keyField != null ? $", KeyField = \"{CodeGenUtility.EscapeStringLiteral(keyField.Name)}\"" : string.Empty;
                 string columnsArgument = BuildColumnsArgument(localizationColumns);
-                builder.AppendLine($"    [global::Cocoa.Lib.MasterTable.LocalizationTable(\"{EscapeString(localizationCollection)}\"{keyFieldArgument}{columnsArgument})]");
+                builder.AppendLine($"    [global::Cocoa.Lib.MasterTable.LocalizationTable(\"{CodeGenUtility.EscapeStringLiteral(localizationCollection)}\"{keyFieldArgument}{columnsArgument})]");
             }
 
             builder.AppendLine(string.IsNullOrEmpty(baseSimpleName)
@@ -368,22 +368,11 @@ namespace Cocoa.Lib.Editor.MasterTable
                     builder.Append(", ");
                 }
 
-                builder.Append('"').Append(EscapeString(columns[i])).Append('"');
+                builder.Append('"').Append(CodeGenUtility.EscapeStringLiteral(columns[i])).Append('"');
             }
 
             builder.Append(" }");
             return builder.ToString();
-        }
-
-        //== C# 문자열 리터럴 안에 넣을 수 있게 역슬래시, 큰따옴표, 줄바꿈과 탭을 이스케이프합니다.
-        private static string EscapeString(string value)
-        {
-            return value
-                .Replace("\\", "\\\\")
-                .Replace("\"", "\\\"")
-                .Replace("\r", "\\r")
-                .Replace("\n", "\\n")
-                .Replace("\t", "\\t");
         }
 
         private static void SplitFullName(string fullName, out string namespaceName, out string simpleName)

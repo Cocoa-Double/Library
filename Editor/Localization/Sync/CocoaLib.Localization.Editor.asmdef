@@ -3,6 +3,7 @@
     "rootNamespace": "Cocoa.Lib.Editor.Localization",
     "references": [
         "CocoaLib",
+        "CocoaLib.Editor",
         "Unity.Localization",
         "Unity.Localization.Editor"
     ],

@@ -500,7 +500,7 @@ namespace Cocoa.Lib.Editor.Sound
 
         private string GetLibraryFolder()
         {
-            return SoundEditorTools.GetParentFolder(AssetDatabase.GetAssetPath(_library));
+            return EditorAssetPaths.GetParent(AssetDatabase.GetAssetPath(_library));
         }
 
         private SoundDefinition GetDefinition(int arrayIndex)

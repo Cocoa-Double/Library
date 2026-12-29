@@ -120,13 +120,7 @@ namespace Cocoa.Lib.Editor.MasterTable
         {
             List<SheetInfo> result = new List<SheetInfo>();
 
-            Dictionary<string, object> root = TableJson.Parse(json) as Dictionary<string, object>;
-            if (root == null || !root.TryGetValue("sheets", out object sheetsValue))
-            {
-                return result;
-            }
-
-            List<object> sheets = sheetsValue as List<object>;
+            List<object> sheets = (EditorJson.Parse(json) as EditorJson.JsonObject)?.GetArray("sheets");
             if (sheets == null)
             {
                 return result;
@@ -134,29 +128,21 @@ namespace Cocoa.Lib.Editor.MasterTable
 
             for (int i = 0; i < sheets.Count; i++)
             {
-                Dictionary<string, object> sheet = sheets[i] as Dictionary<string, object>;
-                if (sheet == null || !sheet.TryGetValue("properties", out object propertiesValue))
-                {
-                    continue;
-                }
-
-                Dictionary<string, object> properties = propertiesValue as Dictionary<string, object>;
+                EditorJson.JsonObject properties = (sheets[i] as EditorJson.JsonObject)?.GetObject("properties");
                 if (properties == null)
                 {
                     continue;
                 }
 
-                properties.TryGetValue("title", out object titleValue);
-                string title = titleValue as string;
+                string title = properties.GetString("title");
                 if (string.IsNullOrEmpty(title))
                 {
                     continue;
                 }
 
                 //== JSON 숫자는 전부 double 로 읽히므로 gid 는 소수점 없이 다시 문자열로 만듭니다.
-                properties.TryGetValue("sheetId", out object sheetIdValue);
-                string gid = sheetIdValue is double
-                    ? ((double)sheetIdValue).ToString("0", CultureInfo.InvariantCulture)
+                string gid = properties.Get("sheetId") is double sheetId
+                    ? sheetId.ToString("0", CultureInfo.InvariantCulture)
                     : null;
 
                 result.Add(new SheetInfo { Title = title, Gid = gid });

@@ -935,7 +935,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         private static Document Read(string text)
         {
-            if (!(MiniJson.Parse(text) is MiniJson.JsonObject root))
+            if (!(EditorJson.Parse(text) is EditorJson.JsonObject root))
             {
                 throw new FormatException("JSON 최상위가 객체가 아닙니다.");
             }
@@ -946,28 +946,28 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             {
                 foreach (object item in array)
                 {
-                    if (item is MiniJson.JsonObject entry)
+                    if (item is EditorJson.JsonObject entry)
                     {
                         document.Frames.Add(ReadFrame(entry.GetString("filename"), entry));
                     }
                 }
             }
-            else if (frames is MiniJson.JsonObject hash)
+            else if (frames is EditorJson.JsonObject hash)
             {
                 foreach (KeyValuePair<string, object> pair in hash)
                 {
-                    if (pair.Value is MiniJson.JsonObject entry)
+                    if (pair.Value is EditorJson.JsonObject entry)
                     {
                         document.Frames.Add(ReadFrame(pair.Key, entry));
                     }
                 }
             }
 
-            MiniJson.JsonObject meta = root.GetObject("meta");
+            EditorJson.JsonObject meta = root.GetObject("meta");
             if (meta != null)
             {
                 document.ImagePath = meta.GetString("image");
-                MiniJson.JsonObject size = meta.GetObject("size");
+                EditorJson.JsonObject size = meta.GetObject("size");
                 if (size != null)
                 {
                     document.Size = new Vector2Int((int)size.GetNumber("w"), (int)size.GetNumber("h"));
@@ -991,21 +991,21 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             return document;
         }
 
-        private static Frame ReadFrame(string name, MiniJson.JsonObject entry)
+        private static Frame ReadFrame(string name, EditorJson.JsonObject entry)
         {
             Frame frame = new Frame { Name = CleanName(name) };
             frame.Rect = ReadRect(entry.GetObject("frame"));
             frame.Rotated = entry.GetBool("rotated");
-            MiniJson.JsonObject sourceSize = entry.GetObject("sourceSize");
+            EditorJson.JsonObject sourceSize = entry.GetObject("sourceSize");
             frame.Source = sourceSize != null
                 ? new Vector2Int((int)sourceSize.GetNumber("w"), (int)sourceSize.GetNumber("h"))
                 : new Vector2Int(frame.Rect.width, frame.Rect.height);
             //== spriteSourceSize 가 있으면 잘라 낸 영역으로 씁니다(Aseprite 는 trimmed 가 false 여도 넣습니다). 없으면 원래 이미지 전체입니다.
-            MiniJson.JsonObject spriteSourceSize = entry.GetObject("spriteSourceSize");
+            EditorJson.JsonObject spriteSourceSize = entry.GetObject("spriteSourceSize");
             frame.Trim = spriteSourceSize != null ? ReadRect(spriteSourceSize) : new RectInt(0, 0, frame.Source.x, frame.Source.y);
 
             //== TexturePacker 의 PixiJS 형식은 pivot 대신 anchor 로 씁니다.
-            MiniJson.JsonObject pivot = entry.GetObject("pivot") ?? entry.GetObject("anchor");
+            EditorJson.JsonObject pivot = entry.GetObject("pivot") ?? entry.GetObject("anchor");
             if (pivot != null)
             {
                 frame.Pivot = new Vector2((float)pivot.GetNumber("x", 0.5), (float)pivot.GetNumber("y", 0.5));
@@ -1019,7 +1019,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             return frame;
         }
 
-        private static void ReadTags(MiniJson.JsonObject meta, Document document)
+        private static void ReadTags(EditorJson.JsonObject meta, Document document)
         {
             List<object> tags = meta.GetArray("frameTags");
             if (tags == null)
@@ -1029,7 +1029,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             foreach (object item in tags)
             {
-                if (!(item is MiniJson.JsonObject entry) || string.IsNullOrEmpty(entry.GetString("name")))
+                if (!(item is EditorJson.JsonObject entry) || string.IsNullOrEmpty(entry.GetString("name")))
                 {
                     continue;
                 }
@@ -1045,7 +1045,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
         }
 
-        private static void ReadSlices(MiniJson.JsonObject meta, Document document)
+        private static void ReadSlices(EditorJson.JsonObject meta, Document document)
         {
             List<object> slices = meta.GetArray("slices");
             if (slices == null)
@@ -1055,7 +1055,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             foreach (object item in slices)
             {
-                if (!(item is MiniJson.JsonObject entry) || string.IsNullOrEmpty(entry.GetString("name")))
+                if (!(item is EditorJson.JsonObject entry) || string.IsNullOrEmpty(entry.GetString("name")))
                 {
                     continue;
                 }
@@ -1066,7 +1066,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 {
                     foreach (object keyItem in keys)
                     {
-                        if (!(keyItem is MiniJson.JsonObject keyEntry))
+                        if (!(keyItem is EditorJson.JsonObject keyEntry))
                         {
                             continue;
                         }
@@ -1077,7 +1077,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                             Bounds = ReadRect(keyEntry.GetObject("bounds")),
                         };
 
-                        MiniJson.JsonObject pivot = keyEntry.GetObject("pivot");
+                        EditorJson.JsonObject pivot = keyEntry.GetObject("pivot");
                         if (pivot != null)
                         {
                             key.Pivot = new Vector2((float)pivot.GetNumber("x"), (float)pivot.GetNumber("y"));
@@ -1091,7 +1091,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
         }
 
-        private static RectInt ReadRect(MiniJson.JsonObject rect)
+        private static RectInt ReadRect(EditorJson.JsonObject rect)
         {
             return rect == null
                 ? new RectInt()
@@ -1118,7 +1118,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             if (!string.IsNullOrEmpty(imagePath))
             {
                 string image = imagePath.Replace('\\', '/');
-                candidates.Add(NormalizeAssetPath($"{jsonDirectory}/{image}"));
+                candidates.Add(EditorAssetPaths.Resolve($"{jsonDirectory}/{image}"));
                 if (image.StartsWith("Assets/", StringComparison.Ordinal) || image.StartsWith("Packages/", StringComparison.Ordinal))
                 {
                     candidates.Add(image);
@@ -1137,28 +1137,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             return null;
-        }
-
-        //== "a/b/../c" 같은 상대 경로를 정리합니다.
-        private static string NormalizeAssetPath(string path)
-        {
-            List<string> parts = new List<string>();
-            foreach (string part in path.Replace('\\', '/').Split('/'))
-            {
-                if (part == "..")
-                {
-                    if (parts.Count > 0)
-                    {
-                        parts.RemoveAt(parts.Count - 1);
-                    }
-                }
-                else if (part.Length > 0 && part != ".")
-                {
-                    parts.Add(part);
-                }
-            }
-
-            return string.Join("/", parts);
         }
 
         #endregion

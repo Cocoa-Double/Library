@@ -85,7 +85,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return result;
             }
 
-            string self = NormalizePath(jsonPath);
+            string self = EditorAssetPaths.Resolve(jsonPath);
             string directory = GetDirectory(self);
             HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal) { self };
             foreach (string item in related)
@@ -97,7 +97,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
                 string path = item.Replace('\\', '/');
                 bool isProjectPath = path.StartsWith("Assets/", StringComparison.Ordinal) || path.StartsWith("Packages/", StringComparison.Ordinal);
-                string resolved = NormalizePath(isProjectPath || directory.Length == 0 ? path : directory + "/" + path);
+                string resolved = EditorAssetPaths.Resolve(isProjectPath || directory.Length == 0 ? path : directory + "/" + path);
                 if (seen.Add(resolved))
                 {
                     result.Add(resolved);
@@ -105,28 +105,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             return result;
-        }
-
-        /// <summary>"a/b/../c" 같은 경로를 정리합니다("." 과 빈 칸 제거, ".." 은 한 단계 위로).</summary>
-        public static string NormalizePath(string path)
-        {
-            List<string> parts = new List<string>();
-            foreach (string part in (path ?? string.Empty).Replace('\\', '/').Split('/'))
-            {
-                if (part == "..")
-                {
-                    if (parts.Count > 0)
-                    {
-                        parts.RemoveAt(parts.Count - 1);
-                    }
-                }
-                else if (part.Length > 0 && part != ".")
-                {
-                    parts.Add(part);
-                }
-            }
-
-            return string.Join("/", parts);
         }
 
         #endregion
