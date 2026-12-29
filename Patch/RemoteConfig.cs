@@ -311,10 +311,10 @@ namespace Cocoa.Lib.Patch
                 return;
             }
 
-            PatchSlotRecord record = slots.ReadActiveRecord(PatchKind.Config);
-            for (int i = 0; i < record.entries.Count; i++)
+            List<PatchEntry> entries = PatchSlotVerifier.GetSignedRecordedEntries(slots, PatchKind.Config, signed.Manifest);
+            for (int i = 0; i < entries.Count; i++)
             {
-                PatchEntry entry = PatchSlotVerifier.FindSigned(signed.Manifest, PatchKind.Config, record.entries[i]?.id);
+                PatchEntry entry = entries[i];
                 byte[] bytes = PatchSlotVerifier.ReadVerified(slots, PatchKind.Config, entry);
                 PatchConfigFile file = bytes != null ? PatchManifestValidator.TryParse<PatchConfigFile>(PatchManifestValidator.DecodeUtf8(bytes)) : null;
                 if (file?.items != null)

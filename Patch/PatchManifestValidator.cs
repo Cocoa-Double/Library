@@ -146,6 +146,9 @@ namespace Cocoa.Lib.Patch
             "boot-guard.txt"
         };
 
+        //== 공통 검사 단계가 "통과" 를 돌려줄 때 씁니다.
+        private static readonly PatchValidationResult Passed = new PatchValidationResult(PatchStatus.Ok, null, null);
+
         #endregion
 
         #region Nested Types
@@ -169,36 +172,11 @@ namespace Cocoa.Lib.Patch
                 throw new ArgumentNullException(nameof(context));
             }
 
-            if (manifestBytes == null || manifestBytes.Length == 0)
+            //== ① 서명. 서명 끄기는 에디터에서만 채워지는 SkipSignature 로만 됩니다(부팅 재검증에는 없음).
+            PatchValidationResult result = VerifySignature(manifestBytes, signature, keys, context.RejectDevKeys, context.SkipSignature, false, out string json);
+            if (!result.IsOk)
             {
-                return Fail(PatchStatus.InvalidFormat, null, "매니페스트가 비었습니다.");
-            }
-
-            string json = DecodeUtf8(manifestBytes);
-
-            //== ① 서명
-            KeyIdProbe probe = TryParse<KeyIdProbe>(json);
-            if (probe == null || string.IsNullOrEmpty(probe.keyId))
-            {
-                return Fail(PatchStatus.InvalidFormat, null, "keyId 를 읽지 못했습니다.");
-            }
-
-            if (!context.SkipSignature)
-            {
-                if (context.RejectDevKeys && PatchKeyRing.IsDevKey(probe.keyId))
-                {
-                    return Fail(PatchStatus.DevKeyRejected, null, $"릴리스 빌드는 개발용 키 '{probe.keyId}' 로 서명된 매니페스트를 받지 않습니다.");
-                }
-
-                if (keys == null || !keys.TryGetVerifier(probe.keyId, out ISignatureVerifier verifier) || verifier == null)
-                {
-                    return Fail(PatchStatus.UnknownKey, null, $"신뢰하는 공개키에 '{probe.keyId}' 가 없습니다.");
-                }
-
-                if (signature == null || signature.Length == 0 || !verifier.Verify(manifestBytes, signature))
-                {
-                    return Fail(PatchStatus.BadSignature, null, "서명이 맞지 않습니다.");
-                }
+                return result;
             }
 
             //== ② 스키마·채널 (여기부터는 서명이 확인된 값)
@@ -213,14 +191,10 @@ namespace Cocoa.Lib.Patch
                 return Fail(PatchStatus.SchemaMismatch, manifest, $"스키마 {manifest.schema} 는 지원하지 않습니다(지원: {PatchManifest.CurrentSchema}).");
             }
 
-            if (!string.Equals(manifest.channel ?? string.Empty, context.Channel ?? string.Empty, StringComparison.Ordinal))
+            result = CheckChannelAndApp(manifest, context.Channel, context.AppId, false);
+            if (!result.IsOk)
             {
-                return Fail(PatchStatus.ChannelMismatch, manifest, $"채널이 다릅니다(매니페스트 '{manifest.channel}', 앱 '{context.Channel}').");
-            }
-
-            if (!IsSameAppId(manifest.appId, context.AppId))
-            {
-                return Fail(PatchStatus.AppIdMismatch, manifest, $"다른 앱의 매니페스트입니다(매니페스트 '{manifest.appId}', 앱 '{context.AppId}').");
+                return result;
             }
 
             //== ③ 만료
@@ -254,15 +228,10 @@ namespace Cocoa.Lib.Patch
             }
 
             //== ⑤ appVersion·buildId
-            if (!string.IsNullOrEmpty(manifest.appVersion) && PatchVersion.Compare(manifest.appVersion, context.AppVersion) != 0)
+            result = CheckAppVersionAndBuild(manifest, context.AppVersion, context.LocalBuildId);
+            if (!result.IsOk)
             {
-                return Fail(PatchStatus.AppVersionMismatch, manifest, $"앱 버전 {manifest.appVersion} 용 매니페스트입니다(지금 {context.AppVersion}).");
-            }
-
-            if (!string.IsNullOrEmpty(manifest.buildId) && !string.IsNullOrEmpty(context.LocalBuildId)
-                && !string.Equals(manifest.buildId, context.LocalBuildId, StringComparison.OrdinalIgnoreCase))
-            {
-                return Fail(PatchStatus.BuildIdMismatch, manifest, $"빌드 {manifest.buildId} 용 매니페스트입니다(지금 {context.LocalBuildId}).");
+                return result;
             }
 
             if (manifest.entries != null)
@@ -302,7 +271,7 @@ namespace Cocoa.Lib.Patch
         /// 만료 + 유예 일수, sequence 가 check.MinSequence 이상인지를 Validate 와 같은 비교로 봅니다. 그 뒤 항목마다 <see cref="CheckEntry"/> 와 같은 규칙(minAppVersion, buildId)을
         /// 다시 적용해, 지금 앱에 맞지 않는 항목은 돌려주는 매니페스트의 entries 에서 뺍니다(그 항목·슬롯은 올리지 않음).
         /// 받은 뒤 디스크에서 파일이 바뀌었으면(루팅 기기, 다른 앱) 올리지 않고, 옛 슬롯(되돌리기 공격, 롤백으로 올라온 이전 슬롯 포함)도 올리지 않습니다.
-        /// 만료는 유예를 두어 오프라인으로 며칠 켜도 이미 받은 수정이 바로 사라지지 않게 합니다.
+        /// 만료는 유예를 두어 오프라인으로 며칠 켜도 이미 받은 수정이 바로 사라지지 않게 합니다. 서명 확인은 끌 수 없습니다.
         /// </remarks>
         public static PatchValidationResult VerifyStored(byte[] manifestBytes, byte[] signature, IPatchKeyResolver keys, PatchStoredCheck check)
         {
@@ -311,31 +280,10 @@ namespace Cocoa.Lib.Patch
                 throw new ArgumentNullException(nameof(check));
             }
 
-            if (manifestBytes == null || manifestBytes.Length == 0)
+            PatchValidationResult result = VerifySignature(manifestBytes, signature, keys, check.RejectDevKeys, false, true, out string json);
+            if (!result.IsOk)
             {
-                return Fail(PatchStatus.InvalidFormat, null, "매니페스트가 비었습니다.");
-            }
-
-            string json = DecodeUtf8(manifestBytes);
-            KeyIdProbe probe = TryParse<KeyIdProbe>(json);
-            if (probe == null || string.IsNullOrEmpty(probe.keyId))
-            {
-                return Fail(PatchStatus.InvalidFormat, null, "keyId 를 읽지 못했습니다.");
-            }
-
-            if (check.RejectDevKeys && PatchKeyRing.IsDevKey(probe.keyId))
-            {
-                return Fail(PatchStatus.DevKeyRejected, null, $"개발용 키 '{probe.keyId}'");
-            }
-
-            if (keys == null || !keys.TryGetVerifier(probe.keyId, out ISignatureVerifier verifier) || verifier == null)
-            {
-                return Fail(PatchStatus.UnknownKey, null, $"신뢰하는 공개키에 '{probe.keyId}' 가 없습니다.");
-            }
-
-            if (signature == null || !verifier.Verify(manifestBytes, signature))
-            {
-                return Fail(PatchStatus.BadSignature, null, "서명이 맞지 않습니다.");
+                return result;
             }
 
             PatchManifest manifest = TryParse<PatchManifest>(json);
@@ -344,14 +292,10 @@ namespace Cocoa.Lib.Patch
                 return Fail(PatchStatus.InvalidFormat, null, "매니페스트 JSON 이나 스키마가 맞지 않습니다.");
             }
 
-            if (!string.Equals(manifest.channel ?? string.Empty, check.Channel ?? string.Empty, StringComparison.Ordinal))
+            result = CheckChannelAndApp(manifest, check.Channel, check.AppId, true);
+            if (!result.IsOk)
             {
-                return Fail(PatchStatus.ChannelMismatch, manifest, $"채널 '{manifest.channel}' 의 슬롯입니다(지금 '{check.Channel}').");
-            }
-
-            if (!IsSameAppId(manifest.appId, check.AppId))
-            {
-                return Fail(PatchStatus.AppIdMismatch, manifest, $"앱 '{manifest.appId}' 의 슬롯입니다(지금 '{check.AppId}').");
+                return result;
             }
 
             if (!PatchVersion.TryParseUtc(manifest.expiresAt, out DateTime expiresAt) || NormalizeUtc(check.UtcNow) >= expiresAt.AddDays(Math.Max(0, check.ExpiryGraceDays)))
@@ -365,15 +309,10 @@ namespace Cocoa.Lib.Patch
             }
 
             //== 앱을 업데이트한 뒤에는 옛 버전용 매니페스트(설정·테이블·카탈로그·인라인 값·코드)를 올리지 않습니다. 확인(Validate)과 같은 비교입니다.
-            if (!string.IsNullOrEmpty(manifest.appVersion) && PatchVersion.Compare(manifest.appVersion, check.AppVersion) != 0)
+            result = CheckAppVersionAndBuild(manifest, check.AppVersion, check.LocalBuildId);
+            if (!result.IsOk)
             {
-                return Fail(PatchStatus.AppVersionMismatch, manifest, $"앱 버전 {manifest.appVersion} 용 매니페스트입니다(지금 {check.AppVersion}).");
-            }
-
-            if (!string.IsNullOrEmpty(manifest.buildId) && !string.IsNullOrEmpty(check.LocalBuildId)
-                && !string.Equals(manifest.buildId, check.LocalBuildId, StringComparison.OrdinalIgnoreCase))
-            {
-                return Fail(PatchStatus.BuildIdMismatch, manifest, $"빌드 {manifest.buildId} 용 매니페스트입니다(지금 {check.LocalBuildId}).");
+                return result;
             }
 
             //== 항목 단위 규칙(최소 앱 버전, 코드 항목의 빌드 ID)을 확인 때와 같이 다시 적용합니다. 맞지 않는 항목은 빼서, FindSigned 가 찾지 못하게(올리지 않게) 합니다.
@@ -508,6 +447,81 @@ namespace Cocoa.Lib.Patch
         private static PatchValidationResult Fail(PatchStatus status, PatchManifest manifest, string message)
         {
             return new PatchValidationResult(status, manifest, message);
+        }
+
+        //== Validate 와 VerifyStored 가 함께 쓰는 서명 단계. keyId 한 값만 먼저 읽어 공개키를 찾고(dev- 키 거부 포함) 매니페스트 바이트 전체의 서명을 확인합니다.
+        //== 통과하면 Ok 와 JSON 문자열(서명 전에는 keyId 밖의 값을 해석하지 않음). skipSignature 는 Validate 의 에디터 전용 값만 넘깁니다. 빈 서명은 두 경로 모두 거부합니다.
+        //== stored 는 메시지만 고릅니다(부팅 재검증 쪽 메시지).
+        private static PatchValidationResult VerifySignature(byte[] manifestBytes, byte[] signature, IPatchKeyResolver keys, bool rejectDevKeys, bool skipSignature, bool stored,
+                                                             out string json)
+        {
+            json = null;
+            if (manifestBytes == null || manifestBytes.Length == 0)
+            {
+                return Fail(PatchStatus.InvalidFormat, null, "매니페스트가 비었습니다.");
+            }
+
+            json = DecodeUtf8(manifestBytes);
+            KeyIdProbe probe = TryParse<KeyIdProbe>(json);
+            if (probe == null || string.IsNullOrEmpty(probe.keyId))
+            {
+                return Fail(PatchStatus.InvalidFormat, null, "keyId 를 읽지 못했습니다.");
+            }
+
+            if (skipSignature)
+            {
+                return Passed;
+            }
+
+            if (rejectDevKeys && PatchKeyRing.IsDevKey(probe.keyId))
+            {
+                return Fail(PatchStatus.DevKeyRejected, null, stored ? $"개발용 키 '{probe.keyId}'" : $"릴리스 빌드는 개발용 키 '{probe.keyId}' 로 서명된 매니페스트를 받지 않습니다.");
+            }
+
+            if (keys == null || !keys.TryGetVerifier(probe.keyId, out ISignatureVerifier verifier) || verifier == null)
+            {
+                return Fail(PatchStatus.UnknownKey, null, $"신뢰하는 공개키에 '{probe.keyId}' 가 없습니다.");
+            }
+
+            if (signature == null || signature.Length == 0 || !verifier.Verify(manifestBytes, signature))
+            {
+                return Fail(PatchStatus.BadSignature, null, "서명이 맞지 않습니다.");
+            }
+
+            return Passed;
+        }
+
+        //== 채널과 appId. 다른 채널(qa 매니페스트를 live 에 끼우기), 다른 앱(같은 키를 쓰는 다른 게임)의 매니페스트를 거부합니다. stored 는 메시지만 고릅니다.
+        private static PatchValidationResult CheckChannelAndApp(PatchManifest manifest, string channel, string appId, bool stored)
+        {
+            if (!string.Equals(manifest.channel ?? string.Empty, channel ?? string.Empty, StringComparison.Ordinal))
+            {
+                return Fail(PatchStatus.ChannelMismatch, manifest, stored ? $"채널 '{manifest.channel}' 의 슬롯입니다(지금 '{channel}')." : $"채널이 다릅니다(매니페스트 '{manifest.channel}', 앱 '{channel}').");
+            }
+
+            if (!IsSameAppId(manifest.appId, appId))
+            {
+                return Fail(PatchStatus.AppIdMismatch, manifest, stored ? $"앱 '{manifest.appId}' 의 슬롯입니다(지금 '{appId}')." : $"다른 앱의 매니페스트입니다(매니페스트 '{manifest.appId}', 앱 '{appId}').");
+            }
+
+            return Passed;
+        }
+
+        //== 최상위 appVersion(값이 있을 때)과 buildId(값이 있고 앱에 빌드 ID 가 있을 때).
+        private static PatchValidationResult CheckAppVersionAndBuild(PatchManifest manifest, string appVersion, string localBuildId)
+        {
+            if (!string.IsNullOrEmpty(manifest.appVersion) && PatchVersion.Compare(manifest.appVersion, appVersion) != 0)
+            {
+                return Fail(PatchStatus.AppVersionMismatch, manifest, $"앱 버전 {manifest.appVersion} 용 매니페스트입니다(지금 {appVersion}).");
+            }
+
+            if (!string.IsNullOrEmpty(manifest.buildId) && !string.IsNullOrEmpty(localBuildId)
+                && !string.Equals(manifest.buildId, localBuildId, StringComparison.OrdinalIgnoreCase))
+            {
+                return Fail(PatchStatus.BuildIdMismatch, manifest, $"빌드 {manifest.buildId} 용 매니페스트입니다(지금 {localBuildId}).");
+            }
+
+            return Passed;
         }
 
         //== 항목 규칙. checkBuildId 가 false 면(부팅 때 앱의 빌드 ID 를 아직 모름) 빌드 ID 는 보지 않습니다.

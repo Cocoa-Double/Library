@@ -287,6 +287,42 @@ namespace Cocoa.Lib.Editor.Tests
         }
 
         [Test]
+        public void VerifyStored_SignatureRules_NoSkipAndDevKeyAndEmptySignature()
+        {
+            byte[] bytes = PatchTestSupport.ToBytes(PatchTestSupport.CreateManifest(5));
+            byte[] signature = PatchTestSupport.Sign(bytes, PatchTestSupport.LiveKey);
+
+            //== 부팅 재검증에는 서명 끄기가 없습니다. 서명이 없거나 비었거나 다른 키면 거부합니다.
+            Assert.AreEqual(PatchStatus.BadSignature, Stored(bytes, null, check => { }));
+            Assert.AreEqual(PatchStatus.BadSignature, Stored(bytes, new byte[0], check => { }));
+            Assert.AreEqual(PatchStatus.BadSignature, Stored(bytes, PatchTestSupport.Sign(bytes, PatchTestSupport.OtherKey), check => { }));
+            Assert.AreEqual(PatchStatus.InvalidFormat, Stored(new byte[0], signature, check => { }));
+
+            byte[] devBytes = PatchTestSupport.ToBytes(PatchTestSupport.CreateManifest(5, "dev-test"));
+            byte[] devSignature = PatchTestSupport.Sign(devBytes, PatchTestSupport.DevKey);
+            Assert.AreEqual(PatchStatus.DevKeyRejected, Stored(devBytes, devSignature, check => { }));
+            Assert.AreEqual(PatchStatus.Ok, Stored(devBytes, devSignature, check => check.RejectDevKeys = false));
+
+            byte[] unknownBytes = PatchTestSupport.ToBytes(PatchTestSupport.CreateManifest(5, "other-test"));
+            Assert.AreEqual(PatchStatus.UnknownKey, Stored(unknownBytes, PatchTestSupport.Sign(unknownBytes, PatchTestSupport.OtherKey), check => { }));
+        }
+
+        [Test]
+        public void Validate_SkipSignature_StillChecksFieldsAndSkipsOnlySignature()
+        {
+            //== 에디터 전용 서명 끄기도 keyId 읽기와 그 뒤의 필드 검사는 그대로 합니다.
+            PatchValidationContext context = PatchTestSupport.CreateContext();
+            context.SkipSignature = true;
+            PatchManifest other = PatchTestSupport.CreateManifest(5);
+            other.channel = "beta";
+            Assert.AreEqual(PatchStatus.ChannelMismatch, PatchManifestValidator.Validate(PatchTestSupport.ToBytes(other), null, null, context).Status);
+            Assert.AreEqual(PatchStatus.InvalidFormat, PatchManifestValidator.Validate(PatchTestSupport.Utf8("{}"), null, null, context).Status, "keyId 없음");
+
+            //== 서명 끄기에서는 dev- 키 거부도 서명 단계라 보지 않습니다(이전과 같음).
+            Assert.AreEqual(PatchStatus.Ok, PatchManifestValidator.Validate(PatchTestSupport.ToBytes(PatchTestSupport.CreateManifest(5, "dev-test")), null, null, context).Status);
+        }
+
+        [Test]
         public void AppId_RequiredAndMatched_OnCheckAndBoot()
         {
             PatchManifest other = PatchTestSupport.CreateManifest(5);

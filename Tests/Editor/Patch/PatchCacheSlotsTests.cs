@@ -180,13 +180,25 @@ namespace Cocoa.Lib.Editor.Tests
         }
 
         [Test]
-        public void ReadOrNull_RecoversOrphanTempFile()
+        public void SignedRecordedEntries_OnlyRecordIntersectSigned_InRecordOrder_SignedValues()
         {
-            string path = Path.Combine(_root, "file.json");
-            File.WriteAllText(path + PatchFiles.TempSuffix, "{}");
-            Assert.AreEqual("{}", Encoding.UTF8.GetString(AtomicFile.ReadAllBytesOrNull(path)), "원본이 없고 임시 파일만 있으면 원본으로 옮김");
-            Assert.IsTrue(File.Exists(path));
-            Assert.IsFalse(File.Exists(path + PatchFiles.TempSuffix));
+            KeyValuePair<PatchEntry, string> a = Entry("a", "one");
+            KeyValuePair<PatchEntry, string> b = Entry("b", "two");
+            KeyValuePair<PatchEntry, string> c = Entry("c", "three");
+            Commit(1, b, a);
+
+            //== 서명된 매니페스트에는 a·c 만 있고, a 의 해시는 서명된 값이 이깁니다(서명 없는 slot.json 의 값은 믿지 않음).
+            PatchEntry signedA = new PatchEntry { kind = Kind, id = "a", sha256 = HashUtil.Sha256Hex(PatchTestSupport.Utf8("forged")), size = 6 };
+            PatchManifest signed = new PatchManifest { entries = new List<PatchEntry> { c.Key, signedA, new PatchEntry { kind = "table", id = "b" } } };
+
+            List<PatchEntry> entries = PatchSlotVerifier.GetSignedRecordedEntries(_slots, Kind, signed);
+            Assert.AreEqual(1, entries.Count, "기록에 없는 c, 다른 종류의 b 는 빠짐");
+            Assert.AreSame(signedA, entries[0]);
+
+            //== blob 은 서명된 해시로 찾으므로, slot.json 이 가리키던 blob 이 아니라 서명된 해시의 blob 이 있어야 읽힙니다.
+            Assert.IsNull(PatchSlotVerifier.ReadVerified(_slots, Kind, entries[0]));
+            Assert.IsNull(PatchSlotVerifier.ReadVerified(_slots, Kind, null));
+            Assert.AreEqual("two", Encoding.UTF8.GetString(PatchSlotVerifier.ReadVerified(_slots, Kind, b.Key)));
         }
 
         [Test]

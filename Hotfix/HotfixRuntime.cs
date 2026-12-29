@@ -292,17 +292,16 @@ namespace Cocoa.Lib.Hotfix
 
             //== 후보 = 슬롯 기록의 id ∩ 서명된 매니페스트. 기록은 확인 때 이 앱에서 걸러진(꺼짐·다른 앱 버전·크기 초과) 항목을 빼고 실제로 받아 둔 목록이라,
             //== 매니페스트 전체에서 고르면 걸러진 DLL 이 이전 슬롯이 남긴 같은 해시의 blob 으로 올라갈 수 있습니다. 해시·크기는 서명된 항목의 값만 믿습니다.
-            PatchSlotRecord record = slots.ReadActiveRecord(PatchKind.Code);
-            for (int i = 0; i < record.entries.Count; i++)
+            List<PatchEntry> candidates = PatchSlotVerifier.GetSignedRecordedEntries(slots, PatchKind.Code, signed.Manifest);
+            for (int i = 0; i < candidates.Count; i++)
             {
-                string id = record.entries[i]?.id;
-                if (id == null || IsAotMetadataId(id) || !id.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                PatchEntry candidate = candidates[i];
+                if (IsAotMetadataId(candidate.id) || !candidate.id.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
 
-                PatchEntry candidate = PatchSlotVerifier.FindSigned(signed.Manifest, PatchKind.Code, id);
-                if (candidate != null && string.Equals(candidate.buildId, buildId, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(candidate.buildId, buildId, StringComparison.OrdinalIgnoreCase))
                 {
                     entry = candidate;
                     break;
@@ -333,7 +332,7 @@ namespace Cocoa.Lib.Hotfix
                     continue;
                 }
 
-                PatchEntry recorded = record.Find(signedMetadata.id);
+                PatchEntry recorded = slots.ReadActiveRecord(PatchKind.Code).Find(signedMetadata.id);
                 if (recorded == null || !HashUtil.HexEquals(recorded.sha256, signedMetadata.sha256))
                 {
                     Log.Error($"{LogTag} 패치에 필요한 AOT 메타데이터 '{signedMetadata.id}' 를 받아 두지 않아(크기 초과 등으로 걸러짐) 패치를 올리지 않습니다.");

@@ -122,8 +122,7 @@ namespace Cocoa.Lib.Patch
             {
                 if (Entries[i].id == id)
                 {
-                    byte[] blob = AtomicFile.ReadAllBytesOrNull(Slots.GetBlobPath(Kind, Entries[i]));
-                    return PatchManifestValidator.VerifyFile(Entries[i], blob) == PatchStatus.Ok ? blob : null;
+                    return PatchSlotVerifier.ReadVerifiedFile(Slots.GetBlobPath(Kind, Entries[i]), Entries[i], false);
                 }
             }
 

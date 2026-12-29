@@ -118,15 +118,10 @@ namespace Cocoa.Lib.Patch
             }
 
             int count = 0;
-            PatchSlotRecord record = slots.ReadActiveRecord(Kind);
-            for (int i = 0; i < record.entries.Count; i++)
+            List<PatchEntry> entries = PatchSlotVerifier.GetSignedRecordedEntries(slots, Kind, signed.Manifest);
+            for (int i = 0; i < entries.Count; i++)
             {
-                PatchEntry entry = PatchSlotVerifier.FindSigned(signed.Manifest, Kind, record.entries[i]?.id);
-                if (entry == null)
-                {
-                    continue;
-                }
-
+                PatchEntry entry = entries[i];
                 //== 카탈로그는 클 수 있어 해시 대조를 스레드 풀에서 합니다.
                 byte[] bytes = await BackgroundWork.Run(() => PatchSlotVerifier.ReadVerified(slots, Kind, entry));
                 if (bytes == null)

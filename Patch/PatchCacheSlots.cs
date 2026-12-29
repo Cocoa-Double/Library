@@ -518,23 +518,44 @@ namespace Cocoa.Lib.Patch
             return null;
         }
 
-        /// <summary>서명된 항목의 blob 을 읽어 크기·해시를 확인합니다. 맞지 않으면 null.</summary>
-        public static byte[] ReadVerified(PatchCacheSlots slots, string kind, PatchEntry signed)
+        /// <summary>
+        /// 슬롯 기록(slot.json)의 id ∩ 서명된 매니페스트 항목을 기록 순서대로 돌려줍니다. 돌려준 항목은 서명된 매니페스트의 것이라 해시·크기를 믿을 수 있습니다.
+        /// slot.json 은 서명이 없어 목록 참고용입니다. 기록은 확인 때 이 앱에서 걸러진(꺼짐·다른 앱 버전·크기 초과) 항목을 빼고 실제로 받아 둔 목록이므로,
+        /// 매니페스트 전체에서 고르면 걸러진 항목이 이전 슬롯이 남긴 같은 해시의 blob 으로 올라갈 수 있습니다. 부팅 때 올릴 항목은 이 교집합에서만 고르고 <see cref="ReadVerified"/> 로 읽으세요.
+        /// </summary>
+        public static List<PatchEntry> GetSignedRecordedEntries(PatchCacheSlots slots, string kind, PatchManifest signed)
         {
-            if (signed == null)
+            List<PatchEntry> result = new List<PatchEntry>();
+            PatchSlotRecord record = slots.ReadActiveRecord(kind);
+            for (int i = 0; i < record.entries.Count; i++)
             {
-                return null;
+                string id = record.entries[i]?.id;
+                PatchEntry entry = id != null ? FindSigned(signed, kind, id) : null;
+                if (entry != null)
+                {
+                    result.Add(entry);
+                }
             }
 
-            string path = slots.GetBlobPath(kind, signed);
+            return result;
+        }
+
+        /// <summary>서명된 항목의 blob 을 읽어 크기·해시를 확인합니다. 맞지 않으면 null 이고, 손상·변조된 blob 은 지웁니다.</summary>
+        public static byte[] ReadVerified(PatchCacheSlots slots, string kind, PatchEntry signed)
+        {
+            return signed != null ? ReadVerifiedFile(slots.GetBlobPath(kind, signed), signed, true) : null;
+        }
+
+        //== 파일을 읽어 크기·해시를 확인합니다. deleteOnMismatch 면 읽었지만 맞지 않는 파일을 지워, 다음 확인에서 needsDownload 가 되어 다시 받게 합니다.
+        internal static byte[] ReadVerifiedFile(string path, PatchEntry entry, bool deleteOnMismatch)
+        {
             byte[] bytes = AtomicFile.ReadAllBytesOrNull(path);
-            if (PatchManifestValidator.VerifyFile(signed, bytes) == PatchStatus.Ok)
+            if (PatchManifestValidator.VerifyFile(entry, bytes) == PatchStatus.Ok)
             {
                 return bytes;
             }
 
-            //== 손상·변조된 blob 은 지워, 다음 확인에서 needsDownload 가 되어 다시 받게 합니다.
-            if (bytes != null)
+            if (deleteOnMismatch && bytes != null)
             {
                 AtomicFile.TryDelete(path);
             }

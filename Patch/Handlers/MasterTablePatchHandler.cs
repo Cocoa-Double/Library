@@ -122,16 +122,16 @@ namespace Cocoa.Lib.Patch
             }
 
             int count = 0;
-            PatchSlotRecord record = slots.ReadActiveRecord(Kind);
-            for (int i = 0; i < record.entries.Count; i++)
+            List<PatchEntry> entries = PatchSlotVerifier.GetSignedRecordedEntries(slots, Kind, signed.Manifest);
+            for (int i = 0; i < entries.Count; i++)
             {
-                string id = record.entries[i]?.id;
-                if (id == null || !_bindings.TryGetValue(id, out Binding binding))
+                string id = entries[i].id;
+                if (!_bindings.TryGetValue(id, out Binding binding))
                 {
                     continue;
                 }
 
-                byte[] bytes = PatchSlotVerifier.ReadVerified(slots, Kind, PatchSlotVerifier.FindSigned(signed.Manifest, Kind, id));
+                byte[] bytes = PatchSlotVerifier.ReadVerified(slots, Kind, entries[i]);
                 if (bytes == null)
                 {
                     Log.Warning($"[Patch] 테이블 '{id}' 캐시가 서명된 매니페스트와 다릅니다. 내장 데이터를 씁니다.");
