@@ -51,34 +51,22 @@ namespace Cocoa.Lib.Desktop
         /// <summary>항상 위를 켜거나 끕니다.</summary>
         public void SetAlwaysOnTop(bool alwaysOnTop)
         {
-            if (!EnsureInitialized(nameof(SetAlwaysOnTop)))
+            if (!EnsureInitialized(nameof(SetAlwaysOnTop)) || !TrySetFlag(ref Settings.alwaysOnTop, alwaysOnTop))
             {
                 return;
             }
 
-            if (Settings.alwaysOnTop == alwaysOnTop)
-            {
-                return;
-            }
-
-            Settings.alwaysOnTop = alwaysOnTop;
             CommitSettings(true, false);
         }
 
         /// <summary>작업 표시줄과 Alt+Tab 에서 숨길지. 트레이 아이콘이 꺼져 있으면 저장만 하고 적용하지 않습니다.</summary>
         public void SetHideFromTaskbar(bool hide)
         {
-            if (!EnsureInitialized(nameof(SetHideFromTaskbar)))
+            if (!EnsureInitialized(nameof(SetHideFromTaskbar)) || !TrySetFlag(ref Settings.hideFromTaskbar, hide))
             {
                 return;
             }
 
-            if (Settings.hideFromTaskbar == hide)
-            {
-                return;
-            }
-
-            Settings.hideFromTaskbar = hide;
             CommitSettings(true, false);
         }
 
@@ -103,17 +91,11 @@ namespace Cocoa.Lib.Desktop
         /// <summary>클릭 통과를 쓸지. 끄면 창 전체가 클릭을 받습니다.</summary>
         public void SetClickThroughEnabled(bool enabled)
         {
-            if (!EnsureInitialized(nameof(SetClickThroughEnabled)))
+            if (!EnsureInitialized(nameof(SetClickThroughEnabled)) || !TrySetFlag(ref Settings.clickThrough, enabled))
             {
                 return;
             }
 
-            if (Settings.clickThrough == enabled)
-            {
-                return;
-            }
-
-            Settings.clickThrough = enabled;
             _clickThrough.Invalidate();
             CommitSettings(false, false);
         }
@@ -146,34 +128,22 @@ namespace Cocoa.Lib.Desktop
         /// <summary>끌어 놓을 때 가장자리에 붙일지.</summary>
         public void SetSnapToEdges(bool snap)
         {
-            if (!EnsureInitialized(nameof(SetSnapToEdges)))
+            if (!EnsureInitialized(nameof(SetSnapToEdges)) || !TrySetFlag(ref Settings.snapToEdges, snap))
             {
                 return;
             }
 
-            if (Settings.snapToEdges == snap)
-            {
-                return;
-            }
-
-            Settings.snapToEdges = snap;
             CommitSettings(false, false);
         }
 
         /// <summary>위치를 기억할지. 끄면 기억한 위치도 지웁니다.</summary>
         public void SetRememberPosition(bool remember)
         {
-            if (!EnsureInitialized(nameof(SetRememberPosition)))
+            if (!EnsureInitialized(nameof(SetRememberPosition)) || !TrySetFlag(ref Settings.rememberPosition, remember))
             {
                 return;
             }
 
-            if (Settings.rememberPosition == remember)
-            {
-                return;
-            }
-
-            Settings.rememberPosition = remember;
             if (!remember)
             {
                 Settings.placements.Clear();
@@ -260,6 +230,18 @@ namespace Cocoa.Lib.Desktop
         #endregion
 
         #region Private Methods - Settings
+
+        //== bool 설정 함수의 공통 부분. 값이 실제로 바뀌면 field 에 쓰고 true 입니다. 초기화를 먼저 확인한 뒤 불러야 _runtime 의 필드를 가리킵니다.
+        private static bool TrySetFlag(ref bool field, bool value)
+        {
+            if (field == value)
+            {
+                return false;
+            }
+
+            field = value;
+            return true;
+        }
 
         //== 초기화 전에는 _runtime 이 없어 Settings 가 인스펙터 기본값(직렬화된 값)을 가리킵니다. 그대로 바꾸면 기본값이 바뀌거나 Awake 에서 덮이므로 막습니다.
         private bool EnsureInitialized(string api)

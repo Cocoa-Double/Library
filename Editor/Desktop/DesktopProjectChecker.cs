@@ -339,23 +339,7 @@ namespace Cocoa.Lib.Editor.Desktop
         private void OnGUI()
         {
             EditorGUILayout.Space(4f);
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                if (GUILayout.Button("다시 점검", GUILayout.Width(100f)))
-                {
-                    Refresh();
-                }
-
-                using (new EditorGUI.DisabledScope(!_issues.Any(issue => issue.CanBatchFix)))
-                {
-                    if (GUILayout.Button(new GUIContent("필수 항목 고치기", "확인 없이 고칠 수 있는 필수 항목만 고칩니다. 그래픽 API 변경과 권장 항목은 각 항목의 고치기 버튼으로 하나씩 고치세요."), GUILayout.Width(120f)))
-                    {
-                        DesktopProjectChecker.FixRequired(_issues);
-                        Refresh();
-                    }
-                }
-            }
-
+            DesktopProjectCheckerGui.DrawToolbar(_issues, Refresh, false);
             EditorGUILayout.Space(4f);
             DesktopProjectCheckerGui.DrawIssues(_issues, ref _scroll, Refresh);
         }
@@ -366,6 +350,37 @@ namespace Cocoa.Lib.Editor.Desktop
     /// </summary>
     internal static class DesktopProjectCheckerGui
     {
+        private static readonly GUIContent FixRequiredContent = new GUIContent("필수 항목 고치기", "확인 없이 고칠 수 있는 필수 항목만 고칩니다. 그래픽 API 변경과 권장 항목은 각 항목의 고치기 버튼으로 하나씩 고치세요.");
+        private static readonly GUILayoutOption[] RefreshWidth = { GUILayout.Width(100f) };
+        private static readonly GUILayoutOption[] FixWidth = { GUILayout.Width(120f) };
+        private static readonly GUILayoutOption[] NoOptions = new GUILayoutOption[0];
+
+        //== "다시 점검" 과 "필수 항목 고치기" 버튼 줄. 인스펙터(inInspector)는 버튼 폭을 고정하지 않고 "점검 창 열기" 를 더합니다. 고친 뒤 refresh 로 다시 점검합니다.
+        public static void DrawToolbar(List<DesktopProjectChecker.Issue> issues, Action refresh, bool inInspector)
+        {
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button("다시 점검", inInspector ? NoOptions : RefreshWidth))
+                {
+                    refresh();
+                }
+
+                using (new EditorGUI.DisabledScope(!issues.Exists(issue => issue.CanBatchFix)))
+                {
+                    if (GUILayout.Button(FixRequiredContent, inInspector ? NoOptions : FixWidth))
+                    {
+                        DesktopProjectChecker.FixRequired(issues);
+                        refresh();
+                    }
+                }
+
+                if (inInspector && GUILayout.Button("점검 창 열기"))
+                {
+                    DesktopProjectCheckerWindow.Open();
+                }
+            }
+        }
+
         public static void DrawIssues(List<DesktopProjectChecker.Issue> issues, ref Vector2 scroll, Action onFixed)
         {
             if (issues.Count == 0)

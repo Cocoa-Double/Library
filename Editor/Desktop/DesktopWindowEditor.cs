@@ -78,32 +78,17 @@ namespace Cocoa.Lib.Editor.Desktop
                 return;
             }
 
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                if (GUILayout.Button("다시 점검"))
-                {
-                    _issues = DesktopProjectChecker.Collect();
-                }
-
-                using (new EditorGUI.DisabledScope(!_issues.Exists(issue => issue.CanBatchFix)))
-                {
-                    if (GUILayout.Button(new GUIContent("필수 항목 고치기", "확인 없이 고칠 수 있는 필수 항목만 고칩니다. 그래픽 API 와 권장 항목은 각 항목에서 고치세요.")))
-                    {
-                        DesktopProjectChecker.FixRequired(_issues);
-                        _issues = DesktopProjectChecker.Collect();
-                    }
-                }
-
-                if (GUILayout.Button("점검 창 열기"))
-                {
-                    DesktopProjectCheckerWindow.Open();
-                }
-            }
+            DesktopProjectCheckerGui.DrawToolbar(_issues, RefreshIssues, true);
 
             if (_issues.Count > 0)
             {
-                DesktopProjectCheckerGui.DrawIssues(_issues, ref _issueScroll, () => _issues = DesktopProjectChecker.Collect());
+                DesktopProjectCheckerGui.DrawIssues(_issues, ref _issueScroll, RefreshIssues);
             }
+        }
+
+        private void RefreshIssues()
+        {
+            _issues = DesktopProjectChecker.Collect();
         }
 
         private void DrawRuntime(DesktopWindow window)
@@ -159,7 +144,7 @@ namespace Cocoa.Lib.Editor.Desktop
 
             if (GUILayout.Button("아이콘 왼쪽 클릭"))
             {
-                DesktopTray.SimulateLeftClick();
+                DesktopTray.PostLeftClick();
             }
 
             DrawEntries(DesktopTray.Snapshot.Entries, 0);
@@ -185,7 +170,7 @@ namespace Cocoa.Lib.Editor.Desktop
                     {
                         if (GUILayout.Button(label, EditorStyles.miniButtonLeft))
                         {
-                            DesktopTray.SimulateCommand(entry.Id);
+                            DesktopTray.PostCommand(entry.Id);
                         }
                     }
                 }

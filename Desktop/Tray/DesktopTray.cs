@@ -202,12 +202,6 @@ namespace Cocoa.Lib.Desktop
             MarkStructureDirty();
         }
 
-        //== 내장 항목 목록용으로 루트에 넣지 않고 항목만 만듭니다.
-        internal static DesktopTrayItem CreateDetachedItem(string label, Action onClick, Func<bool> isChecked = null, Func<bool> isEnabled = null, bool isSeparator = false, bool isSubmenu = false)
-        {
-            return CreateItem(label, onClick, isChecked, isEnabled, isSeparator, isSubmenu);
-        }
-
         //== 매 프레임 메인 스레드에서 부릅니다. 트레이 스레드가 넣은 클릭을 처리하고, 메뉴 상태가 바뀌었으면 사본을 새로 넘깁니다.
         internal static void Tick(float now)
         {
@@ -253,18 +247,8 @@ namespace Cocoa.Lib.Desktop
             Interlocked.Exchange(ref _iconFailedFlag, failed ? 1 : 0);
         }
 
-        //== 에디터 모의 메뉴에서 누른 것처럼 처리합니다.
-        internal static void SimulateCommand(int id)
-        {
-            PostCommand(id);
-        }
-
-        internal static void SimulateLeftClick()
-        {
-            PostLeftClick();
-        }
-
-        internal static DesktopTrayItem CreateItem(string label, Action onClick, Func<bool> isChecked, Func<bool> isEnabled, bool isSeparator, bool isSubmenu)
+        //== 루트에 넣지 않고 항목만 만듭니다(내장 항목 목록과 하위 메뉴가 씁니다).
+        internal static DesktopTrayItem CreateItem(string label, Action onClick, Func<bool> isChecked = null, Func<bool> isEnabled = null, bool isSeparator = false, bool isSubmenu = false)
         {
             //== 0 은 TrackPopupMenu 가 "선택 없음" 으로 돌려주는 값이라 1 부터 씁니다. 메뉴 명령 ID 는 16 비트라 넘치면 처음으로 돌아갑니다.
             int id;

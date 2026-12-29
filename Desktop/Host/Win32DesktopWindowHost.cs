@@ -172,7 +172,7 @@ namespace Cocoa.Lib.Desktop
                 return false;
             }
 
-            rect = new RectInt(native.left, native.top, native.right - native.left, native.bottom - native.top);
+            rect = ToRect(native);
             return true;
         }
 

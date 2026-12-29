@@ -52,7 +52,6 @@ namespace Cocoa.Lib.Desktop
         internal const uint SWP_NOZORDER = 0x0004;
         internal const uint SWP_NOACTIVATE = 0x0010;
         internal const uint SWP_FRAMECHANGED = 0x0020;
-        internal const uint SWP_SHOWWINDOW = 0x0040;
 
         //== 다른 스레드가 가진 창에 걸 때 그 스레드를 기다리지 않습니다(유니티 메인 스레드가 멈춰 있어도 훅 스레드가 같이 멈추지 않게).
         internal const uint SWP_ASYNCWINDOWPOS = 0x4000;
@@ -64,7 +63,6 @@ namespace Cocoa.Lib.Desktop
 
         internal const int SW_HIDE = 0;
         internal const int SW_SHOWNA = 8;
-        internal const int SW_SHOW = 5;
         internal const int SW_RESTORE = 9;
 
         internal const uint LWA_ALPHA = 0x2;
@@ -73,14 +71,9 @@ namespace Cocoa.Lib.Desktop
 
         #region Constants - Monitor, Input
 
-        internal const uint MONITOR_DEFAULTTONEAREST = 2;
         internal const uint MONITORINFOF_PRIMARY = 1;
         internal const int MDT_EFFECTIVE_DPI = 0;
 
-        internal const int SM_XVIRTUALSCREEN = 76;
-        internal const int SM_YVIRTUALSCREEN = 77;
-        internal const int SM_CXVIRTUALSCREEN = 78;
-        internal const int SM_CYVIRTUALSCREEN = 79;
         internal const int SM_SWAPBUTTON = 23;
         internal const int SM_CXSMICON = 49;
         internal const int SM_CYSMICON = 50;
@@ -129,7 +122,6 @@ namespace Cocoa.Lib.Desktop
 
         internal const uint IMAGE_ICON = 1;
         internal const uint LR_LOADFROMFILE = 0x0010;
-        internal const uint LR_DEFAULTSIZE = 0x0040;
         internal const int IDI_APPLICATION = 32512;
         internal const int GCLP_HICONSM = -34;
         internal const int GCLP_HICON = -14;
@@ -304,9 +296,6 @@ namespace Cocoa.Lib.Desktop
         [DllImport("user32.dll")]
         internal static extern bool ClientToScreen(IntPtr hWnd, ref POINT point);
 
-        [DllImport("user32.dll")]
-        internal static extern bool GetClientRect(IntPtr hWnd, out RECT rect);
-
         [DllImport("user32.dll", SetLastError = true)]
         internal static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
 
@@ -340,12 +329,6 @@ namespace Cocoa.Lib.Desktop
         #endregion
 
         #region user32 - Monitor, Input
-
-        [DllImport("user32.dll")]
-        internal static extern IntPtr MonitorFromWindow(IntPtr hWnd, uint flags);
-
-        [DllImport("user32.dll")]
-        internal static extern IntPtr MonitorFromPoint(POINT point, uint flags);
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetMonitorInfoW")]
         internal static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFOEX info);
@@ -526,13 +509,6 @@ namespace Cocoa.Lib.Desktop
             }
 
             return IntPtr.Size == 8 ? GetClassLongPtr64(hWnd, GCLP_HICON) : new IntPtr(GetClassLong32(hWnd, GCLP_HICON));
-        }
-
-        internal static RECT GetVirtualScreen()
-        {
-            int x = GetSystemMetrics(SM_XVIRTUALSCREEN);
-            int y = GetSystemMetrics(SM_YVIRTUALSCREEN);
-            return new RECT { left = x, top = y, right = x + GetSystemMetrics(SM_CXVIRTUALSCREEN), bottom = y + GetSystemMetrics(SM_CYVIRTUALSCREEN) };
         }
 
         //== 왼쪽·오른쪽 버튼을 바꾼 사용자도 "주 버튼" 이 눌렸는지 봅니다.

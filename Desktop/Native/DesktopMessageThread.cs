@@ -92,11 +92,6 @@ namespace Cocoa.Lib.Desktop
             get { return Volatile.Read(ref _displayChangeCount); }
         }
 
-        public static bool IsRunning
-        {
-            get { return _thread != null && _thread.IsAlive; }
-        }
-
         #endregion
 
         #region Public Methods - Main Thread
@@ -266,8 +261,7 @@ namespace Cocoa.Lib.Desktop
         {
             try
             {
-                StopTrayRetry(window);
-                _trayRetryCount = 0;
+                ResetTrayRetry(window);
                 RemoveTrayIcon(window);
                 if (_hook != IntPtr.Zero)
                 {
@@ -317,8 +311,7 @@ namespace Cocoa.Lib.Desktop
 
             if (!wanted)
             {
-                StopTrayRetry(window);
-                _trayRetryCount = 0;
+                ResetTrayRetry(window);
                 RemoveTrayIcon(window);
                 return;
             }
@@ -338,8 +331,7 @@ namespace Cocoa.Lib.Desktop
             _trayAdded = DesktopNative.Shell_NotifyIcon(DesktopNative.NIM_ADD, ref data);
             if (_trayAdded)
             {
-                StopTrayRetry(window);
-                _trayRetryCount = 0;
+                ResetTrayRetry(window);
                 DesktopTray.ReportIconFailed(false);
                 return;
             }
@@ -358,6 +350,12 @@ namespace Cocoa.Lib.Desktop
 
             StopTrayRetry(window);
             DesktopTray.ReportIconFailed(true);
+        }
+
+        private static void ResetTrayRetry(IntPtr window)
+        {
+            StopTrayRetry(window);
+            _trayRetryCount = 0;
         }
 
         private static void StopTrayRetry(IntPtr window)

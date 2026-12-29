@@ -99,23 +99,23 @@ namespace Cocoa.Lib.Desktop
 
             if (!string.IsNullOrEmpty(labels.alwaysOnTop))
             {
-                items.Add(DesktopTray.CreateDetachedItem(labels.alwaysOnTop, () => SetAlwaysOnTop(!Settings.alwaysOnTop), () => Settings.alwaysOnTop));
+                items.Add(DesktopTray.CreateItem(labels.alwaysOnTop, () => SetAlwaysOnTop(!Settings.alwaysOnTop), () => Settings.alwaysOnTop));
             }
 
             if (!string.IsNullOrEmpty(labels.showInTaskbar))
             {
                 //== 트레이가 없으면 숨길 수 없으므로(IsHiddenFromTaskbarEffective) 회색으로 둡니다.
-                items.Add(DesktopTray.CreateDetachedItem(labels.showInTaskbar, () => SetHideFromTaskbar(!Settings.hideFromTaskbar), () => !Settings.hideFromTaskbar, () => _showTrayIcon));
+                items.Add(DesktopTray.CreateItem(labels.showInTaskbar, () => SetHideFromTaskbar(!Settings.hideFromTaskbar), () => !Settings.hideFromTaskbar, () => _showTrayIcon));
             }
 
             if (!string.IsNullOrEmpty(labels.clickThrough))
             {
-                items.Add(DesktopTray.CreateDetachedItem(labels.clickThrough, () => SetClickThroughEnabled(!Settings.clickThrough), () => Settings.clickThrough));
+                items.Add(DesktopTray.CreateItem(labels.clickThrough, () => SetClickThroughEnabled(!Settings.clickThrough), () => Settings.clickThrough));
             }
 
             if (!string.IsNullOrEmpty(labels.opacity) && labels.opacitySteps != null && labels.opacitySteps.Length > 0)
             {
-                DesktopTrayItem submenu = DesktopTray.CreateDetachedItem(labels.opacity, null, isSubmenu: true);
+                DesktopTrayItem submenu = DesktopTray.CreateItem(labels.opacity, null, isSubmenu: true);
                 for (int i = 0; i < labels.opacitySteps.Length; i++)
                 {
                     int percent = Mathf.Clamp(labels.opacitySteps[i], Mathf.RoundToInt(DesktopWindowSettings.MinOpacity * 100f), 100);
@@ -129,22 +129,22 @@ namespace Cocoa.Lib.Desktop
 
             if (!string.IsNullOrEmpty(labels.resetPosition))
             {
-                items.Add(DesktopTray.CreateDetachedItem(labels.resetPosition, ResetPosition));
+                items.Add(DesktopTray.CreateItem(labels.resetPosition, ResetPosition));
             }
 
             if (!string.IsNullOrEmpty(labels.launchOnStartup))
             {
-                items.Add(DesktopTray.CreateDetachedItem(labels.launchOnStartup, () => SetLaunchOnStartup(!Settings.launchOnStartup), () => Settings.launchOnStartup, () => DesktopStartup.IsSupported));
+                items.Add(DesktopTray.CreateItem(labels.launchOnStartup, () => SetLaunchOnStartup(!Settings.launchOnStartup), () => Settings.launchOnStartup, () => DesktopStartup.IsSupported));
             }
 
             if (!string.IsNullOrEmpty(labels.quit))
             {
                 if (items.Count > 0)
                 {
-                    items.Add(DesktopTray.CreateDetachedItem(null, null, isSeparator: true));
+                    items.Add(DesktopTray.CreateItem(null, null, isSeparator: true));
                 }
 
-                items.Add(DesktopTray.CreateDetachedItem(labels.quit, Quit));
+                items.Add(DesktopTray.CreateItem(labels.quit, Quit));
             }
 
             DesktopTray.SetBuiltInItems(items);

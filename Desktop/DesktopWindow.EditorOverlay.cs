@@ -41,21 +41,20 @@ namespace Cocoa.Lib.Desktop
 
             Vector2 requested = LastHitScreenPoint;
             _overlayHoleB = KeepOutRect(Mathf.FloorToInt(requested.x), Screen.height - 1 - Mathf.FloorToInt(requested.y));
-            Rect hole = _overlayHoleA;
 
             //== 테두리 색: 초록은 클릭을 받는 상태, 회색은 클릭 통과 중. 실제 빌드에서는 회색일 때 클릭이 뒤 창으로 갑니다.
             Color frame = IsSolid ? new Color(0.2f, 0.9f, 0.3f, 0.9f) : new Color(0.6f, 0.6f, 0.6f, 0.6f);
-            DrawFrame(new Rect(0f, 0f, Screen.width, Screen.height), 3f, frame, hole);
+            DrawFrame(new Rect(0f, 0f, Screen.width, Screen.height), 3f, frame);
 
             //== 마지막 판정 지점을 가운데를 비운 십자 눈금으로 표시합니다. 화면 좌표(아래가 0)를 GUI 좌표(위가 0)로 바꿉니다.
             Vector2 point = LastHitScreenPoint;
             Vector2 center = new Vector2(point.x, Screen.height - point.y);
             Color markerColor = LastHitResult == DesktopHitResult.Hit ? Color.green : LastHitResult == DesktopHitResult.Pending ? Color.yellow : Color.red;
             float gap = OverlayKeepOutRadius + 1f;
-            DrawRectExcluding(new Rect(center.x - gap - 5f, center.y - 1f, 5f, 2f), markerColor, hole);
-            DrawRectExcluding(new Rect(center.x + gap, center.y - 1f, 5f, 2f), markerColor, hole);
-            DrawRectExcluding(new Rect(center.x - 1f, center.y - gap - 5f, 2f, 5f), markerColor, hole);
-            DrawRectExcluding(new Rect(center.x - 1f, center.y + gap, 2f, 5f), markerColor, hole);
+            DrawRectExcluding(new Rect(center.x - gap - 5f, center.y - 1f, 5f, 2f), markerColor);
+            DrawRectExcluding(new Rect(center.x + gap, center.y - 1f, 5f, 2f), markerColor);
+            DrawRectExcluding(new Rect(center.x - 1f, center.y - gap - 5f, 2f, 5f), markerColor);
+            DrawRectExcluding(new Rect(center.x - 1f, center.y + gap, 2f, 5f), markerColor);
 
             //== 모의 작업 표시줄(가짜 모니터 작업 영역 아래쪽).
             if (_monitors.Count > 0)
@@ -64,7 +63,7 @@ namespace Cocoa.Lib.Desktop
                 float top = work.yMax;
                 if (top < Screen.height)
                 {
-                    DrawRectExcluding(new Rect(0f, top, Screen.width, Screen.height - top), new Color(0f, 0f, 0f, 0.25f), hole);
+                    DrawRectExcluding(new Rect(0f, top, Screen.width, Screen.height - top), new Color(0f, 0f, 0f, 0.25f));
                 }
             }
 
@@ -172,12 +171,12 @@ namespace Cocoa.Lib.Desktop
             GUI.color = previous;
         }
 
-        private void DrawFrame(Rect rect, float thickness, Color color, Rect hole)
+        private void DrawFrame(Rect rect, float thickness, Color color)
         {
-            DrawRectExcluding(new Rect(rect.xMin, rect.yMin, rect.width, thickness), color, hole);
-            DrawRectExcluding(new Rect(rect.xMin, rect.yMax - thickness, rect.width, thickness), color, hole);
-            DrawRectExcluding(new Rect(rect.xMin, rect.yMin, thickness, rect.height), color, hole);
-            DrawRectExcluding(new Rect(rect.xMax - thickness, rect.yMin, thickness, rect.height), color, hole);
+            DrawRectExcluding(new Rect(rect.xMin, rect.yMin, rect.width, thickness), color);
+            DrawRectExcluding(new Rect(rect.xMin, rect.yMax - thickness, rect.width, thickness), color);
+            DrawRectExcluding(new Rect(rect.xMin, rect.yMin, thickness, rect.height), color);
+            DrawRectExcluding(new Rect(rect.xMax - thickness, rect.yMin, thickness, rect.height), color);
         }
 
         private void EmitPiece(Rect piece, Color color, bool firstPass)
@@ -197,10 +196,10 @@ namespace Cocoa.Lib.Desktop
             return new Rect(x - OverlayKeepOutRadius, y - OverlayKeepOutRadius, OverlayKeepOutRadius * 2 + 1, OverlayKeepOutRadius * 2 + 1);
         }
 
-        //== rect 에서 두 금지 구역을 뺀 부분만 그립니다. hole 인자는 첫 금지 구역(호출 쪽 호환용)이고, 두 번째는 OnGUI 에서 정한 _overlayHoleB 입니다.
-        private void DrawRectExcluding(Rect rect, Color color, Rect hole)
+        //== rect 에서 두 금지 구역(OnGUI 에서 정한 _overlayHoleA, _overlayHoleB)을 뺀 부분만 그립니다.
+        private void DrawRectExcluding(Rect rect, Color color)
         {
-            SplitExcluding(rect, color, hole, true);
+            SplitExcluding(rect, color, _overlayHoleA, true);
         }
 
         //== rect 에서 hole 을 뺀 조각(최대 4 개: 위, 아래, 왼쪽, 오른쪽)을 만들고, 첫 단계면 각 조각에서 두 번째 금지 구역을 다시 뺍니다.
