@@ -44,6 +44,16 @@ namespace Cocoa.Lib.Editor.Hotfix
     [FilePath("ProjectSettings/CocoaLibHotfixSettings.asset", FilePathAttribute.Location.ProjectFolder)]
     public sealed class HotfixSettings : ScriptableSingleton<HotfixSettings>
     {
+        #region Constants
+
+        /// <summary>핫픽스 에디터 메뉴의 루트. MenuItem 은 컴파일 시간 상수가 필요해 메뉴 경로를 MenuRoot + "이름" 으로 씁니다.</summary>
+        public const string MenuRoot = "Cocoa/Lib/Hotfix/";
+
+        /// <summary>핫픽스 에디터 도구가 만드는 파일의 폴더(프로젝트 루트 기준). 기준 빌드 사본, 원본 DLL, link.xml, 에디터 시험 패치가 이 아래에 있습니다.</summary>
+        public const string LibraryFolder = "Library/CocoaHotfix";
+
+        #endregion
+
         #region Fields
 
         [Tooltip("빌드 때 IL 주입을 합니다. 끄면 [Hotfixable] 이 있어도 주입하지 않습니다")]
@@ -124,6 +134,12 @@ namespace Cocoa.Lib.Editor.Hotfix
         {
             string root = System.IO.Path.GetDirectoryName(Application.dataPath);
             return string.IsNullOrEmpty(relative) ? root : System.IO.Path.GetFullPath(System.IO.Path.Combine(root, relative));
+        }
+
+        /// <summary><see cref="LibraryFolder"/> 아래 경로를 절대 경로로.</summary>
+        public static string LibraryPath(string relative)
+        {
+            return ProjectPath(System.IO.Path.Combine(LibraryFolder, relative));
         }
 
         #endregion

@@ -126,7 +126,7 @@ namespace Cocoa.Lib.Editor.Hotfix
         /// <summary>브리지 기록 경로.</summary>
         public static string BridgeRecordPath
         {
-            get { return HotfixSettings.ProjectPath(Path.Combine("Library", "CocoaHotfix", HotfixBridgeRecord.FileName)); }
+            get { return HotfixSettings.LibraryPath(HotfixBridgeRecord.FileName); }
         }
 
         #endregion

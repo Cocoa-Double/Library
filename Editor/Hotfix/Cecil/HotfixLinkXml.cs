@@ -112,8 +112,8 @@ namespace Cocoa.Lib.Editor.Hotfix
             return xml.Append("</linker>\n").ToString();
         }
 
-        /// <summary>link.xml 이 보존하는 타입 수(어셈블리 전체 보존은 1 로 셈). 보고서용.</summary>
-        public static int CountPreservedEntries(string linkXml)
+        //== link.xml 이 보존하는 타입 수(어셈블리 전체 보존은 1 로 셈). 테스트가 보존 모드별 범위를 비교할 때 씁니다.
+        internal static int CountPreservedEntries(string linkXml)
         {
             int count = 0;
             for (int index = linkXml.IndexOf("preserve=\"all\"", StringComparison.Ordinal); index >= 0; index = linkXml.IndexOf("preserve=\"all\"", index + 1, StringComparison.Ordinal))

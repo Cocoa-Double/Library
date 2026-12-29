@@ -50,20 +50,18 @@ namespace Cocoa.Lib.Hotfix
         /// </summary>
         public PatchStatus CheckEntry(PatchEntry entry)
         {
-            bool isMetadata = HotfixRuntime.IsAotMetadataId(entry.id);
-            bool isDll = !isMetadata && entry.id.EndsWith(".dll", StringComparison.OrdinalIgnoreCase);
-            bool isPdb = !isMetadata && entry.id.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase);
-            if (!isDll && !isPdb && !isMetadata)
+            HotfixEntryKind entryKind = HotfixNames.ClassifyEntryId(entry.id);
+            if (entryKind == HotfixEntryKind.Invalid)
             {
                 return PatchStatus.InvalidFormat;
             }
 
-            if (entry.size > (isMetadata ? MaxAotMetadataBytes : isDll ? MaxDllBytes : MaxPdbBytes))
+            if (entry.size > GetMaxBytes(entryKind))
             {
                 return PatchStatus.TooLarge;
             }
 
-            if (isDll)
+            if (entryKind == HotfixEntryKind.Dll)
             {
                 HotfixBootGuard.State guard = HotfixBootGuard.Read(HotfixRuntime.GuardPath(PatchBootOptions.ResolveRoot()));
                 if (guard.Disabled != null && guard.Disabled.Contains((entry.sha256 ?? string.Empty).ToLowerInvariant()))
@@ -80,7 +78,7 @@ namespace Cocoa.Lib.Hotfix
         /// </summary>
         public bool IsNeeded(PatchEntry entry, IReadOnlyList<PatchEntry> accepted)
         {
-            if (!HotfixRuntime.IsAotMetadataId(entry.id))
+            if (HotfixNames.ClassifyEntryId(entry.id) != HotfixEntryKind.AotMetadata)
             {
                 return true;
             }
@@ -88,7 +86,7 @@ namespace Cocoa.Lib.Hotfix
             for (int i = 0; i < accepted.Count; i++)
             {
                 PatchEntry other = accepted[i];
-                if (other != null && !HotfixRuntime.IsAotMetadataId(other.id) && other.id.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                if (other != null && HotfixNames.ClassifyEntryId(other.id) == HotfixEntryKind.Dll
                     && string.Equals(other.buildId, entry.buildId, StringComparison.OrdinalIgnoreCase))
                 {
                     return true;
@@ -104,16 +102,14 @@ namespace Cocoa.Lib.Hotfix
             for (int i = 0; i < context.Entries.Count; i++)
             {
                 PatchEntry entry = context.Entries[i];
-                bool isMetadata = HotfixRuntime.IsAotMetadataId(entry.id);
-                bool isDll = !isMetadata && entry.id.EndsWith(".dll", StringComparison.OrdinalIgnoreCase);
-                bool isPdb = !isMetadata && entry.id.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase);
-                if (!isDll && !isPdb && !isMetadata)
+                HotfixEntryKind entryKind = HotfixNames.ClassifyEntryId(entry.id);
+                if (entryKind == HotfixEntryKind.Invalid)
                 {
                     error = $"code 항목 '{entry.id}' 은 .dll, .pdb, {HotfixNames.AotMetadataPrefix}{{어셈블리}} 중 하나여야 합니다.";
                     return false;
                 }
 
-                if (isMetadata)
+                if (entryKind == HotfixEntryKind.AotMetadata)
                 {
                     if (entry.size > MaxAotMetadataBytes)
                     {
@@ -121,8 +117,7 @@ namespace Cocoa.Lib.Hotfix
                         return false;
                     }
 
-                    byte[] metadata = context.ReadEntry(entry.id);
-                    if (metadata == null || metadata.Length < 2 || metadata[0] != (byte)'M' || metadata[1] != (byte)'Z')
+                    if (!HotfixNames.LooksLikePe(context.ReadEntry(entry.id)))
                     {
                         error = $"AOT 메타데이터 '{entry.id}' 가 PE 형식이 아닙니다.";
                         return false;
@@ -131,7 +126,7 @@ namespace Cocoa.Lib.Hotfix
                     continue;
                 }
 
-                if (!isDll)
+                if (entryKind != HotfixEntryKind.Dll)
                 {
                     continue;
                 }
@@ -143,8 +138,7 @@ namespace Cocoa.Lib.Hotfix
                     return false;
                 }
 
-                byte[] bytes = context.ReadEntry(entry.id);
-                if (bytes == null || bytes.Length < 2 || bytes[0] != (byte)'M' || bytes[1] != (byte)'Z')
+                if (!HotfixNames.LooksLikePe(context.ReadEntry(entry.id)))
                 {
                     error = $"패치 DLL '{entry.id}' 가 PE 형식이 아닙니다.";
                     return false;
@@ -170,6 +164,15 @@ namespace Cocoa.Lib.Hotfix
 
         public void Revert(PatchStageContext context)
         {
+        }
+
+        #endregion
+
+        #region Private Helpers
+
+        private long GetMaxBytes(HotfixEntryKind entryKind)
+        {
+            return entryKind == HotfixEntryKind.AotMetadata ? MaxAotMetadataBytes : entryKind == HotfixEntryKind.Dll ? MaxDllBytes : MaxPdbBytes;
         }
 
         #endregion

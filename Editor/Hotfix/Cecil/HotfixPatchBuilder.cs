@@ -34,12 +34,10 @@ namespace Cocoa.Lib.Editor.Hotfix
     {
         #region Constants
 
-        private const string BuildMenu = "Cocoa/Lib/Hotfix/패치 빌드 (기준 빌드 선택)";
-        private const string EditorTestMenu = "Cocoa/Lib/Hotfix/에디터에서 패치 시험 (서명 없음)";
-        private const string EditorTestOffMenu = "Cocoa/Lib/Hotfix/에디터 패치 시험 끄기";
-        private const string EditorTestFolder = "Library/CocoaHotfix/EditorTest";
-        //== 런타임(HotfixEditorBridge, UNITY_EDITOR 전용)이 Play 진입 때 읽는 SessionState 키와 같은 값입니다.
-        private const string SessionKey = "CocoaLib.Hotfix.EditorPatchPath";
+        private const string BuildMenu = HotfixSettings.MenuRoot + "패치 빌드 (기준 빌드 선택)";
+        private const string EditorTestMenu = HotfixSettings.MenuRoot + "에디터에서 패치 시험 (서명 없음)";
+        private const string EditorTestOffMenu = HotfixSettings.MenuRoot + "에디터 패치 시험 끄기";
+        private const string EditorTestFolder = HotfixSettings.LibraryFolder + "/EditorTest";
 
         #endregion
 
@@ -81,7 +79,7 @@ namespace Cocoa.Lib.Editor.Hotfix
                     return;
                 }
 
-                SessionState.SetString(SessionKey, output);
+                SessionState.SetString(HotfixNames.EditorPatchSessionKey, output);
                 Debug.LogWarning($"[Hotfix] 에디터 시험 패치를 만들었습니다(슬롯 {result.Patched.Count} 개). Play 모드에서 서명 없이 올립니다: {output}");
                 EditorApplication.EnterPlaymode();
             }
@@ -104,14 +102,14 @@ namespace Cocoa.Lib.Editor.Hotfix
         [MenuItem(EditorTestOffMenu, false, 351)]
         private static void TurnOffEditorTest()
         {
-            SessionState.EraseString(SessionKey);
+            SessionState.EraseString(HotfixNames.EditorPatchSessionKey);
             Debug.Log("[Hotfix] 에디터 시험 패치를 껐습니다. 다음 Play 부터 서명된 패치 흐름으로 돌아갑니다.");
         }
 
         [MenuItem(EditorTestOffMenu, true)]
         private static bool ValidateTurnOffEditorTest()
         {
-            return !string.IsNullOrEmpty(SessionState.GetString(SessionKey, string.Empty));
+            return !string.IsNullOrEmpty(SessionState.GetString(HotfixNames.EditorPatchSessionKey, string.Empty));
         }
 
         #endregion

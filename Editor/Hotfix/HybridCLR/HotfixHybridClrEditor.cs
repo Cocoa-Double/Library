@@ -26,7 +26,7 @@ namespace Cocoa.Lib.Editor.Hotfix
         #region Constants
 
         //== 메뉴 경로에서 '/' 는 하위 메뉴를 만들므로 이름에는 쓰지 않습니다("Generate/All" 로 쓰면 "…(Generate" > "All)" 로 쪼개짐).
-        private const string GenerateMenu = "Cocoa/Lib/Hotfix/HybridCLR 빌드 준비 (Generate All)";
+        private const string GenerateMenu = HotfixSettings.MenuRoot + "HybridCLR 빌드 준비 (Generate All)";
 
         #endregion
 

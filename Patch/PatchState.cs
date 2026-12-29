@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Text;
-using UnityEngine;
 
 using Cocoa.Lib.Util;
 
@@ -105,9 +103,7 @@ namespace Cocoa.Lib.Patch
             {
                 if (_data == null)
                 {
-                    byte[] bytes = AtomicFile.ReadAllBytesOrNull(_path);
-                    _data = bytes != null ? PatchManifestValidator.TryParse<PatchStateData>(PatchManifestValidator.DecodeUtf8(bytes)) : null;
-                    _data = _data ?? new PatchStateData();
+                    _data = PatchJson.ReadFile<PatchStateData>(_path) ?? new PatchStateData();
                     _data.sequences = _data.sequences ?? new List<PatchChannelSequence>();
                     _data.killSwitch = _data.killSwitch ?? new PatchKillSwitchData();
                     _data.slotFloors = _data.slotFloors ?? new List<PatchKindSequence>();
@@ -120,96 +116,51 @@ namespace Cocoa.Lib.Patch
         /// <summary>채널의 마지막 sequence. 없으면 -1.</summary>
         public long GetSequence(string channel)
         {
-            List<PatchChannelSequence> list = Data.sequences;
-            for (int i = 0; i < list.Count; i++)
-            {
-                if (list[i] != null && string.Equals(list[i].channel, channel ?? string.Empty, StringComparison.Ordinal))
-                {
-                    return list[i].sequence;
-                }
-            }
-
-            return -1;
+            return FindChannel(channel, false)?.sequence ?? -1;
         }
 
         /// <summary>종류의 슬롯 하한. 없으면 -1.</summary>
         public long GetSlotFloor(string kind)
         {
-            List<PatchKindSequence> list = Data.slotFloors;
-            for (int i = 0; i < list.Count; i++)
-            {
-                if (list[i] != null && string.Equals(list[i].kind, kind, StringComparison.Ordinal))
-                {
-                    return list[i].sequence;
-                }
-            }
-
-            return -1;
+            return FindKind(kind, false)?.sequence ?? -1;
         }
 
         /// <summary>종류의 슬롯을 올리거나 다시 찍은 뒤 하한을 올립니다(줄이지 않음).</summary>
         public bool RaiseSlotFloor(string kind, long sequence)
         {
-            List<PatchKindSequence> list = Data.slotFloors;
-            PatchKindSequence entry = null;
-            for (int i = 0; i < list.Count; i++)
-            {
-                if (list[i] != null && string.Equals(list[i].kind, kind, StringComparison.Ordinal))
-                {
-                    entry = list[i];
-                    break;
-                }
-            }
-
-            if (entry == null)
-            {
-                entry = new PatchKindSequence { kind = kind };
-                list.Add(entry);
-            }
-
+            PatchKindSequence entry = FindKind(kind, true);
             if (entry.sequence >= sequence)
             {
                 return true;
             }
 
             entry.sequence = sequence;
-            return AtomicFile.TryWriteAllBytes(_path, Encoding.UTF8.GetBytes(JsonUtility.ToJson(Data)));
+            return Save();
         }
 
         /// <summary>채널의 마지막으로 받아들인 매니페스트 바이트 SHA-256. 모르면 null.</summary>
         public string GetManifestSha256(string channel)
         {
-            List<PatchChannelSequence> list = Data.sequences;
-            for (int i = 0; i < list.Count; i++)
-            {
-                if (list[i] != null && string.Equals(list[i].channel, channel ?? string.Empty, StringComparison.Ordinal))
-                {
-                    return string.IsNullOrEmpty(list[i].manifestSha256) ? null : list[i].manifestSha256;
-                }
-            }
-
-            return null;
+            string sha = FindChannel(channel, false)?.manifestSha256;
+            return string.IsNullOrEmpty(sha) ? null : sha;
         }
 
         /// <summary>채널의 마지막 킬 스위치(서명 없는 state 값). 채널 기록이 없으면 빈 값, 이전 형식 state 면 채널 구분 없는 값.</summary>
         public PatchKillSwitchData GetKillSwitch(string channel)
         {
-            List<PatchChannelSequence> list = Data.sequences;
-            for (int i = 0; i < list.Count; i++)
+            PatchChannelSequence entry = FindChannel(channel, false);
+            if (entry == null)
             {
-                if (list[i] != null && string.Equals(list[i].channel, channel ?? string.Empty, StringComparison.Ordinal))
-                {
-                    if (list[i].hasKillSwitch)
-                    {
-                        return list[i].killSwitch ?? new PatchKillSwitchData();
-                    }
-
-                    //== 이전 형식: 채널별 값이 없으면 채널 구분 없는 마지막 값을 씁니다(끄기만 더하는 방향이라 안전).
-                    return Data.killSwitch ?? new PatchKillSwitchData();
-                }
+                return new PatchKillSwitchData();
             }
 
-            return new PatchKillSwitchData();
+            if (entry.hasKillSwitch)
+            {
+                return entry.killSwitch ?? new PatchKillSwitchData();
+            }
+
+            //== 이전 형식: 채널별 값이 없으면 채널 구분 없는 마지막 값을 씁니다(끄기만 더하는 방향이라 안전).
+            return Data.killSwitch ?? new PatchKillSwitchData();
         }
 
         /// <summary>다음에 읽을 때 디스크에서 다시 읽습니다(같은 캐시 루트를 다른 클라이언트가 바꿨을 수 있을 때).</summary>
@@ -218,32 +169,10 @@ namespace Cocoa.Lib.Patch
             _data = null;
         }
 
-        /// <summary>검증된 매니페스트를 받아들였음을 기록합니다. sequence 는 줄이지 않습니다.</summary>
-        public bool Accept(PatchManifest manifest, DateTime utcNow)
-        {
-            return Accept(manifest, utcNow, null);
-        }
-
         /// <summary>검증된 매니페스트와 그 바이트의 SHA-256 을 기록합니다. sequence 는 줄이지 않고, 해시는 sequence 가 바뀌거나 같을 때 이번 것으로 둡니다.</summary>
         public bool Accept(PatchManifest manifest, DateTime utcNow, string manifestSha256)
         {
-            PatchStateData data = Data;
-            PatchChannelSequence entry = null;
-            for (int i = 0; i < data.sequences.Count; i++)
-            {
-                if (data.sequences[i] != null && string.Equals(data.sequences[i].channel, manifest.channel ?? string.Empty, StringComparison.Ordinal))
-                {
-                    entry = data.sequences[i];
-                    break;
-                }
-            }
-
-            if (entry == null)
-            {
-                entry = new PatchChannelSequence { channel = manifest.channel ?? string.Empty };
-                data.sequences.Add(entry);
-            }
-
+            PatchChannelSequence entry = FindChannel(manifest.channel, true);
             if (manifest.sequence >= entry.sequence && !string.IsNullOrEmpty(manifestSha256))
             {
                 entry.manifestSha256 = manifestSha256;
@@ -256,8 +185,8 @@ namespace Cocoa.Lib.Patch
             }
 
             entry.sequence = Math.Max(entry.sequence, manifest.sequence);
-            data.acceptedAt = PatchVersion.FormatUtc(utcNow);
-            return AtomicFile.TryWriteAllBytes(_path, Encoding.UTF8.GetBytes(JsonUtility.ToJson(data)));
+            Data.acceptedAt = PatchVersion.FormatUtc(utcNow);
+            return Save();
         }
 
         /// <summary>채널의 latest 묶음 파일 경로(latest-{채널}.pack, 채널 이름을 파일 이름으로 쓸 수 없으면 latest.pack).</summary>
@@ -284,6 +213,60 @@ namespace Cocoa.Lib.Patch
             PatchStoredCheck check = PatchStoredCheck.FromBootOptions(_root, null);
             PatchValidationResult result = PatchManifestValidator.VerifyStored(manifest, signature, PatchBootOptions.ResolveKeys(), check);
             return result.IsOk ? result.Manifest : null;
+        }
+
+        #endregion
+
+        #region Private Helpers
+
+        //== 채널 기록을 찾습니다. create 면 없을 때 만들어 둡니다(쓰기는 Save 가 함).
+        private PatchChannelSequence FindChannel(string channel, bool create)
+        {
+            List<PatchChannelSequence> list = Data.sequences;
+            string key = channel ?? string.Empty;
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i] != null && string.Equals(list[i].channel, key, StringComparison.Ordinal))
+                {
+                    return list[i];
+                }
+            }
+
+            if (!create)
+            {
+                return null;
+            }
+
+            PatchChannelSequence entry = new PatchChannelSequence { channel = key };
+            list.Add(entry);
+            return entry;
+        }
+
+        //== 종류의 슬롯 하한 기록을 찾습니다. create 면 없을 때 만들어 둡니다.
+        private PatchKindSequence FindKind(string kind, bool create)
+        {
+            List<PatchKindSequence> list = Data.slotFloors;
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i] != null && string.Equals(list[i].kind, kind, StringComparison.Ordinal))
+                {
+                    return list[i];
+                }
+            }
+
+            if (!create)
+            {
+                return null;
+            }
+
+            PatchKindSequence entry = new PatchKindSequence { kind = kind };
+            list.Add(entry);
+            return entry;
+        }
+
+        private bool Save()
+        {
+            return PatchJson.WriteFile(_path, Data);
         }
 
         #endregion

@@ -1,7 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Text;
-using UnityEngine;
 
 using Cocoa.Lib.Util;
 
@@ -180,7 +178,7 @@ namespace Cocoa.Lib.Patch
             }
 
             //== ② 스키마·채널 (여기부터는 서명이 확인된 값)
-            PatchManifest manifest = TryParse<PatchManifest>(json);
+            PatchManifest manifest = PatchJson.TryParse<PatchManifest>(json);
             if (manifest == null)
             {
                 return Fail(PatchStatus.InvalidFormat, null, "매니페스트 JSON 을 읽지 못했습니다.");
@@ -286,7 +284,7 @@ namespace Cocoa.Lib.Patch
                 return result;
             }
 
-            PatchManifest manifest = TryParse<PatchManifest>(json);
+            PatchManifest manifest = PatchJson.TryParse<PatchManifest>(json);
             if (manifest == null || manifest.schema != PatchManifest.CurrentSchema)
             {
                 return Fail(PatchStatus.InvalidFormat, null, "매니페스트 JSON 이나 스키마가 맞지 않습니다.");
@@ -414,34 +412,6 @@ namespace Cocoa.Lib.Patch
 
         #endregion
 
-        #region Internal API
-
-        internal static string DecodeUtf8(byte[] bytes)
-        {
-            //== BOM 이 붙은 UTF-8 도 받습니다. 서명은 BOM 을 포함한 원본 바이트 전체에 대한 것입니다.
-            int offset = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
-            return Encoding.UTF8.GetString(bytes, offset, bytes.Length - offset);
-        }
-
-        internal static T TryParse<T>(string json) where T : class
-        {
-            if (string.IsNullOrEmpty(json))
-            {
-                return null;
-            }
-
-            try
-            {
-                return JsonUtility.FromJson<T>(json);
-            }
-            catch (Exception)
-            {
-                return null;
-            }
-        }
-
-        #endregion
-
         #region Private Helpers
 
         private static PatchValidationResult Fail(PatchStatus status, PatchManifest manifest, string message)
@@ -461,8 +431,8 @@ namespace Cocoa.Lib.Patch
                 return Fail(PatchStatus.InvalidFormat, null, "매니페스트가 비었습니다.");
             }
 
-            json = DecodeUtf8(manifestBytes);
-            KeyIdProbe probe = TryParse<KeyIdProbe>(json);
+            json = PatchJson.DecodeUtf8(manifestBytes);
+            KeyIdProbe probe = PatchJson.TryParse<KeyIdProbe>(json);
             if (probe == null || string.IsNullOrEmpty(probe.keyId))
             {
                 return Fail(PatchStatus.InvalidFormat, null, "keyId 를 읽지 못했습니다.");

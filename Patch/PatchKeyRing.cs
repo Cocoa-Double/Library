@@ -22,6 +22,9 @@ namespace Cocoa.Lib.Patch
         /// <summary>개발용 키 접두사. 릴리스 빌드(에디터도 개발 빌드도 아닌 빌드)는 이 접두사의 키로 서명된 매니페스트를 거부합니다.</summary>
         public const string DevKeyPrefix = "dev-";
 
+        /// <summary>RSA 공개 지수 기본값(65537, Base64).</summary>
+        public const string DefaultExponent = "AQAB";
+
         #endregion
 
         #region Static Fields
@@ -127,7 +130,7 @@ namespace Cocoa.Lib.Patch
         }
 
         /// <summary>Base64 모듈러스와 지수로 RSA 공개키를 등록합니다. 3072 비트 미만이면 예외를 던집니다.</summary>
-        public void RegisterRsa(string keyId, string modulusBase64, string exponentBase64 = "AQAB")
+        public void RegisterRsa(string keyId, string modulusBase64, string exponentBase64 = DefaultExponent)
         {
             Register(keyId, RsaSignatureVerifier.FromBase64(modulusBase64, exponentBase64));
         }
@@ -142,7 +145,7 @@ namespace Cocoa.Lib.Patch
 
             try
             {
-                RegisterRsa(key.keyId, key.modulus, string.IsNullOrEmpty(key.exponent) ? "AQAB" : key.exponent);
+                RegisterRsa(key.keyId, key.modulus, string.IsNullOrEmpty(key.exponent) ? DefaultExponent : key.exponent);
                 return true;
             }
             catch (Exception e)

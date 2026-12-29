@@ -16,7 +16,7 @@ namespace Cocoa.Lib.Patch
         public string modulus;
 
         [Tooltip("RSA 공개 지수 e (Base64, 보통 AQAB)")]
-        public string exponent = "AQAB";
+        public string exponent = PatchKeyRing.DefaultExponent;
     }
 
     /// <summary>

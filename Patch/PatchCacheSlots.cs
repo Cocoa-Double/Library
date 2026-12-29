@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Text;
-using UnityEngine;
 
 using Cocoa.Lib.Util;
 
@@ -170,8 +168,8 @@ namespace Cocoa.Lib.Patch
             return record;
         }
 
-        /// <summary>active 슬롯의 항목 바이트(해시는 확인하지 않음). 없으면 null.</summary>
-        public byte[] ReadActive(string kind, string id)
+        //== active 슬롯의 항목 바이트(해시는 확인하지 않음 — 테스트 전용. 게임 코드는 PatchSlotVerifier.ReadVerified 를 씁니다). 없으면 null.
+        internal byte[] ReadActive(string kind, string id)
         {
             string path = GetActivePath(kind, id);
             return path != null ? AtomicFile.ReadAllBytesOrNull(path) : null;
@@ -200,7 +198,8 @@ namespace Cocoa.Lib.Patch
             return PatchFiles.TryUnpack(AtomicFile.ReadAllBytesOrNull(Path.Combine(directory, ManifestPackFileName)), out manifest, out signature);
         }
 
-        public bool HasPrevious(string kind)
+        //== previous 슬롯 기록이 있는지(테스트 전용).
+        internal bool HasPrevious(string kind)
         {
             return File.Exists(Path.Combine(GetSlotDirectory(kind, PreviousFolder), RecordFileName));
         }
@@ -366,7 +365,7 @@ namespace Cocoa.Lib.Patch
                 return false;
             }
 
-            return AtomicFile.TryWriteAllBytes(Path.Combine(directory, RecordFileName), Encoding.UTF8.GetBytes(JsonUtility.ToJson(record)));
+            return PatchJson.WriteFile(Path.Combine(directory, RecordFileName), record);
         }
 
         //== active·previous·staging 기록이 가리키지 않는 blob 을 지웁니다. 지우지 못한 파일은 다음 정리 때 다시 봅니다.
@@ -464,13 +463,7 @@ namespace Cocoa.Lib.Patch
 
         private static PatchSlotRecord ReadRecord(string directory)
         {
-            byte[] bytes = AtomicFile.ReadAllBytesOrNull(Path.Combine(directory, RecordFileName));
-            if (bytes == null)
-            {
-                return null;
-            }
-
-            return PatchManifestValidator.TryParse<PatchSlotRecord>(PatchManifestValidator.DecodeUtf8(bytes));
+            return PatchJson.ReadFile<PatchSlotRecord>(Path.Combine(directory, RecordFileName));
         }
 
         #endregion

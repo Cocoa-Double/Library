@@ -117,7 +117,7 @@ namespace Cocoa.Lib.Editor.Hotfix
         /// <summary>복원한 기준 어셈블리를 두는 Library 아래 폴더.</summary>
         public static string BaseCacheRoot
         {
-            get { return HotfixSettings.ProjectPath(Path.Combine("Library", "CocoaHotfix", "base")); }
+            get { return HotfixSettings.LibraryPath("base"); }
         }
 
         /// <summary>빌드 ID 의 폴더 이름. 어셈블리 하나면 ID 그대로, 여럿이면 결합 ID 의 해시.</summary>

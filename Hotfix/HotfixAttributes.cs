@@ -114,5 +114,37 @@ namespace Cocoa.Lib.Hotfix
         /// 패치를 올리기 전에 그 제네릭 정의가 든 AOT 어셈블리의 메타데이터를 보충합니다. 서명 도구(PatchSigner)의 같은 이름 상수와 같은 값입니다.
         /// </summary>
         public const string AotMetadataPrefix = "aotmeta.";
+
+        /// <summary>
+        /// 에디터 시험 패치 DLL 경로를 적는 SessionState 키. 에디터 메뉴(패치 빌더)가 쓰고 런타임의 에디터 시험 경로가 읽습니다.
+        /// </summary>
+        public const string EditorPatchSessionKey = "CocoaLib.Hotfix.EditorPatchPath";
+
+        /// <summary>code 항목 id 의 종류. aotmeta 접두사를 먼저 보고, 그다음 .dll/.pdb 확장자(대소문자 무시)를 봅니다.</summary>
+        public static HotfixEntryKind ClassifyEntryId(string id)
+        {
+            if (id == null)
+            {
+                return HotfixEntryKind.Invalid;
+            }
+
+            if (id.Length > AotMetadataPrefix.Length && id.StartsWith(AotMetadataPrefix, StringComparison.Ordinal))
+            {
+                return HotfixEntryKind.AotMetadata;
+            }
+
+            if (id.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+            {
+                return HotfixEntryKind.Dll;
+            }
+
+            return id.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase) ? HotfixEntryKind.Pdb : HotfixEntryKind.Invalid;
+        }
+
+        /// <summary>PE 형식(머리 "MZ")으로 보이는지. 패치 DLL 과 AOT 메타데이터가 받아들일 최소 형식입니다.</summary>
+        public static bool LooksLikePe(byte[] bytes)
+        {
+            return bytes != null && bytes.Length >= 2 && bytes[0] == (byte)'M' && bytes[1] == (byte)'Z';
+        }
     }
 }

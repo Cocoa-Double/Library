@@ -20,9 +20,9 @@ namespace Cocoa.Lib.Editor.Hotfix
     {
         #region Constants
 
-        private const string GenerateMenu = "Cocoa/Lib/Hotfix/서명 키/개발용 키 만들기 (dev-)";
-        private const string PublishMenu = "Cocoa/Lib/Hotfix/게시 명세로 폴더에 게시 (dev 키)";
-        private const string TrustStoreMenu = "Cocoa/Lib/Hotfix/서명 키/개발용 공개키를 Trust Store 에 넣기";
+        private const string GenerateMenu = HotfixSettings.MenuRoot + "서명 키/개발용 키 만들기 (dev-)";
+        private const string PublishMenu = HotfixSettings.MenuRoot + "게시 명세로 폴더에 게시 (dev 키)";
+        private const string TrustStoreMenu = HotfixSettings.MenuRoot + "서명 키/개발용 공개키를 Trust Store 에 넣기";
 
         #endregion
 

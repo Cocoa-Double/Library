@@ -55,7 +55,7 @@ namespace Cocoa.Lib.Patch
             {
                 string id = context.Entries[i].id;
                 byte[] bytes = context.ReadEntry(id);
-                PatchConfigFile file = bytes != null ? PatchManifestValidator.TryParse<PatchConfigFile>(PatchManifestValidator.DecodeUtf8(bytes)) : null;
+                PatchConfigFile file = PatchJson.TryParse<PatchConfigFile>(bytes);
                 if (file == null || file.items == null)
                 {
                     error = $"설정 파일 '{id}' 를 읽지 못했습니다.";

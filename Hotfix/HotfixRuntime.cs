@@ -296,7 +296,7 @@ namespace Cocoa.Lib.Hotfix
             for (int i = 0; i < candidates.Count; i++)
             {
                 PatchEntry candidate = candidates[i];
-                if (IsAotMetadataId(candidate.id) || !candidate.id.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                if (HotfixNames.ClassifyEntryId(candidate.id) != HotfixEntryKind.Dll)
                 {
                     continue;
                 }
@@ -326,7 +326,7 @@ namespace Cocoa.Lib.Hotfix
             for (int i = 0; withMetadata && i < signedEntries.Count; i++)
             {
                 PatchEntry signedMetadata = signedEntries[i];
-                if (signedMetadata == null || signedMetadata.kind != PatchKind.Code || !IsAotMetadataId(signedMetadata.id)
+                if (signedMetadata == null || signedMetadata.kind != PatchKind.Code || HotfixNames.ClassifyEntryId(signedMetadata.id) != HotfixEntryKind.AotMetadata
                     || !string.Equals(signedMetadata.buildId, buildId, StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
@@ -355,12 +355,6 @@ namespace Cocoa.Lib.Hotfix
             pdb = PatchSlotVerifier.ReadVerified(slots, PatchKind.Code, PatchSlotVerifier.FindSigned(signed.Manifest, PatchKind.Code, pdbId));
 #endif
             return HotfixBootStatus.Applied;
-        }
-
-        //== code 항목 id 가 AOT 메타데이터("aotmeta.{어셈블리}")인지.
-        internal static bool IsAotMetadataId(string id)
-        {
-            return id != null && id.Length > HotfixNames.AotMetadataPrefix.Length && id.StartsWith(HotfixNames.AotMetadataPrefix, StringComparison.Ordinal);
         }
 
         private static void ClearAllSlots()

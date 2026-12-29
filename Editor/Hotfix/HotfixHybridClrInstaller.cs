@@ -34,7 +34,7 @@ namespace Cocoa.Lib.Editor.Hotfix
         /// <summary>HybridCLR 의 libil2cpp 설치 창 메뉴.</summary>
         public const string InstallerMenu = "HybridCLR/Installer...";
 
-        private const string MenuPath = "Cocoa/Lib/Hotfix/HybridCLR 설치 (IL2CPP 핫픽스)";
+        private const string MenuPath = HotfixSettings.MenuRoot + "HybridCLR 설치 (IL2CPP 핫픽스)";
         private const string PendingKey = "CocoaLib.Hotfix.HybridClrInstallPending";
         private const double PendingSeconds = 120d;
 

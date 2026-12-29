@@ -233,7 +233,7 @@ namespace Cocoa.Lib.Editor.Hotfix
         public string GenerateAdditionalLinkXmlFile(BuildReport report, UnityLinkerBuildPipelineData data)
         {
             string xml = HotfixLinkXml.Build(_lastResults, HotfixSettings.instance.PreserveMode);
-            string path = Path.GetFullPath(Path.Combine("Library", "CocoaHotfix", "link.xml"));
+            string path = Path.GetFullPath(Path.Combine(HotfixSettings.LibraryFolder, "link.xml"));
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             File.WriteAllText(path, xml, AtomicFile.Utf8NoBom);
             return path;
@@ -339,7 +339,7 @@ namespace Cocoa.Lib.Editor.Hotfix
         //== 주입 전 원본 보관 폴더(빌드마다 오래된 것은 정리).
         private static string PristineDirectory
         {
-            get { return Path.GetFullPath(Path.Combine("Library", "CocoaHotfix", "pristine")); }
+            get { return Path.GetFullPath(Path.Combine(HotfixSettings.LibraryFolder, "pristine")); }
         }
 
         private static List<string> PrecompiledUserAssemblies()

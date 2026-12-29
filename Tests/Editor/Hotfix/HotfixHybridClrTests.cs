@@ -359,7 +359,7 @@ namespace Cocoa.Lib.Editor.Tests
             File.WriteAllBytes(Path.Combine(aot, "Unused.dll"), FakePe(3));
 
             //== 패치: 필드 Box<Pair<int, Local>>(FacadeA 로 참조), 지역 변수 없음, 명령어 call Util.Make<Local>(RealB 직접), 패치 안의 제네릭 Local`1 은 제외.
-            AssemblyDefinition patch = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition("CocoaHotfixPatch", new Version(1, 0, 0, 0)), "CocoaHotfixPatch.dll", ModuleKind.Dll);
+            AssemblyDefinition patch = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition(HotfixNames.PatchAssemblyName, new Version(1, 0, 0, 0)), PatchDllId, ModuleKind.Dll);
             ModuleDefinition module = patch.MainModule;
             AssemblyNameReference facadeReference = new AssemblyNameReference("FacadeA", new Version(1, 0, 0, 0));
             module.AssemblyReferences.Add(facadeReference);
@@ -416,7 +416,7 @@ namespace Cocoa.Lib.Editor.Tests
             facade.MainModule.AssemblyReferences.Add(realReference);
             facade.MainModule.ExportedTypes.Add(new ExportedType("Sys", "List`1", facade.MainModule, realReference) { Attributes = TypeAttributes.Forwarder });
 
-            AssemblyDefinition patch = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition("CocoaHotfixPatch", new Version(1, 0, 0, 0)), "CocoaHotfixPatch.dll", ModuleKind.Dll);
+            AssemblyDefinition patch = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition(HotfixNames.PatchAssemblyName, new Version(1, 0, 0, 0)), PatchDllId, ModuleKind.Dll);
             AssemblyNameReference netstandard = new AssemblyNameReference("netstandard", new Version(2, 1, 0, 0));
             patch.MainModule.AssemblyReferences.Add(netstandard);
             TypeReference list = new TypeReference("Sys", "List`1", patch.MainModule, netstandard);
@@ -456,7 +456,7 @@ namespace Cocoa.Lib.Editor.Tests
             File.WriteAllBytes(Path.Combine(stripped, "Other.dll"), FakePe(4));
             HotfixAotMetadata.Archive(folder, stripped, "iOS");
 
-            AssemblyDefinition patch = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition("CocoaHotfixPatch", new Version(1, 0, 0, 0)), "CocoaHotfixPatch.dll", ModuleKind.Dll);
+            AssemblyDefinition patch = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition(HotfixNames.PatchAssemblyName, new Version(1, 0, 0, 0)), PatchDllId, ModuleKind.Dll);
             AssemblyNameReference corlibReference = new AssemblyNameReference("FakeCorlib", new Version(1, 0, 0, 0));
             patch.MainModule.AssemblyReferences.Add(corlibReference);
             TypeReference list = new TypeReference("Sys", "List`1", patch.MainModule, corlibReference);
@@ -466,7 +466,7 @@ namespace Cocoa.Lib.Editor.Tests
             TypeDefinition fixes = new TypeDefinition("Fixes", "F", TypeAttributes.Public | TypeAttributes.Class, patch.MainModule.TypeSystem.Object);
             fixes.Fields.Add(new FieldDefinition("Items", FieldAttributes.Public | FieldAttributes.Static, listOfInt));
             patch.MainModule.Types.Add(fixes);
-            string patchDll = Path.Combine(folder, "patch", "CocoaHotfixPatch.dll");
+            string patchDll = Path.Combine(folder, "patch", PatchDllId);
             patch.Write(patchDll);
 
             Func<byte[], byte[]> strip = bytes => { byte[] copy = (byte[])bytes.Clone(); copy[copy.Length - 1] ^= 0x11; return copy; };
@@ -484,7 +484,7 @@ namespace Cocoa.Lib.Editor.Tests
             Assert.Throws<InvalidOperationException>(() => HotfixAotMetadata.AddToPatch(folder, patchDll, "build-b", null, 16, Path.Combine(_temp, "cache"), out _));
 
             //== 재작성기가 만든 진입 타입의 슬롯 델리게이트 인스턴스(AOT 에 이미 있음)만 쓰는 패치는 메타데이터가 필요 없습니다.
-            AssemblyDefinition entryOnly = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition("CocoaHotfixPatch", new Version(1, 0, 0, 0)), "CocoaHotfixPatch.dll", ModuleKind.Dll);
+            AssemblyDefinition entryOnly = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition(HotfixNames.PatchAssemblyName, new Version(1, 0, 0, 0)), PatchDllId, ModuleKind.Dll);
             entryOnly.MainModule.AssemblyReferences.Add(corlibReference);
             TypeReference list2 = new TypeReference("Sys", "List`1", entryOnly.MainModule, corlibReference);
             list2.GenericParameters.Add(new GenericParameter("T", list2));
@@ -498,7 +498,7 @@ namespace Cocoa.Lib.Editor.Tests
             Assert.AreEqual(0, HotfixAotMetadata.AddToPatch(folder, entryDll, "build-b", null, 0, Path.Combine(_temp, "cache"), out _).Count);
 
             //== 정의 어셈블리를 보관본에서 찾지 못하면(참조 이름이 보관본·facade 어디에도 없음) 패치를 만들지 않습니다.
-            AssemblyDefinition missing = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition("CocoaHotfixPatch", new Version(1, 0, 0, 0)), "CocoaHotfixPatch.dll", ModuleKind.Dll);
+            AssemblyDefinition missing = AssemblyDefinition.CreateAssembly(new AssemblyNameDefinition(HotfixNames.PatchAssemblyName, new Version(1, 0, 0, 0)), PatchDllId, ModuleKind.Dll);
             AssemblyNameReference ghost = new AssemblyNameReference("GhostLib", new Version(1, 0, 0, 0));
             missing.MainModule.AssemblyReferences.Add(ghost);
             TypeReference box = new TypeReference("Ghost", "Box`1", missing.MainModule, ghost);
@@ -673,6 +673,8 @@ namespace Cocoa.Lib.Editor.Tests
 
             return false;
         }
+
+        private const string PatchDllId = HotfixNames.PatchAssemblyName + ".dll";
 
         private const string BridgeText = "// DEVELOPMENT=0\nstatic int32_t __N2M_i4i4(Il2CppMethodPointer m, int32_t a) { return 0; }\n";
 

@@ -17,18 +17,12 @@ namespace Cocoa.Lib.Hotfix
     /// </remarks>
     internal static class HotfixEditorBridge
     {
-        #region Constants
-
-        public const string SessionKey = "CocoaLib.Hotfix.EditorPatchPath";
-
-        #endregion
-
         #region Public API
 
         public static bool TryApplyPendingEditorPatch(out int count)
         {
             count = 0;
-            string path = UnityEditor.SessionState.GetString(SessionKey, string.Empty);
+            string path = UnityEditor.SessionState.GetString(HotfixNames.EditorPatchSessionKey, string.Empty);
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
             {
                 return false;

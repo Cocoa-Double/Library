@@ -316,7 +316,7 @@ namespace Cocoa.Lib.Patch
             {
                 PatchEntry entry = entries[i];
                 byte[] bytes = PatchSlotVerifier.ReadVerified(slots, PatchKind.Config, entry);
-                PatchConfigFile file = bytes != null ? PatchManifestValidator.TryParse<PatchConfigFile>(PatchManifestValidator.DecodeUtf8(bytes)) : null;
+                PatchConfigFile file = PatchJson.TryParse<PatchConfigFile>(bytes);
                 if (file?.items != null)
                 {
                     layers[FileSourcePrefix + entry.id] = ToLayer(file.items);

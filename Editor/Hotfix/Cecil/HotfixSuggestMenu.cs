@@ -23,7 +23,7 @@ namespace Cocoa.Lib.Editor.Hotfix
     {
         #region Constants
 
-        private const string MenuPath = "Cocoa/Lib/Hotfix/바뀐 함수 찾기 (Suggest Patch Targets)";
+        private const string MenuPath = HotfixSettings.MenuRoot + "바뀐 함수 찾기 (Suggest Patch Targets)";
         private const string SuggestedFolder = "Suggested";
 
         #endregion

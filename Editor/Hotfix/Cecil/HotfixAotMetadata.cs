@@ -274,7 +274,7 @@ namespace Cocoa.Lib.Editor.Hotfix
         public static IList<string> Validate(string assemblyName, byte[] data, string buildFolder, Func<byte[], byte[]> strip)
         {
             List<string> problems = new List<string>();
-            if (data == null || data.Length < 2 || data[0] != (byte)'M' || data[1] != (byte)'Z')
+            if (!HotfixNames.LooksLikePe(data))
             {
                 problems.Add("PE 형식이 아닙니다.");
                 return problems;

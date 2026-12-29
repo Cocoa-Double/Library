@@ -20,7 +20,7 @@ namespace Cocoa.Lib.Editor.Hotfix
 
         /// <summary>설치하는 버전. asmdef 의 versionDefines(COCOALIB_CECIL) 최소 버전과 같습니다.</summary>
         public const string PackageVersion = "1.11.4";
-        private const string MenuPath = "Cocoa/Lib/Hotfix/Mono.Cecil 설치";
+        private const string MenuPath = HotfixSettings.MenuRoot + "Mono.Cecil 설치";
 
         #endregion
 

@@ -33,7 +33,7 @@ namespace Cocoa.Lib.Editor.Hotfix
     {
         #region Constants
 
-        public const string MapFolder = "Library/CocoaHotfix/Editor";
+        public const string MapFolder = HotfixSettings.LibraryFolder + "/Editor";
         public const string EditorFingerprint = "editor";
         private const string MapSuffix = ".hotfix-map.json";
         private const string InjectedKey = "CocoaLib.Hotfix.EditorInjected";

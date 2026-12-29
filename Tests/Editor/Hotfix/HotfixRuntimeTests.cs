@@ -91,6 +91,9 @@ namespace Cocoa.Lib.Editor.Tests
         //== 매니페스트 appId 와 클라이언트·부팅 옵션의 AppId(Unity 에디터의 Application.identifier 와 상관없이 고정).
         private const string AppId = "com.cocoa.hotfix.test";
 
+        private const string PatchDllId = HotfixNames.PatchAssemblyName + ".dll";
+        private const string PatchPdbId = HotfixNames.PatchAssemblyName + ".pdb";
+
         #endregion
 
         #region Fields
@@ -185,7 +188,7 @@ namespace Cocoa.Lib.Editor.Tests
         [Test]
         public void Boot_TamperedDllOnDisk_VerifyFailed()
         {
-            string path = new PatchCacheSlots(_cache).GetActivePath(PatchKind.Code, "CocoaHotfixPatch.dll");
+            string path = new PatchCacheSlots(_cache).GetActivePath(PatchKind.Code, PatchDllId);
             byte[] bytes = File.ReadAllBytes(path);
             bytes[bytes.Length - 1] ^= 0xFF;
             File.WriteAllBytes(path, bytes);
@@ -298,7 +301,7 @@ namespace Cocoa.Lib.Editor.Tests
                 il.InsertBefore(first, il.Create(OpCodes.Pop));
                 byte[] bytes = HotfixTestSupport.ToBytes(tampered);
                 PatchManifest manifest = new PatchManifest { channel = "live", appId = AppId, sequence = 9, keyId = _key.KeyId };
-                PatchSigner.PublishFile file = new PatchSigner.PublishFile { Kind = PatchKind.Code, Id = "CocoaHotfixPatch.dll", Data = bytes, BuildId = _buildId };
+                PatchSigner.PublishFile file = new PatchSigner.PublishFile { Kind = PatchKind.Code, Id = PatchDllId, Data = bytes, BuildId = _buildId };
                 InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => PatchSigner.AddEntries(manifest, new List<PatchSigner.PublishFile> { file }));
                 StringAssert.Contains("System.Diagnostics.Process", error.Message);
             }
@@ -336,7 +339,7 @@ namespace Cocoa.Lib.Editor.Tests
             byte[] big = new byte[16 * 1024 * 1024 + 1];
             big[0] = (byte)'M';
             big[1] = (byte)'Z';
-            PatchClient client = Publish(2, CodeFile("CocoaHotfixPatch.dll", BuildAddPatch(_baseDefinition, _baseResult, OpCodes.Sub), null),
+            PatchClient client = Publish(2, CodeFile(PatchDllId, BuildAddPatch(_baseDefinition, _baseResult, OpCodes.Sub), null),
                 CodeFile(HotfixNames.AotMetadataPrefix + "mscorlib", big, null));
             PatchPlan plan = client.CheckAsync().GetAwaiter().GetResult();
             Assert.AreEqual(PatchStatus.TooLarge, Item(plan, HotfixNames.AotMetadataPrefix + "mscorlib").Status);
@@ -358,7 +361,7 @@ namespace Cocoa.Lib.Editor.Tests
         public void Check_AotMetadataWithoutAcceptedDll_NotDownloaded()
         {
             //== 같은 빌드의 패치 DLL 을 받지 않으면(여기서는 DLL 크기 초과) aotmeta 도 받지 않고 기록에서 뺍니다(꺼진 패치·걸러진 DLL 의 메타데이터를 받지 않음).
-            Publish(2, CodeFile("CocoaHotfixPatch.dll", BuildAddPatch(_baseDefinition, _baseResult, OpCodes.Sub), null), CodeFile(HotfixNames.AotMetadataPrefix + "mscorlib", MetadataBytes(1), null));
+            Publish(2, CodeFile(PatchDllId, BuildAddPatch(_baseDefinition, _baseResult, OpCodes.Sub), null), CodeFile(HotfixNames.AotMetadataPrefix + "mscorlib", MetadataBytes(1), null));
             PatchClient client = new PatchClient(new PatchClientOptions
             {
                 BaseUrl = _server,
@@ -370,16 +373,16 @@ namespace Cocoa.Lib.Editor.Tests
                 CacheRoot = _cache
             }).AddHandler(new HotfixPatchHandler { MaxDllBytes = 16 });
             PatchPlan plan = client.CheckAsync().GetAwaiter().GetResult();
-            Assert.AreEqual(PatchStatus.TooLarge, Item(plan, "CocoaHotfixPatch.dll").Status);
+            Assert.AreEqual(PatchStatus.TooLarge, Item(plan, PatchDllId).Status);
             Assert.AreEqual(PatchStatus.Disabled, Item(plan, HotfixNames.AotMetadataPrefix + "mscorlib").Status);
             Assert.IsFalse(Item(plan, HotfixNames.AotMetadataPrefix + "mscorlib").NeedsDownload);
 
             HotfixPatchHandler handler = new HotfixPatchHandler();
             PatchEntry metadata = new PatchEntry { kind = PatchKind.Code, id = "aotmeta.mscorlib", buildId = "b1" };
             Assert.IsFalse(handler.IsNeeded(metadata, new[] { metadata }));
-            Assert.IsFalse(handler.IsNeeded(metadata, new[] { metadata, new PatchEntry { kind = PatchKind.Code, id = "CocoaHotfixPatch.dll", buildId = "other" } }), "다른 빌드의 DLL");
-            Assert.IsTrue(handler.IsNeeded(metadata, new[] { metadata, new PatchEntry { kind = PatchKind.Code, id = "CocoaHotfixPatch.dll", buildId = "B1" } }));
-            Assert.IsTrue(handler.IsNeeded(new PatchEntry { kind = PatchKind.Code, id = "CocoaHotfixPatch.pdb", buildId = "b1" }, new PatchEntry[0]), "aotmeta 가 아니면 늘 필요");
+            Assert.IsFalse(handler.IsNeeded(metadata, new[] { metadata, new PatchEntry { kind = PatchKind.Code, id = PatchDllId, buildId = "other" } }), "다른 빌드의 DLL");
+            Assert.IsTrue(handler.IsNeeded(metadata, new[] { metadata, new PatchEntry { kind = PatchKind.Code, id = PatchDllId, buildId = "B1" } }));
+            Assert.IsTrue(handler.IsNeeded(new PatchEntry { kind = PatchKind.Code, id = PatchPdbId, buildId = "b1" }, new PatchEntry[0]), "aotmeta 가 아니면 늘 필요");
         }
 
         [Test]
@@ -433,7 +436,7 @@ namespace Cocoa.Lib.Editor.Tests
             Assert.AreEqual(HotfixNames.AotMetadataPrefix, PatchSigner.AotMetadataPrefix, "서명 도구와 런타임의 접두사");
 
             //== PE 가 아닌 aotmeta 는 Stage 에서 거부합니다.
-            PatchClient client = Publish(2, CodeFile("CocoaHotfixPatch.dll", BuildAddPatch(_baseDefinition, _baseResult, OpCodes.Sub), null),
+            PatchClient client = Publish(2, CodeFile(PatchDllId, BuildAddPatch(_baseDefinition, _baseResult, OpCodes.Sub), null),
                 CodeFile("aotmeta.mscorlib", new byte[] { 1, 2, 3, 4 }, null));
             PatchPlan plan = client.CheckAsync().GetAwaiter().GetResult();
             PatchApplyResult result = client.ApplyAsync(plan).GetAwaiter().GetResult();
@@ -480,7 +483,7 @@ namespace Cocoa.Lib.Editor.Tests
             Assert.AreEqual(HotfixBootStatus.Applied, HotfixRuntime.ApplyFromCache(_cache, _buildId, out _, out _), "실패 1 번은 문턱(2) 아래");
             LogAssert.Expect(LogType.Error, new Regex("원본 코드로 돌아갑니다"));
             Assert.AreEqual(HotfixBootStatus.RolledBack, HotfixRuntime.ApplyFromCache(_cache, _buildId, out _, out _), "실패 2 번째에 끔");
-            Assert.IsNull(new PatchCacheSlots(_cache).ReadActive(PatchKind.Code, "CocoaHotfixPatch.dll"), "이전 패치가 없어 슬롯을 비움");
+            Assert.IsNull(new PatchCacheSlots(_cache).ReadActive(PatchKind.Code, PatchDllId), "이전 패치가 없어 슬롯을 비움");
         }
 
         [Test]
@@ -489,7 +492,7 @@ namespace Cocoa.Lib.Editor.Tests
             //== DLL + PDB 패치가 반복 크래시로 꺼진 뒤 같은 매니페스트를 다시 확인하면 DLL 은 Disabled, PDB 만 받습니다.
             //== 부팅은 슬롯 기록에 DLL 이 없으므로 서명된 매니페스트에 DLL 이 있어도 올리지 않고(NoPatch), 다음 확인은 받을 것이 없어 다시 시작을 요구하지 않습니다.
             byte[] patch = BuildAddPatch(_baseDefinition, _baseResult, OpCodes.Sub);
-            PatchClient client = Publish(2, CodeFile("CocoaHotfixPatch.dll", patch, string.Empty), CodeFile("CocoaHotfixPatch.pdb", new byte[] { 9, 9, 9 }, string.Empty));
+            PatchClient client = Publish(2, CodeFile(PatchDllId, patch, string.Empty), CodeFile(PatchPdbId, new byte[] { 9, 9, 9 }, string.Empty));
             Assert.AreEqual(PatchStatus.Ok, client.ApplyAsync(client.CheckAsync().GetAwaiter().GetResult()).GetAwaiter().GetResult().Status);
             Assert.AreEqual(HotfixBootStatus.Applied, HotfixRuntime.ApplyFromCache(_cache, _buildId, out _, out _));
             HotfixRegistry.ClearSlots(_runtime);
@@ -499,7 +502,7 @@ namespace Cocoa.Lib.Editor.Tests
             Assert.AreEqual(HotfixBootStatus.RolledBack, HotfixRuntime.ApplyFromCache(_cache, _buildId, out _, out _));
 
             PatchPlan plan = client.CheckAsync().GetAwaiter().GetResult();
-            Assert.AreEqual(PatchStatus.Disabled, Item(plan, "CocoaHotfixPatch.dll").Status, "꺼진 DLL 은 다시 받지 않음");
+            Assert.AreEqual(PatchStatus.Disabled, Item(plan, PatchDllId).Status, "꺼진 DLL 은 다시 받지 않음");
             Assert.AreEqual(PatchStatus.Ok, client.ApplyAsync(plan).GetAwaiter().GetResult().Status, "PDB 만 남은 슬롯도 받아들임(패치 없음)");
             Assert.AreEqual(HotfixBootStatus.NoPatch, HotfixRuntime.ApplyFromCache(_cache, _buildId, out _, out _), "슬롯 기록에 없는 DLL 은 올리지 않음");
             Assert.AreEqual(5, HotfixTestSupport.Call(_runtime, "StaticCalc", "Add", null, 2, 3));
@@ -514,9 +517,9 @@ namespace Cocoa.Lib.Editor.Tests
         {
             //== 새 매니페스트가 같은 DLL 을 이 앱 버전에서 철회하면(minAppVersion 9.0) PDB 만 든 슬롯이 되고, 이전 슬롯의 같은 해시 blob 이 있어도 부팅은 올리지 않습니다.
             byte[] patch = BuildAddPatch(_baseDefinition, _baseResult, OpCodes.Mul);
-            PatchClient client = Publish(2, CodeFile("CocoaHotfixPatch.dll", patch, "9.0"), CodeFile("CocoaHotfixPatch.pdb", new byte[] { 7, 7 }, string.Empty));
+            PatchClient client = Publish(2, CodeFile(PatchDllId, patch, "9.0"), CodeFile(PatchPdbId, new byte[] { 7, 7 }, string.Empty));
             PatchPlan plan = client.CheckAsync().GetAwaiter().GetResult();
-            Assert.AreEqual(PatchStatus.AppVersionMismatch, Item(plan, "CocoaHotfixPatch.dll").Status);
+            Assert.AreEqual(PatchStatus.AppVersionMismatch, Item(plan, PatchDllId).Status);
             Assert.AreEqual(PatchStatus.Ok, client.ApplyAsync(plan).GetAwaiter().GetResult().Status);
             Assert.AreEqual(HotfixBootStatus.NoPatch, HotfixRuntime.ApplyFromCache(_cache, _buildId, out _, out _));
             Assert.AreEqual(5, HotfixTestSupport.Call(_runtime, "StaticCalc", "Add", null, 2, 3), "철회된 패치는 올리지 않음");
@@ -550,7 +553,7 @@ namespace Cocoa.Lib.Editor.Tests
         //== 패치(op) + AOT 메타데이터 두 개(mscorlib, System.Core)를 게시하고 받아 둡니다.
         private void PublishWithMetadata(long sequence, OpCode operation)
         {
-            PatchClient client = Publish(sequence, CodeFile("CocoaHotfixPatch.dll", BuildAddPatch(_baseDefinition, _baseResult, operation), null),
+            PatchClient client = Publish(sequence, CodeFile(PatchDllId, BuildAddPatch(_baseDefinition, _baseResult, operation), null),
                 CodeFile(HotfixNames.AotMetadataPrefix + "mscorlib", MetadataBytes(1), null), CodeFile(HotfixNames.AotMetadataPrefix + "System.Core", MetadataBytes(2), null));
             PatchPlan plan = client.CheckAsync().GetAwaiter().GetResult();
             Assert.AreEqual(PatchStatus.Ok, plan.Status, plan.Message);
@@ -698,7 +701,7 @@ namespace Cocoa.Lib.Editor.Tests
             };
             List<PatchSigner.PublishFile> files = new List<PatchSigner.PublishFile>
             {
-                new PatchSigner.PublishFile { Kind = PatchKind.Code, Id = "CocoaHotfixPatch.dll", Data = patch, BuildId = _buildId }
+                new PatchSigner.PublishFile { Kind = PatchKind.Code, Id = PatchDllId, Data = patch, BuildId = _buildId }
             };
             PatchSigner.AddEntries(manifest, files);
             PatchSigner.PublishToFolder(_server, manifest, files, _key.PrivateKeyXml);
@@ -735,7 +738,7 @@ namespace Cocoa.Lib.Editor.Tests
             };
             List<PatchSigner.PublishFile> files = new List<PatchSigner.PublishFile>
             {
-                new PatchSigner.PublishFile { Kind = PatchKind.Code, Id = "CocoaHotfixPatch.dll", Data = patch, BuildId = _buildId }
+                new PatchSigner.PublishFile { Kind = PatchKind.Code, Id = PatchDllId, Data = patch, BuildId = _buildId }
             };
             PatchSigner.AddEntries(manifest, files);
             PatchSigner.PublishToFolder(_server, manifest, files, _key.PrivateKeyXml);

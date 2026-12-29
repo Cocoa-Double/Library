@@ -289,7 +289,7 @@ namespace Cocoa.Lib.Patch
             MasterTableBase table = (MasterTableBase)ScriptableObject.CreateInstance(type);
             try
             {
-                JsonUtility.FromJsonOverwrite(PatchManifestValidator.DecodeUtf8(bytes), table);
+                JsonUtility.FromJsonOverwrite(PatchJson.DecodeUtf8(bytes), table);
             }
             catch (Exception e)
             {
