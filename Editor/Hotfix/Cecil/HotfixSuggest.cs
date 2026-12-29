@@ -106,7 +106,7 @@ namespace Cocoa.Lib.Editor.Hotfix
                 TypeReference parameterType = parameter.ParameterType;
                 if (parameterType is ByReferenceType byReference)
                 {
-                    parameters.Append(parameter.IsOut ? "out " : HasAttribute(parameter, "System.Runtime.CompilerServices.IsReadOnlyAttribute") ? "in " : "ref ");
+                    parameters.Append(parameter.IsOut ? "out " : HotfixCecil.HasAttribute(parameter, "System.Runtime.CompilerServices.IsReadOnlyAttribute") ? "in " : "ref ");
                     parameterType = byReference.ElementType;
                 }
 
@@ -271,19 +271,6 @@ namespace Cocoa.Lib.Editor.Hotfix
 
             source = document + ":" + first + "-" + last;
             return body;
-        }
-
-        private static bool HasAttribute(ParameterDefinition parameter, string fullName)
-        {
-            for (int i = 0; i < parameter.CustomAttributes.Count; i++)
-            {
-                if (parameter.CustomAttributes[i].AttributeType.FullName == fullName)
-                {
-                    return true;
-                }
-            }
-
-            return false;
         }
 
         private static string StripArity(string name)

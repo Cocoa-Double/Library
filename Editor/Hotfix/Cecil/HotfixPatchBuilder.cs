@@ -304,7 +304,7 @@ namespace Cocoa.Lib.Editor.Hotfix
         //== 기준 어셈블리는 읽기만 하므로 Deferred + 메모리로 읽습니다(파일을 열어 두지 않음).
         private static AssemblyDefinition ReadDeferred(string path, IAssemblyResolver resolver)
         {
-            return AssemblyDefinition.ReadAssembly(path, new ReaderParameters { AssemblyResolver = resolver, ReadingMode = ReadingMode.Deferred, InMemory = true });
+            return AssemblyDefinition.ReadAssembly(path, HotfixCecil.Deferred(resolver));
         }
 
         //== IL2CPP + HybridCLR 기준 빌드면 보충 메타데이터를 고릅니다. 보관본이 없는데 패치가 다른 어셈블리의 제네릭을 쓰면 실패로 둡니다(실행 중 예외 대신).

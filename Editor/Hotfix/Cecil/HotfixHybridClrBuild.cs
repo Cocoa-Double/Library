@@ -53,7 +53,7 @@ namespace Cocoa.Lib.Editor.Hotfix
             SortedSet<string> signatures = new SortedSet<string>(StringComparer.Ordinal);
             foreach (string path in dllPaths)
             {
-                using (ModuleDefinition module = ModuleDefinition.ReadModule(path, new ReaderParameters { ReadingMode = ReadingMode.Deferred, InMemory = true }))
+                using (ModuleDefinition module = ModuleDefinition.ReadModule(path, HotfixCecil.Deferred()))
                 {
                     CollectSlotSignatures(module, signatures);
                 }

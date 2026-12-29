@@ -431,7 +431,7 @@ namespace Cocoa.Lib.Editor.Hotfix
                 {
                     try
                     {
-                        using (ModuleDefinition module = ModuleDefinition.ReadModule(path, new ReaderParameters { ReadingMode = ReadingMode.Deferred, InMemory = true }))
+                        using (ModuleDefinition module = ModuleDefinition.ReadModule(path, HotfixCecil.Deferred()))
                         {
                             parts.Add(Path.GetFileNameWithoutExtension(path) + ":" + module.Mvid.ToString("N"));
                         }
@@ -537,7 +537,7 @@ namespace Cocoa.Lib.Editor.Hotfix
         {
             try
             {
-                using (ModuleDefinition module = ModuleDefinition.ReadModule(path, new ReaderParameters { ReadingMode = ReadingMode.Deferred, InMemory = true }))
+                using (ModuleDefinition module = ModuleDefinition.ReadModule(path, HotfixCecil.Deferred()))
                 {
                     return module.GetType(HotfixNames.InjectedMarkerType) != null;
                 }
@@ -554,7 +554,7 @@ namespace Cocoa.Lib.Editor.Hotfix
         /// <exception cref="HotfixBuildMismatchException">기록이 없거나 내용·지문·ID 가 다름.</exception>
         public static HotfixInjectionResult VerifyInjectedFile(string path, string fingerprint)
         {
-            using (AssemblyDefinition assembly = AssemblyDefinition.ReadAssembly(path, new ReaderParameters { ReadingMode = ReadingMode.Deferred, InMemory = true }))
+            using (AssemblyDefinition assembly = AssemblyDefinition.ReadAssembly(path, HotfixCecil.Deferred()))
             {
                 //== 빌드 ID 는 어셈블리 이름으로 만들었으므로 파일 이름이 아니라 어셈블리 이름으로 다시 계산합니다.
                 string name = assembly.Name.Name;
@@ -617,7 +617,7 @@ namespace Cocoa.Lib.Editor.Hotfix
 
             try
             {
-                using (ModuleDefinition module = ModuleDefinition.ReadModule(path, new ReaderParameters { ReadingMode = ReadingMode.Deferred, InMemory = true }))
+                using (ModuleDefinition module = ModuleDefinition.ReadModule(path, HotfixCecil.Deferred()))
                 {
                     for (int i = 0; i < module.AssemblyReferences.Count; i++)
                     {
@@ -802,7 +802,7 @@ namespace Cocoa.Lib.Editor.Hotfix
                     return cached;
                 }
 
-                AssemblyDefinition assembly = Resolve(name, new ReaderParameters { AssemblyResolver = this, ReadingMode = ReadingMode.Deferred, InMemory = true });
+                AssemblyDefinition assembly = Resolve(name, HotfixCecil.Deferred(this));
                 _cache[name.FullName] = assembly;
                 return assembly;
             }
@@ -876,10 +876,10 @@ namespace Cocoa.Lib.Editor.Hotfix
 
             for (int i = 0; i < method.Parameters.Count; i++)
             {
-                parameters.Add(StripModifiers(method.Parameters[i].ParameterType));
+                parameters.Add(HotfixCecil.StripModifiers(method.Parameters[i].ParameterType));
             }
 
-            TypeReference returnType = StripModifiers(method.ReturnType);
+            TypeReference returnType = HotfixCecil.StripModifiers(method.ReturnType);
             bool isVoid = returnType.MetadataType == MetadataType.Void;
             bool reusable = parameters.Count <= MaxFuncArguments && (isVoid || IsGenericArgumentSafe(returnType));
             for (int i = 0; reusable && i < parameters.Count; i++)
@@ -893,19 +893,6 @@ namespace Cocoa.Lib.Editor.Hotfix
             }
 
             return GetSignatureType(parameters, returnType, method, out invoke);
-        }
-
-        //== virtual 메서드의 in 매개변수(modreq InAttribute)처럼 맨 바깥에 붙은 수식자를 뗍니다. 델리게이트 Invoke 는 우리가 만드는 시그니처라 수식자가 필요 없고,
-        //== 수식자를 남기면 같은 모양의 패치 메서드(수식자 없음)와 델리게이트 시그니처가 달라집니다.
-        private static TypeReference StripModifiers(TypeReference type)
-        {
-            TypeReference current = type;
-            while (current is IModifierType modifier)
-            {
-                current = modifier.ElementType;
-            }
-
-            return current;
         }
 
         //== Func/Action 의 타입 인자로 넣어도 되는지. ref/out, 포인터, ref struct, 확인할 수 없는 값 타입은 안 됩니다.
@@ -940,7 +927,7 @@ namespace Cocoa.Lib.Editor.Hotfix
                     return false;
                 }
 
-                return !HotfixTargetSelector.HasAttribute(definition.CustomAttributes, "System.Runtime.CompilerServices.IsByRefLikeAttribute");
+                return !HotfixCecil.HasAttribute(definition, "System.Runtime.CompilerServices.IsByRefLikeAttribute");
             }
             catch (Exception)
             {
@@ -1150,7 +1137,7 @@ namespace Cocoa.Lib.Editor.Hotfix
 
                     //== readonly 필드는 값을 돌려주는 getter(R_)만 엽니다. ref 를 돌려주면 패치가 readonly 를 깨고 쓸 수 있습니다.
                     bool readOnly = field.IsInitOnly;
-                    MethodDefinition accessor = NewAccessor((readOnly ? "R_" : "F_") + counter++, readOnly ? field.FieldType : new ByReferenceType(StripModifiers(field.FieldType)));
+                    MethodDefinition accessor = NewAccessor((readOnly ? "R_" : "F_") + counter++, readOnly ? field.FieldType : new ByReferenceType(HotfixCecil.StripModifiers(field.FieldType)));
                     ILProcessor il = accessor.Body.GetILProcessor();
                     if (field.IsStatic)
                     {

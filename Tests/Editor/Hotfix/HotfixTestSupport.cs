@@ -40,10 +40,11 @@ namespace Cocoa.Lib.Editor.Tests
         public static DefaultAssemblyResolver CreateResolver()
         {
             DefaultAssemblyResolver resolver = new DefaultAssemblyResolver();
-            resolver.AddSearchDirectory(Path.GetDirectoryName(FixturePath));
-            resolver.AddSearchDirectory(Path.GetDirectoryName(typeof(HotfixableAttribute).Assembly.Location));
-            resolver.AddSearchDirectory(Path.GetDirectoryName(typeof(object).Assembly.Location));
-            resolver.AddSearchDirectory(Path.GetDirectoryName(typeof(Uri).Assembly.Location));
+            foreach (string directory in SearchDirectories(Path.GetDirectoryName(FixturePath)))
+            {
+                resolver.AddSearchDirectory(directory);
+            }
+
             return resolver;
         }
 

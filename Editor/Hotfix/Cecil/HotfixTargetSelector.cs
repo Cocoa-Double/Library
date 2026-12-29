@@ -73,7 +73,7 @@ namespace Cocoa.Lib.Editor.Hotfix
                 return true;
             }
 
-            return options.Mode == HotfixInjectionMode.AssemblyWide && HasAttribute(assembly.CustomAttributes, HotfixableAttribute);
+            return options.Mode == HotfixInjectionMode.AssemblyWide && HotfixCecil.HasAttribute(assembly, HotfixableAttribute);
         }
 
         /// <summary>후보를 모두 판단해 전체 이름 순으로 돌려줍니다.</summary>
@@ -205,7 +205,7 @@ namespace Cocoa.Lib.Editor.Hotfix
             }
 
             bool isAccessor = method.IsGetter || method.IsSetter;
-            if (!isAccessor && (HasAttribute(method.CustomAttributes, CompilerGeneratedAttribute) || IsGeneratedName(method.Name)))
+            if (!isAccessor && (HotfixCecil.HasAttribute(method, CompilerGeneratedAttribute) || IsGeneratedName(method.Name)))
             {
                 return "컴파일러 생성 메서드";
             }
@@ -231,7 +231,7 @@ namespace Cocoa.Lib.Editor.Hotfix
             }
 
             //== virtual·인터페이스 메서드의 ref readonly 반환은 modreq(InAttribute) 로 감싸여 IsByReference 가 false 로 보이므로 수식자를 떼고 봅니다.
-            if (StripModifiers(method.ReturnType).IsByReference)
+            if (HotfixCecil.StripModifiers(method.ReturnType).IsByReference)
             {
                 return "ref 반환";
             }
@@ -276,7 +276,7 @@ namespace Cocoa.Lib.Editor.Hotfix
         /// </summary>
         public static string TrivialExclusion(MethodDefinition method, HotfixInjectionOptions options)
         {
-            if ((method.IsGetter || method.IsSetter) && HasAttribute(method.CustomAttributes, CompilerGeneratedAttribute))
+            if ((method.IsGetter || method.IsSetter) && HotfixCecil.HasAttribute(method, CompilerGeneratedAttribute))
             {
                 return "자동 프로퍼티 접근자(자동 주입)";
             }
@@ -292,13 +292,13 @@ namespace Cocoa.Lib.Editor.Hotfix
         /// <summary>메서드나 그 프로퍼티에 [Hotfixable] 을 직접 붙였는지(타입·어셈블리 표시는 제외). 붙였는데 주입하지 못하면 경고하는 데 씁니다.</summary>
         public static bool IsDirectlyMarked(MethodDefinition method)
         {
-            if (HasAttribute(method.CustomAttributes, HotfixableAttribute))
+            if (HotfixCecil.HasAttribute(method, HotfixableAttribute))
             {
                 return true;
             }
 
             PropertyDefinition property = FindProperty(method);
-            return property != null && HasAttribute(property.CustomAttributes, HotfixableAttribute);
+            return property != null && HotfixCecil.HasAttribute(property, HotfixableAttribute);
         }
 
         /// <summary>타입(또는 바깥 타입)에 [Hotfixable] 이 붙었는지.</summary>
@@ -306,7 +306,7 @@ namespace Cocoa.Lib.Editor.Hotfix
         {
             for (TypeDefinition current = type; current != null; current = current.DeclaringType)
             {
-                if (HasAttribute(current.CustomAttributes, HotfixableAttribute))
+                if (HotfixCecil.HasAttribute(current, HotfixableAttribute))
                 {
                     return true;
                 }
@@ -331,7 +331,7 @@ namespace Cocoa.Lib.Editor.Hotfix
                 return "금지 이름";
             }
 
-            if (HasAttribute(member.CustomAttributes, NoHotfixAttribute))
+            if (HotfixCecil.HasAttribute(member, NoHotfixAttribute))
             {
                 return "[NoHotfix]";
             }
@@ -339,7 +339,7 @@ namespace Cocoa.Lib.Editor.Hotfix
             if (member is MethodDefinition method)
             {
                 PropertyDefinition property = FindProperty(method);
-                if (property != null && HasAttribute(property.CustomAttributes, NoHotfixAttribute))
+                if (property != null && HotfixCecil.HasAttribute(property, NoHotfixAttribute))
                 {
                     return "[NoHotfix]";
                 }
@@ -347,7 +347,7 @@ namespace Cocoa.Lib.Editor.Hotfix
 
             for (TypeDefinition type = owner; type != null; type = type.DeclaringType)
             {
-                if (HasAttribute(type.CustomAttributes, NoHotfixAttribute))
+                if (HotfixCecil.HasAttribute(type, NoHotfixAttribute))
                 {
                     return "[NoHotfix]";
                 }
@@ -380,24 +380,11 @@ namespace Cocoa.Lib.Editor.Hotfix
 
         #region Internal API
 
-        internal static bool HasAttribute(Mono.Collections.Generic.Collection<CustomAttribute> attributes, string fullName)
-        {
-            for (int i = 0; i < attributes.Count; i++)
-            {
-                if (attributes[i].AttributeType.FullName == fullName)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
         internal static bool IsCompilerGeneratedType(TypeDefinition type)
         {
             for (TypeDefinition current = type; current != null; current = current.DeclaringType)
             {
-                if (HasAttribute(current.CustomAttributes, CompilerGeneratedAttribute) || IsGeneratedName(current.Name))
+                if (HotfixCecil.HasAttribute(current, CompilerGeneratedAttribute) || IsGeneratedName(current.Name))
                 {
                     return true;
                 }
@@ -410,17 +397,6 @@ namespace Cocoa.Lib.Editor.Hotfix
         internal static bool IsGeneratedName(string name)
         {
             return !string.IsNullOrEmpty(name) && name[0] == '<';
-        }
-
-        internal static TypeReference StripModifiers(TypeReference type)
-        {
-            TypeReference current = type;
-            while (current is IModifierType modifier)
-            {
-                current = modifier.ElementType;
-            }
-
-            return current;
         }
 
         //== [BurstCompile] 타입·메서드에서 시작해 같은 모듈 안의 호출 대상을 따라가며(전이적으로) 모읍니다. 주입에서 빼는 데 씁니다.
@@ -662,20 +638,20 @@ namespace Cocoa.Lib.Editor.Hotfix
 
         private static bool IsExplicitlyMarked(MethodDefinition method)
         {
-            if (HasAttribute(method.CustomAttributes, HotfixableAttribute))
+            if (HotfixCecil.HasAttribute(method, HotfixableAttribute))
             {
                 return true;
             }
 
             PropertyDefinition property = FindProperty(method);
-            if (property != null && HasAttribute(property.CustomAttributes, HotfixableAttribute))
+            if (property != null && HotfixCecil.HasAttribute(property, HotfixableAttribute))
             {
                 return true;
             }
 
             for (TypeDefinition type = method.DeclaringType; type != null; type = type.DeclaringType)
             {
-                if (HasAttribute(type.CustomAttributes, HotfixableAttribute))
+                if (HotfixCecil.HasAttribute(type, HotfixableAttribute))
                 {
                     return true;
                 }
@@ -686,20 +662,20 @@ namespace Cocoa.Lib.Editor.Hotfix
 
         private static bool IsNoHotfix(MethodDefinition method)
         {
-            if (HasAttribute(method.CustomAttributes, NoHotfixAttribute))
+            if (HotfixCecil.HasAttribute(method, NoHotfixAttribute))
             {
                 return true;
             }
 
             PropertyDefinition property = FindProperty(method);
-            if (property != null && HasAttribute(property.CustomAttributes, NoHotfixAttribute))
+            if (property != null && HotfixCecil.HasAttribute(property, NoHotfixAttribute))
             {
                 return true;
             }
 
             for (TypeDefinition type = method.DeclaringType; type != null; type = type.DeclaringType)
             {
-                if (HasAttribute(type.CustomAttributes, NoHotfixAttribute))
+                if (HotfixCecil.HasAttribute(type, NoHotfixAttribute))
                 {
                     return true;
                 }

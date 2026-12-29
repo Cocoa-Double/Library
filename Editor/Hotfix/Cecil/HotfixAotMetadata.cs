@@ -207,7 +207,7 @@ namespace Cocoa.Lib.Editor.Hotfix
                     }
                 }
 
-                using (ModuleDefinition module = ModuleDefinition.ReadModule(patchDll, new ReaderParameters { ReadingMode = ReadingMode.Deferred, InMemory = true, AssemblyResolver = resolver }))
+                using (ModuleDefinition module = ModuleDefinition.ReadModule(patchDll, HotfixCecil.Deferred(resolver)))
                 {
                     required = CollectRequiredAssemblies(module, aot, facadeDirectories, out unresolved);
                 }
@@ -388,7 +388,7 @@ namespace Cocoa.Lib.Editor.Hotfix
                 }
 
                 string path = Find(name);
-                module = path != null ? ModuleDefinition.ReadModule(path, new ReaderParameters { ReadingMode = ReadingMode.Deferred, InMemory = true }) : null;
+                module = path != null ? ModuleDefinition.ReadModule(path, HotfixCecil.Deferred()) : null;
                 _loaded.Add(name, module);
                 return module;
             }

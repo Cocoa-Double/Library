@@ -274,7 +274,7 @@ namespace Cocoa.Lib.Editor.Hotfix
                     continue;
                 }
 
-                using (ModuleDefinition module = ModuleDefinition.ReadModule(path, new ReaderParameters { ReadingMode = ReadingMode.Deferred, InMemory = true }))
+                using (ModuleDefinition module = ModuleDefinition.ReadModule(path, HotfixCecil.Deferred()))
                 {
                     for (int i = 0; i < module.AssemblyReferences.Count; i++)
                     {

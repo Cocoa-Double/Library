@@ -62,7 +62,7 @@ namespace Cocoa.Lib.Editor.Hotfix
                     string path = Path.Combine(assemblies, map.assemblies[i].name + ".dll");
                     if (File.Exists(path))
                     {
-                        bases.Add(AssemblyDefinition.ReadAssembly(path, new ReaderParameters { ReadingMode = ReadingMode.Deferred, InMemory = true }));
+                        bases.Add(AssemblyDefinition.ReadAssembly(path, HotfixCecil.Deferred()));
                     }
                 }
 

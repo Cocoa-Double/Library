@@ -391,7 +391,7 @@ namespace Cocoa.Lib.Editor.Hotfix
                 for (int i = 0; i < type.Methods.Count; i++)
                 {
                     MethodDefinition method = type.Methods[i];
-                    CustomAttribute attribute = FindAttribute(method, PatchAttribute);
+                    CustomAttribute attribute = HotfixCecil.FindAttribute(method, PatchAttribute);
                     if (attribute == null)
                     {
                         continue;
@@ -481,7 +481,7 @@ namespace Cocoa.Lib.Editor.Hotfix
 
             for (int i = 0; i < target.Parameters.Count; i++)
             {
-                expected.Add(Strip(target.Parameters[i].ParameterType).FullName);
+                expected.Add(HotfixCecil.StripModifiersThroughByRef(target.Parameters[i].ParameterType).FullName);
             }
 
             if (patch.Parameters.Count != expected.Count)
@@ -491,15 +491,15 @@ namespace Cocoa.Lib.Editor.Hotfix
 
             for (int i = 0; i < expected.Count; i++)
             {
-                string actual = Strip(patch.Parameters[i].ParameterType).FullName;
+                string actual = HotfixCecil.StripModifiersThroughByRef(patch.Parameters[i].ParameterType).FullName;
                 if (actual != expected[i])
                 {
                     return $"{i + 1} 번째 인자 {actual}, 필요 {expected[i]}";
                 }
             }
 
-            string expectedReturn = Strip(target.ReturnType).FullName;
-            string actualReturn = Strip(patch.ReturnType).FullName;
+            string expectedReturn = HotfixCecil.StripModifiersThroughByRef(target.ReturnType).FullName;
+            string actualReturn = HotfixCecil.StripModifiersThroughByRef(patch.ReturnType).FullName;
             return actualReturn == expectedReturn ? null : $"반환 {actualReturn}, 필요 {expectedReturn}";
         }
 
@@ -524,7 +524,7 @@ namespace Cocoa.Lib.Editor.Hotfix
                     bool same = true;
                     for (int p = 0; p < parameterTypes.Count && same; p++)
                     {
-                        same = Strip(method.Parameters[p].ParameterType).FullName == parameterTypes[p];
+                        same = HotfixCecil.StripModifiersThroughByRef(method.Parameters[p].ParameterType).FullName == parameterTypes[p];
                     }
 
                     if (!same)
@@ -938,7 +938,7 @@ namespace Cocoa.Lib.Editor.Hotfix
             {
                 TypeDefinition definition = ResolveType(type, null);
                 return definition != null && definition.IsValueType
-                       && (definition.IsEnum || HotfixTargetSelector.HasAttribute(definition.CustomAttributes, "System.Runtime.CompilerServices.IsReadOnlyAttribute"));
+                       && (definition.IsEnum || HotfixCecil.HasAttribute(definition, "System.Runtime.CompilerServices.IsReadOnlyAttribute"));
             }
             catch (Exception)
             {
@@ -1249,22 +1249,22 @@ namespace Cocoa.Lib.Editor.Hotfix
 
             for (int i = 0; i < invoke.Parameters.Count; i++)
             {
-                if (Substitute(invoke.Parameters[i].ParameterType, closed) != Strip(target.Parameters[i].ParameterType).FullName)
+                if (Substitute(invoke.Parameters[i].ParameterType, closed) != HotfixCecil.StripModifiersThroughByRef(target.Parameters[i].ParameterType).FullName)
                 {
                     return $"패치 메서드 {target.FullName} 의 {i + 1} 번째 인자가 슬롯 델리게이트와 다릅니다";
                 }
             }
 
-            return Substitute(invoke.ReturnType, closed) == Strip(target.ReturnType).FullName ? null : $"패치 메서드 {target.FullName} 의 반환 타입이 슬롯 델리게이트와 다릅니다";
+            return Substitute(invoke.ReturnType, closed) == HotfixCecil.StripModifiersThroughByRef(target.ReturnType).FullName ? null : $"패치 메서드 {target.FullName} 의 반환 타입이 슬롯 델리게이트와 다릅니다";
         }
 
         //== 열린 델리게이트(Func`2 의 !0, !1)의 제네릭 매개변수를 닫힌 인자로 바꾼 전체 이름.
         private static string Substitute(TypeReference type, GenericInstanceType closed)
         {
-            TypeReference stripped = Strip(type);
+            TypeReference stripped = HotfixCecil.StripModifiersThroughByRef(type);
             if (stripped is GenericParameter parameter && closed != null && parameter.Position < closed.GenericArguments.Count)
             {
-                return Strip(closed.GenericArguments[parameter.Position]).FullName;
+                return HotfixCecil.StripModifiersThroughByRef(closed.GenericArguments[parameter.Position]).FullName;
             }
 
             if (stripped is ByReferenceType byReference)
@@ -1944,31 +1944,13 @@ namespace Cocoa.Lib.Editor.Hotfix
             return null;
         }
 
-        private static CustomAttribute FindAttribute(MethodDefinition method, string fullName)
-        {
-            for (int i = 0; i < method.CustomAttributes.Count; i++)
-            {
-                if (method.CustomAttributes[i].AttributeType.FullName == fullName)
-                {
-                    return method.CustomAttributes[i];
-                }
-            }
-
-            return null;
-        }
-
         /// <summary>
         /// 서명 비교용 타입 이름. 수정자는 빼고, 제네릭 매개변수는 위치로(타입 것은 !n, 메서드 것은 !!n), byref·포인터·배열·제네릭 인스턴스는 안쪽까지 같은 규칙으로 적습니다.
         /// 정의(T)와 컴파일러가 낸 참조(!0)를 같은 이름으로 맞춥니다.
         /// </summary>
         public static string SignatureName(TypeReference type)
         {
-            TypeReference current = Strip(type);
-            while (current is IModifierType modifier)
-            {
-                current = modifier.ElementType;
-            }
-
+            TypeReference current = HotfixCecil.StripModifiersThroughByRef(type);
             if (current is GenericParameter parameter)
             {
                 return (parameter.Type == GenericParameterType.Method ? "!!" : "!") + parameter.Position.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -2006,22 +1988,6 @@ namespace Cocoa.Lib.Editor.Hotfix
             }
 
             return current?.FullName;
-        }
-
-        private static TypeReference Strip(TypeReference type)
-        {
-            TypeReference current = type;
-            while (current is IModifierType modifier)
-            {
-                current = modifier.ElementType;
-            }
-
-            if (current is ByReferenceType byReference && byReference.ElementType is IModifierType)
-            {
-                return new ByReferenceType(Strip(byReference.ElementType));
-            }
-
-            return current;
         }
 
         #endregion
