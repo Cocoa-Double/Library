@@ -94,8 +94,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         //== 이름 끝의 숫자(앞의 구분 기호 포함)만 떼어 애니메이션 묶음 이름을 만듭니다.
         private static readonly Regex TrailingNumber = new Regex(@"[ _\-.]*\d+$");
 
-        private static readonly string[] PlatformNames = { "Standalone", "Android", "iPhone", "WebGL", "Server" };
-
         //== 프레임 이름 끝에서 뗄 확장자. run.01 처럼 숫자 붙은 이름이 잘리지 않도록 아는 것만 뗍니다.
         private static readonly HashSet<string> ImageExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -143,25 +141,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return SpriteSheetBaker.BakeSources(sheet);
             }
 
-            SpriteSheetBaker.Report report = new SpriteSheetBaker.Report();
-            try
-            {
-                ImportCore(sheet, report);
-            }
-            catch (Exception exception)
-            {
-                report.Success = false;
-                report.Error = exception.Message;
-                Debug.LogException(exception, sheet);
-            }
-
-            //== 이 시트에 결과를 넣는 타임라인과, 이 시트를 원본으로 쓰는 변형 에셋(스킨 시트)을 차례로 다시 굽습니다. 실패해도 가져오기는 성공으로 둡니다.
-            if (report.Success)
-            {
-                SpriteSheetRebakeChain.RebakeAfter(sheet, report, true);
-            }
-
-            return report;
+            //== 성공하면 이 시트에 결과를 넣는 타임라인과, 이 시트를 원본으로 쓰는 변형 에셋(스킨 시트)을 차례로 다시 굽습니다. 실패해도 가져오기는 성공으로 둡니다.
+            return BakeRunner.Run(sheet, report => ImportCore(sheet, report), report => SpriteSheetRebakeChain.RebakeAfter(sheet, report, true));
         }
 
         /// <summary>JSON, 텍스처, 설정을 요약한 값. 마지막 가져오기와 다르면 다시 가져와야 합니다.</summary>
@@ -270,24 +251,11 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         private static Dictionary<string, Sprite> WriteSprites(SpriteSheetAsset sheet, string sheetPath, Texture2D texture, Document document, SpriteSheetBaker.Report report)
         {
-            Dictionary<string, Sprite> existing = new Dictionary<string, Sprite>(StringComparer.Ordinal);
-            List<Sprite> all = new List<Sprite>();
-            foreach (UnityEngine.Object asset in AssetDatabase.LoadAllAssetRepresentationsAtPath(sheetPath))
-            {
-                if (asset is Sprite sprite)
-                {
-                    all.Add(sprite);
-                    if (!existing.ContainsKey(sprite.name))
-                    {
-                        existing.Add(sprite.name, sprite);
-                    }
-                }
-            }
-
+            //== 같은 이름은 내용만 덮어써 다른 곳의 참조가 끊기지 않게 합니다.
+            SubAssetSpriteWriter writer = new SubAssetSpriteWriter(sheet, sheetPath);
             SpriteSheetBakeSettings settings = sheet.BakeSettings;
             float pixelsPerUnit = settings.pixelsPerUnit > 0f ? settings.pixelsPerUnit : 100f;
             Dictionary<string, Sprite> result = new Dictionary<string, Sprite>(StringComparer.Ordinal);
-            HashSet<Sprite> used = new HashSet<Sprite>();
             int rotatedCount = 0;
             Slice pivotSlice = document.Slices.Find(slice => string.Equals(slice.Name, PivotSliceName, StringComparison.OrdinalIgnoreCase));
 
@@ -326,27 +294,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     continue;
                 }
 
-                Sprite created = Sprite.Create(texture, rect, pivot, pixelsPerUnit, 0, SpriteMeshType.FullRect);
-                string spriteName = frame.Name.Replace('/', '.');
-                created.name = spriteName;
-                Sprite sprite;
-                if (existing.TryGetValue(spriteName, out Sprite reuse) && !used.Contains(reuse))
-                {
-                    //== 같은 이름은 내용만 덮어써 다른 곳의 참조가 끊기지 않게 합니다.
-                    EditorUtility.CopySerialized(created, reuse);
-                    reuse.name = spriteName;
-                    EditorUtility.SetDirty(reuse);
-                    UnityEngine.Object.DestroyImmediate(created);
-                    sprite = reuse;
-                }
-                else
-                {
-                    AssetDatabase.AddObjectToAsset(created, sheet);
-                    sprite = created;
-                }
-
-                used.Add(sprite);
-                result.Add(frame.Name, sprite);
+                result.Add(frame.Name, writer.Place(texture, rect, pivot, pixelsPerUnit, frame.Name));
             }
 
             if (rotatedCount > 0)
@@ -354,14 +302,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 report.Warnings.Add($"회전해서 패킹된 프레임 {rotatedCount} 개를 건너뛰었습니다. 내보낼 때 회전(rotation)을 끄세요.");
             }
 
-            foreach (Sprite sprite in all)
-            {
-                if (!used.Contains(sprite))
-                {
-                    UnityEngine.Object.DestroyImmediate(sprite, true);
-                }
-            }
-
+            writer.DeleteUnused();
             return result;
         }
 
@@ -881,52 +822,10 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             //== 좌표가 어긋나지 않게 필요한 설정만 맞추고, 압축 등 나머지는 그대로 둡니다.
             bool changed = false;
-            if (importer.mipmapEnabled)
-            {
-                importer.mipmapEnabled = false;
-                changed = true;
-            }
-
-            if (importer.npotScale != TextureImporterNPOTScale.None)
-            {
-                importer.npotScale = TextureImporterNPOTScale.None;
-                changed = true;
-            }
-
-            if (importer.wrapMode != TextureWrapMode.Clamp)
-            {
-                importer.wrapMode = TextureWrapMode.Clamp;
-                changed = true;
-            }
-
-            if (importer.filterMode != settings.filterMode)
-            {
-                importer.filterMode = settings.filterMode;
-                changed = true;
-            }
-
-            int required = Mathf.NextPowerOfTwo(Mathf.Max(size.x, size.y, 32));
-            if (importer.maxTextureSize < required)
-            {
-                importer.maxTextureSize = required;
-                changed = true;
-            }
-
-            foreach (string platform in PlatformNames)
-            {
-                TextureImporterPlatformSettings platformSettings = importer.GetPlatformTextureSettings(platform);
-                if (platformSettings.overridden && platformSettings.maxTextureSize < required)
-                {
-                    platformSettings.maxTextureSize = required;
-                    importer.SetPlatformTextureSettings(platformSettings);
-                    changed = true;
-                }
-            }
-
-            if (changed)
-            {
-                importer.SaveAndReimport();
-            }
+            TextureImporterEdit.EnsureNoResample(importer, ref changed);
+            TextureImporterEdit.Set(ref changed, importer.filterMode, settings.filterMode, value => importer.filterMode = value);
+            TextureImporterEdit.EnsureMaxSize(importer, Mathf.NextPowerOfTwo(Mathf.Max(size.x, size.y, 32)), ref changed);
+            TextureImporterEdit.SaveIfChanged(importer, changed);
         }
 
         #endregion

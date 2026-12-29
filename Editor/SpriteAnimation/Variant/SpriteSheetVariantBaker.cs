@@ -39,13 +39,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
     {
         #region Nested Types
 
-        private sealed class BakeException : Exception
-        {
-            public BakeException(string message) : base(message)
-            {
-            }
-        }
-
         private sealed class TexturePixels
         {
             public Color32[] Pixels;
@@ -88,13 +81,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         #region Constants
 
-        /// <summary>변형 에셋이 구운 텍스처 임포터의 userData 에 붙는 표시 앞부분. 뒤에 변형 에셋 GUID 가 붙습니다.</summary>
-        internal const string PageStampPrefix = "cocoalib.variant:";
-
         //== 덧붙임 텍스처 한 장의 최대 너비·높이.
         private const int MaxOverflowSize = 4096;
-
-        private static readonly string[] PlatformNames = { "Standalone", "Android", "iPhone", "WebGL", "Server" };
 
         #endregion
 
@@ -151,14 +139,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             return null;
-        }
-
-        /// <summary>변형 에셋이 구운 텍스처인지(임포터 userData 표시).</summary>
-        public static bool IsVariantPage(string texturePath)
-        {
-            return AssetImporter.GetAtPath(texturePath) is TextureImporter importer
-                && importer.userData != null
-                && importer.userData.StartsWith(PageStampPrefix, StringComparison.Ordinal);
         }
 
         /// <summary>설정의 문제. 없으면 null. 원본·결과가 없거나 같거나, 결과 시트가 자기 원본을 가진 시트이거나, 다른 변형의 결과이거나, 원본을 따라가면 결과로 돌아오는 순환이면 굽지 않습니다.</summary>
@@ -363,33 +343,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// <summary>변형 에셋을 굽습니다. 성공하면 결과 시트에 기대는 것(결과 시트를 대상으로 하는 타임라인, 결과 시트를 원본으로 쓰는 변형)도 이어서 다시 굽습니다.</summary>
         public static SpriteSheetBaker.Report Bake(SpriteSheetVariantAsset variant)
         {
-            SpriteSheetBaker.Report report = new SpriteSheetBaker.Report();
-            try
-            {
-                BakeCore(variant, report);
-            }
-            catch (BakeException exception)
-            {
-                report.Success = false;
-                report.Error = exception.Message;
-            }
-            catch (Exception exception)
-            {
-                report.Success = false;
-                report.Error = exception.Message;
-                Debug.LogException(exception, variant);
-            }
-            finally
-            {
-                EditorUtility.ClearProgressBar();
-            }
-
-            if (report.Success)
-            {
-                SpriteSheetRebakeChain.RebakeAfter(variant.Output, report, true);
-            }
-
-            return report;
+            return BakeRunner.Run(variant, report => BakeCore(variant, report), report => SpriteSheetRebakeChain.RebakeAfter(variant.Output, report, true));
         }
 
         /// <summary>
@@ -687,7 +641,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             string error = Validate(variant);
             if (error != null)
             {
-                throw new BakeException(error);
+                throw new SpriteBakeException(error);
             }
 
             string variantPath = AssetDatabase.GetAssetPath(variant);
@@ -733,13 +687,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 string texturePath = AssetDatabase.GetAssetPath(texture);
                 if (string.IsNullOrEmpty(texturePath))
                 {
-                    throw new BakeException($"프레임 '{frame.name}' 의 텍스처가 프로젝트 에셋이 아니라 읽을 수 없습니다.");
+                    throw new SpriteBakeException($"프레임 '{frame.name}' 의 텍스처가 프로젝트 에셋이 아니라 읽을 수 없습니다.");
                 }
 
                 TexturePixels pixels = GetTexturePixels(pixelCache, texturePath, texture, report);
                 if (!TryGetRect(sprite, pixels, out RectInt rect))
                 {
-                    throw new BakeException($"프레임 '{frame.name}' 의 영역이 텍스처 밖입니다.");
+                    throw new SpriteBakeException($"프레임 '{frame.name}' 의 영역이 텍스처 밖입니다.");
                 }
 
                 if (!pageByTexture.TryGetValue(texture, out int page))
@@ -993,12 +947,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             Color32[] pixels = SpriteSheetBaker.ReadPixels(path, out int width, out int height, report);
             if (pixels == null)
             {
-                throw new BakeException($"텍스처 '{path}' 를 읽을 수 없습니다.");
+                throw new SpriteBakeException($"텍스처 '{path}' 를 읽을 수 없습니다.");
             }
 
             if (width != texture.width || height != texture.height)
             {
-                throw new BakeException($"텍스처 '{path}' 의 원본 크기({width}x{height})가 임포트된 크기({texture.width}x{texture.height})와 다릅니다. 임포트 최대 크기를 원본보다 크게 하세요.");
+                throw new SpriteBakeException($"텍스처 '{path}' 의 원본 크기({width}x{height})가 임포트된 크기({texture.width}x{texture.height})와 다릅니다. 임포트 최대 크기를 원본보다 크게 하세요.");
             }
 
             found = new TexturePixels { Pixels = pixels, Width = width, Height = height };
@@ -1061,7 +1015,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     Overflow item = overflows[index];
                     if (item.Width > width || item.Height > MaxOverflowSize)
                     {
-                        throw new BakeException($"덧붙임 그림 '{item.Slot.SpriteName}' ({item.Width}x{item.Height}) 가 너무 큽니다.");
+                        throw new SpriteBakeException($"덧붙임 그림 '{item.Slot.SpriteName}' ({item.Width}x{item.Height}) 가 너무 큽니다.");
                     }
 
                     if (x + item.Width > width)
@@ -1115,49 +1069,11 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         private static List<Texture2D> WritePages(SpriteSheetVariantAsset variant, string variantPath, string guid, List<PageBuild> builds)
         {
-            string directory = Path.GetDirectoryName(variantPath)?.Replace('\\', '/');
-            string baseName = Path.GetFileNameWithoutExtension(variantPath);
-            string stamp = PageStampPrefix + guid;
-            List<string> oldPaths = new List<string>();
-            foreach (Texture2D old in variant.Pages)
-            {
-                string oldPath = old != null ? AssetDatabase.GetAssetPath(old) : null;
-                oldPaths.Add(!string.IsNullOrEmpty(oldPath) && SpriteTimelineBaker.IsStamped(oldPath, stamp) ? oldPath : null);
-            }
-
-            List<string> pagePaths = new List<string>();
-            for (int page = 0; page < builds.Count; page++)
-            {
-                PageBuild build = builds[page];
-                Vector2Int size = new Vector2Int(build.Width, build.Height);
-                string expected = $"{directory}/{baseName}_{page}.png";
-                string pagePath = SpriteTimelineBaker.ResolvePagePath(page < oldPaths.Count ? oldPaths[page] : null, expected, stamp, pagePaths);
-                bool isNew = SpriteSheetBaker.WritePage(pagePath, build.Pixels, size);
-                ConfigureLikeSource(pagePath, build.SourcePath, size, stamp, isNew);
-                pagePaths.Add(pagePath);
-            }
-
-            foreach (string oldPath in oldPaths)
-            {
-                if (!string.IsNullOrEmpty(oldPath) && !pagePaths.Contains(oldPath) && File.Exists(FileUtil.GetPhysicalPath(oldPath)) && SpriteTimelineBaker.IsStamped(oldPath, stamp))
-                {
-                    AssetDatabase.DeleteAsset(oldPath);
-                }
-            }
-
-            List<Texture2D> pages = new List<Texture2D>(pagePaths.Count);
-            foreach (string pagePath in pagePaths)
-            {
-                Texture2D page = AssetDatabase.LoadAssetAtPath<Texture2D>(pagePath);
-                if (page == null)
-                {
-                    throw new BakeException($"구운 텍스처 '{pagePath}' 를 불러오지 못했습니다.");
-                }
-
-                pages.Add(page);
-            }
-
-            return pages;
+            string stamp = GeneratedPages.VariantStampPrefix + guid;
+            List<Vector2Int> sizes = builds.ConvertAll(build => new Vector2Int(build.Width, build.Height));
+            return GeneratedPages.WriteOwned(variant.Pages, variantPath, stamp, sizes,
+                page => builds[page].Pixels,
+                (page, pagePath, isNew) => ConfigureLikeSource(pagePath, builds[page].SourcePath, sizes[page], stamp, isNew));
         }
 
         //== 결과 텍스처의 임포트 설정을 원본 텍스처와 같게 맞춥니다. 프레임 좌표에 필요한 것(밉맵 끔, 크기 줄이지 않음, 늘이지 않음)은 언제나 강제합니다.
@@ -1177,12 +1093,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
             if (source != null)
             {
-                changed |= Assign(importer.filterMode, source.filterMode, value => importer.filterMode = value);
-                changed |= Assign(importer.textureCompression, source.textureCompression, value => importer.textureCompression = value);
-                changed |= Assign(importer.crunchedCompression, source.crunchedCompression, value => importer.crunchedCompression = value);
-                changed |= Assign(importer.compressionQuality, source.compressionQuality, value => importer.compressionQuality = value);
-                changed |= Assign(importer.sRGBTexture, source.sRGBTexture, value => importer.sRGBTexture = value);
-                changed |= Assign(importer.alphaIsTransparency, source.alphaIsTransparency, value => importer.alphaIsTransparency = value);
+                TextureImporterEdit.Set(ref changed, importer.filterMode, source.filterMode, value => importer.filterMode = value);
+                TextureImporterEdit.Set(ref changed, importer.textureCompression, source.textureCompression, value => importer.textureCompression = value);
+                TextureImporterEdit.Set(ref changed, importer.crunchedCompression, source.crunchedCompression, value => importer.crunchedCompression = value);
+                TextureImporterEdit.Set(ref changed, importer.compressionQuality, source.compressionQuality, value => importer.compressionQuality = value);
+                TextureImporterEdit.Set(ref changed, importer.sRGBTexture, source.sRGBTexture, value => importer.sRGBTexture = value);
+                TextureImporterEdit.Set(ref changed, importer.alphaIsTransparency, source.alphaIsTransparency, value => importer.alphaIsTransparency = value);
             }
             else if (isNew)
             {
@@ -1190,16 +1106,14 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 importer.alphaIsTransparency = true;
             }
 
-            changed |= Assign(importer.mipmapEnabled, false, value => importer.mipmapEnabled = value);
-            changed |= Assign(importer.wrapMode, TextureWrapMode.Clamp, value => importer.wrapMode = value);
-            changed |= Assign(importer.npotScale, TextureImporterNPOTScale.None, value => importer.npotScale = value);
-            changed |= Assign(importer.isReadable, false, value => importer.isReadable = value);
+            TextureImporterEdit.EnsureNoResample(importer, ref changed);
+            TextureImporterEdit.Set(ref changed, importer.isReadable, false, value => importer.isReadable = value);
 
             int required = Mathf.NextPowerOfTwo(Mathf.Max(size.x, size.y));
-            changed |= Assign(importer.maxTextureSize, Mathf.Max(required, source != null ? source.maxTextureSize : required), value => importer.maxTextureSize = value);
+            TextureImporterEdit.Set(ref changed, importer.maxTextureSize, Mathf.Max(required, source != null ? source.maxTextureSize : required), value => importer.maxTextureSize = value);
 
             //== 플랫폼별 덮어쓰기(형식, 압축)도 원본과 같게 하되, 최대 크기는 줄어들지 않게 키웁니다.
-            foreach (string platform in PlatformNames)
+            foreach (string platform in TextureImporterEdit.PlatformNames)
             {
                 TextureImporterPlatformSettings current = importer.GetPlatformTextureSettings(platform);
                 TextureImporterPlatformSettings wanted = source != null ? source.GetPlatformTextureSettings(platform) : current;
@@ -1222,76 +1136,23 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
             }
 
-            changed |= Assign(importer.userData, stamp, value => importer.userData = value);
-            if (changed)
-            {
-                importer.SaveAndReimport();
-            }
-        }
-
-        private static bool Assign<T>(T current, T wanted, Action<T> set)
-        {
-            if (EqualityComparer<T>.Default.Equals(current, wanted))
-            {
-                return false;
-            }
-
-            set(wanted);
-            return true;
+            TextureImporterEdit.Set(ref changed, importer.userData, stamp, value => importer.userData = value);
+            TextureImporterEdit.SaveIfChanged(importer, changed);
         }
 
         //== 하위 에셋 스프라이트를 이름으로 재사용합니다. 내용만 덮어써 다른 곳의 참조가 끊기지 않습니다. 이번에 쓰지 않은 것은 지웁니다.
         private static void UpdateSprites(SpriteSheetVariantAsset variant, string variantPath, List<Slot> slots, List<Texture2D> pages)
         {
-            Dictionary<string, Sprite> existing = new Dictionary<string, Sprite>(StringComparer.Ordinal);
-            List<Sprite> all = new List<Sprite>();
-            foreach (UnityEngine.Object subAsset in AssetDatabase.LoadAllAssetRepresentationsAtPath(variantPath))
-            {
-                if (!(subAsset is Sprite sprite))
-                {
-                    continue;
-                }
-
-                all.Add(sprite);
-                if (!existing.ContainsKey(sprite.name))
-                {
-                    existing.Add(sprite.name, sprite);
-                }
-            }
-
-            HashSet<Sprite> used = new HashSet<Sprite>();
+            //== 스프라이트 이름(SpriteName)은 MakeSpriteName 이 이미 '/' 를 바꾼 것이라 그대로 씁니다.
+            SubAssetSpriteWriter writer = new SubAssetSpriteWriter(variant, variantPath);
             foreach (Slot slot in slots)
             {
-                Texture2D texture = pages[slot.Page];
                 Rect rect = new Rect(slot.Rect.x, slot.Rect.y, slot.Rect.width, slot.Rect.height);
                 Vector2 pivot = new Vector2(slot.Pivot.x / slot.Rect.width, slot.Pivot.y / slot.Rect.height);
-                Sprite created = Sprite.Create(texture, rect, pivot, slot.PixelsPerUnit > 0f ? slot.PixelsPerUnit : 100f, 0, SpriteMeshType.FullRect, slot.Border);
-                created.name = slot.SpriteName;
-
-                if (existing.TryGetValue(slot.SpriteName, out Sprite reuse) && !used.Contains(reuse))
-                {
-                    EditorUtility.CopySerialized(created, reuse);
-                    reuse.name = slot.SpriteName;
-                    EditorUtility.SetDirty(reuse);
-                    UnityEngine.Object.DestroyImmediate(created);
-                    slot.Sprite = reuse;
-                }
-                else
-                {
-                    AssetDatabase.AddObjectToAsset(created, variant);
-                    slot.Sprite = created;
-                }
-
-                used.Add(slot.Sprite);
+                slot.Sprite = writer.Place(pages[slot.Page], rect, pivot, slot.PixelsPerUnit > 0f ? slot.PixelsPerUnit : 100f, slot.SpriteName, slot.Border);
             }
 
-            foreach (Sprite sprite in all)
-            {
-                if (!used.Contains(sprite))
-                {
-                    UnityEngine.Object.DestroyImmediate(sprite, true);
-                }
-            }
+            writer.DeleteUnused();
         }
 
         //== 기록된 GUID 가 있고 지금 GUID 와 다른지(복제한 에셋). 에셋을 고치지 않습니다.

@@ -39,14 +39,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
     {
         #region Nested Types
 
-        //== 굽기를 멈추는 오류. 메시지가 그대로 보고서의 실패 사유가 됩니다.
-        private sealed class BakeException : Exception
-        {
-            public BakeException(string message) : base(message)
-            {
-            }
-        }
-
         //== 구간 하나를 겹친 그림. Pivot 은 그림 왼쪽 아래에서 실제 피벗까지의 픽셀(소수 포함)입니다.
         private sealed class Composite
         {
@@ -104,15 +96,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             public readonly Dictionary<string, Composite> CompositeMemo = new Dictionary<string, Composite>(StringComparer.Ordinal);
             public readonly StringBuilder KeyBuilder = new StringBuilder();
             public Color32[] Scratch = new Color32[0];
-            public double LastProgressTime;
+            public readonly BakeProgress Progress = new BakeProgress("타임라인 굽기");
         }
 
         #endregion
 
         #region Constants
-
-        /// <summary>구운 텍스처 임포터의 userData 에 붙는 표시 앞부분. 뒤에 타임라인 에셋 GUID 가 붙습니다.</summary>
-        internal const string PageStampPrefix = "cocoalib.timeline:";
 
         //== 일부 타임라인이 실패한 굽기의 요약 끝에 붙여 다시 굽기 필요로 보이게 합니다.
         private const string PartialSuffix = "|partial";
@@ -145,34 +134,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// </remarks>
         public static SpriteSheetBaker.Report Bake(SpriteTimelineAsset asset)
         {
-            SpriteSheetBaker.Report report = new SpriteSheetBaker.Report();
-            try
-            {
-                BakeCore(asset, report);
-            }
-            catch (BakeException exception)
-            {
-                report.Success = false;
-                report.Error = exception.Message;
-            }
-            catch (Exception exception)
-            {
-                report.Success = false;
-                report.Error = exception.Message;
-                Debug.LogException(exception, asset);
-            }
-            finally
-            {
-                EditorUtility.ClearProgressBar();
-            }
-
-            //== 시트에 타임라인 결과가 바뀌었으므로 이 시트를 원본으로 쓰는 변형 에셋(스킨 시트)을 다시 굽습니다. 이 시트의 다른 타임라인은 건드리지 않습니다.
-            if (report.Success)
-            {
-                SpriteSheetRebakeChain.RebakeAfter(asset.Sheet, report, false);
-            }
-
-            return report;
+            //== 성공하면 시트에 타임라인 결과가 바뀌었으므로 이 시트를 원본으로 쓰는 변형 에셋(스킨 시트)을 다시 굽습니다. 이 시트의 다른 타임라인은 건드리지 않습니다.
+            return BakeRunner.Run(asset, report => BakeCore(asset, report), report => SpriteSheetRebakeChain.RebakeAfter(asset.Sheet, report, false));
         }
 
         /// <summary>
@@ -517,14 +480,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
         #region Internal API
 
-        /// <summary>타임라인 에셋이 구운 텍스처인지. 임포터 userData 의 표시로 확인합니다.</summary>
-        internal static bool IsTimelinePage(string texturePath)
-        {
-            return AssetImporter.GetAtPath(texturePath) is TextureImporter importer
-                && importer.userData != null
-                && importer.userData.StartsWith(PageStampPrefix, StringComparison.Ordinal);
-        }
-
         /// <summary>
         /// 시트 가져오기가 태그를 실제로 이 이름의 애니메이션에 적용하기 직전에 부릅니다. 타임라인 에셋이 만든 애니메이션이면 그 에셋의 소유에서 빼고 true 를 돌려줍니다.
         /// 그러면 다음 타임라인 굽기는 태그의 애니메이션을 덮어쓰지 않고 이름 충돌을 알립니다.
@@ -744,13 +699,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             string assetPath = asset != null ? AssetDatabase.GetAssetPath(asset) : null;
             if (string.IsNullOrEmpty(assetPath))
             {
-                throw new BakeException("타임라인 에셋이 에셋으로 저장돼 있지 않습니다.");
+                throw new SpriteBakeException("타임라인 에셋이 에셋으로 저장돼 있지 않습니다.");
             }
 
             SpriteSheetAsset sheet = asset.Sheet;
             if (sheet == null || string.IsNullOrEmpty(AssetDatabase.GetAssetPath(sheet)))
             {
-                throw new BakeException("대상 시트가 없습니다. Sheet 를 지정하세요.");
+                throw new SpriteBakeException("대상 시트가 없습니다. Sheet 를 지정하세요.");
             }
 
             EnsureOwnerGuid(asset, assetPath);
@@ -781,7 +736,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             {
                 SpriteTimeline timeline = asset.Timelines[index];
                 string name = timeline?.name;
-                ShowProgress(context, $"'{name}' 겹치는 중 {index + 1}/{asset.Timelines.Count}", (float)index / Mathf.Max(1, asset.Timelines.Count) * 0.6f);
+                context.Progress.Show($"'{name}' 겹치는 중 {index + 1}/{asset.Timelines.Count}", (float)index / Mathf.Max(1, asset.Timelines.Count) * 0.6f);
                 if (string.IsNullOrEmpty(name))
                 {
                     report.Warnings.Add($"{index} 번 타임라인의 이름이 비어 있어 건너뜁니다. 이름이 결과 애니메이션 이름이 됩니다.");
@@ -800,7 +755,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 {
                     if (sheet.FindClip(name) != null && !asset.OwnsClip(name))
                     {
-                        throw new BakeException(DescribeClipConflict(sheet, name));
+                        throw new SpriteBakeException(DescribeClipConflict(sheet, name));
                     }
 
                     SpriteTimelineResolver.Result resolved = SpriteTimelineResolver.Resolve(asset, timeline);
@@ -813,7 +768,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
                     if (resolved.Error != null)
                     {
-                        throw new BakeException(resolved.Error);
+                        throw new SpriteBakeException(resolved.Error);
                     }
 
                     foreach (string warning in resolved.Warnings)
@@ -832,12 +787,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                         SpriteFrame existing = sheet.GetFrame(sheet.FindFrameIndex(frameName));
                         if (existing != null && !IsOwnFrame(asset, assetPath, existing))
                         {
-                            throw new BakeException($"시트에 이 타임라인 에셋이 만들지 않은 프레임 '{frameName}' 이 이미 있어 덮어쓰지 않습니다. 타임라인 이름을 바꾸세요.");
+                            throw new SpriteBakeException($"시트에 이 타임라인 에셋이 만들지 않은 프레임 '{frameName}' 이 이미 있어 덮어쓰지 않습니다. 타임라인 이름을 바꾸세요.");
                         }
 
                         if (outputNames.Contains(frameName))
                         {
-                            throw new BakeException($"결과 프레임 이름 '{frameName}' 이 다른 타임라인의 결과와 겹칩니다. 타임라인 이름을 바꾸세요.");
+                            throw new SpriteBakeException($"결과 프레임 이름 '{frameName}' 이 다른 타임라인의 결과와 겹칩니다. 타임라인 이름을 바꾸세요.");
                         }
 
                         timelineFrames[i].Name = frameName;
@@ -853,7 +808,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     outputs.AddRange(timelineFrames);
                     clips.Add(BuildClip(timeline, entries));
                 }
-                catch (BakeException exception)
+                catch (SpriteBakeException exception)
                 {
                     report.Warnings.Add($"타임라인 '{name}' 실패: {exception.Message} 예전 결과를 그대로 둡니다.");
                     keepNames.Add(name);
@@ -870,15 +825,15 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             string oversize = AtlasPacker.FindOversize(uniques, extrude, padding, context.MaxSize);
             if (oversize != null)
             {
-                throw new BakeException(oversize);
+                throw new SpriteBakeException(oversize);
             }
 
-            ShowProgress(context, "배치 중", 0.65f);
+            context.Progress.Show("배치 중", 0.65f);
             List<Vector2Int> pageSizes = AtlasPacker.Pack(uniques, extrude, padding, context.MaxSize, sheet.BakeSettings.powerOfTwo);
             List<Texture2D> pages = WritePages(asset, assetPath, guid, uniques, pageSizes, extrude, sheet.BakeSettings, context);
 
             //== 4. 스프라이트, 시트의 프레임과 애니메이션
-            ShowProgress(context, "스프라이트 만드는 중", 0.9f);
+            context.Progress.Show("스프라이트 만드는 중", 0.9f);
             UpdateSprites(asset, assetPath, uniques, pages, extrude, sheet.BakeSettings);
             SpriteSheetAsset previousSheet = asset.BakedSheet;
             UpdateSheet(asset, assetPath, sheet, outputs, clips, keptClips, report);
@@ -1040,19 +995,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             return clip;
         }
 
-        private static void ShowProgress(BakeContext context, string info, float progress)
-        {
-            //== 진행 표시줄은 자주 그리면 느리므로 0.1 초에 한 번만 바꿉니다.
-            double now = EditorApplication.timeSinceStartup;
-            if (now - context.LastProgressTime < 0.1d)
-            {
-                return;
-            }
-
-            context.LastProgressTime = now;
-            EditorUtility.DisplayProgressBar("타임라인 굽기", info, progress);
-        }
-
         #endregion
 
         #region Private Helpers - Composite
@@ -1093,7 +1035,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             int height = Mathf.Max(1, bounds.height);
             if (width > context.MaxSize || height > context.MaxSize || (long)width * height > MaxCompositeArea)
             {
-                throw new BakeException($"{segment.StartMs} ms 구간의 겹친 그림({width}x{height})이 최대 크기 {context.MaxSize} 를 넘습니다. 블록 위치(offset)를 확인하세요.");
+                throw new SpriteBakeException($"{segment.StartMs} ms 구간의 겹친 그림({width}x{height})이 최대 크기 {context.MaxSize} 를 넘습니다. 블록 위치(offset)를 확인하세요.");
             }
 
             int area = width * height;
@@ -1113,7 +1055,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 RectInt source = placed.TextureRect;
                 if (source.x < 0 || source.y < 0 || source.xMax > texture.Width || source.yMax > texture.Height)
                 {
-                    throw new BakeException($"프레임 '{placed.Frame.name}' 의 스프라이트 영역이 텍스처 밖입니다. 시트를 다시 구워 보세요.");
+                    throw new SpriteBakeException($"프레임 '{placed.Frame.name}' 의 스프라이트 영역이 텍스처 밖입니다. 시트를 다시 구워 보세요.");
                 }
 
                 int destX = placed.Origin.x - bounds.x;
@@ -1181,7 +1123,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             int height = Mathf.Max(1, SpriteTimelineResolver.RoundToInt(rect.height));
             if (x0 < 0 || y0 < 0 || x0 + width > texture.Width || y0 + height > texture.Height)
             {
-                throw new BakeException($"예전 결과 프레임 '{frame.name}' 의 영역이 텍스처 밖입니다. 이 타임라인을 고쳐 다시 구우세요.");
+                throw new SpriteBakeException($"예전 결과 프레임 '{frame.name}' 의 영역이 텍스처 밖입니다. 이 타임라인을 고쳐 다시 구우세요.");
             }
 
             Color32[] pixels = PixelOps.CopyRect(texture.Pixels, texture.Width, new RectInt(x0, y0, width, height));
@@ -1239,18 +1181,18 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             string path = AssetDatabase.GetAssetPath(texture);
             if (string.IsNullOrEmpty(path))
             {
-                throw new BakeException($"텍스처 '{texture.name}' 가 프로젝트 에셋이 아니라 읽을 수 없습니다.");
+                throw new SpriteBakeException($"텍스처 '{texture.name}' 가 프로젝트 에셋이 아니라 읽을 수 없습니다.");
             }
 
             Color32[] pixels = SpriteSheetBaker.ReadPixels(path, out int width, out int height, context.Report);
             if (pixels == null)
             {
-                throw new BakeException($"텍스처 '{path}' 를 읽을 수 없습니다.");
+                throw new SpriteBakeException($"텍스처 '{path}' 를 읽을 수 없습니다.");
             }
 
             if (width != texture.width || height != texture.height)
             {
-                throw new BakeException($"텍스처 '{path}' 의 원본 크기({width}x{height})가 임포트된 크기({texture.width}x{texture.height})와 다릅니다. 임포트 최대 크기를 원본보다 크게 하세요.");
+                throw new SpriteBakeException($"텍스처 '{path}' 의 원본 크기({width}x{height})가 임포트된 크기({texture.width}x{texture.height})와 다릅니다. 임포트 최대 크기를 원본보다 크게 하세요.");
             }
 
             found = new TexturePixels { Pixels = pixels, Width = width, Height = height };
@@ -1339,101 +1281,16 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         //== 내용이 같으면 쓰지도 다시 임포트하지도 않습니다. 표시가 없는 파일은 덮어쓰거나 지우지 않습니다.
         private static List<Texture2D> WritePages(SpriteTimelineAsset asset, string assetPath, string guid, List<Unique> uniques, List<Vector2Int> pageSizes, int extrude, SpriteSheetBakeSettings sheetSettings, BakeContext context)
         {
-            string directory = Path.GetDirectoryName(assetPath)?.Replace('\\', '/');
-            string baseName = Path.GetFileNameWithoutExtension(assetPath);
-            string stamp = PageStampPrefix + guid;
-            List<string> oldPaths = new List<string>();
-            foreach (Texture2D old in asset.Pages)
-            {
-                string oldPath = old != null ? AssetDatabase.GetAssetPath(old) : null;
-                if (!string.IsNullOrEmpty(oldPath) && IsStamped(oldPath, stamp))
-                {
-                    oldPaths.Add(oldPath);
-                }
-                else
-                {
-                    oldPaths.Add(null);
-                }
-            }
-
             //== 도트 그림(Point 필터)은 압축하면 색이 번지므로 처음 만들 때 압축하지 않습니다. 이후에는 사용자가 바꾼 설정을 유지합니다.
             TextureImporterCompression compression = sheetSettings.filterMode == FilterMode.Point ? TextureImporterCompression.Uncompressed : TextureImporterCompression.Compressed;
-            List<string> pagePaths = new List<string>();
-            for (int page = 0; page < pageSizes.Count; page++)
-            {
-                ShowProgress(context, $"텍스처 쓰는 중 {page + 1}/{pageSizes.Count}", 0.7f + 0.2f * page / pageSizes.Count);
-                Vector2Int size = pageSizes[page];
-                Color32[] pixels = AtlasPacker.RenderPage(uniques, page, size, extrude);
-
-                string expected = $"{directory}/{baseName}_{page}.png";
-                string pagePath = ResolvePagePath(page < oldPaths.Count ? oldPaths[page] : null, expected, stamp, pagePaths);
-                //== 내용이 같으면 쓰지도 다시 임포트하지도 않습니다(시트 굽기와 같은 코드).
-                bool isNew = SpriteSheetBaker.WritePage(pagePath, pixels, size);
-                SpriteSheetBaker.ConfigureImporter(pagePath, size, sheetSettings, isNew, compression, stamp);
-                pagePaths.Add(pagePath);
-            }
-
-            //== 장 수가 줄었으면 이 에셋이 만든(표시가 있는) 남는 텍스처를 지웁니다.
-            foreach (string oldPath in oldPaths)
-            {
-                if (!string.IsNullOrEmpty(oldPath) && !pagePaths.Contains(oldPath) && File.Exists(FileUtil.GetPhysicalPath(oldPath)) && IsStamped(oldPath, stamp))
+            string stamp = GeneratedPages.TimelineStampPrefix + guid;
+            return GeneratedPages.WriteOwned(asset.Pages, assetPath, stamp, pageSizes,
+                page =>
                 {
-                    AssetDatabase.DeleteAsset(oldPath);
-                }
-            }
-
-            List<Texture2D> pages = new List<Texture2D>(pagePaths.Count);
-            foreach (string pagePath in pagePaths)
-            {
-                Texture2D page = AssetDatabase.LoadAssetAtPath<Texture2D>(pagePath);
-                if (page == null)
-                {
-                    throw new BakeException($"구운 텍스처 '{pagePath}' 를 불러오지 못했습니다.");
-                }
-
-                pages.Add(page);
-            }
-
-            return pages;
-        }
-
-        //== 이 번호의 텍스처를 쓸 경로를 정합니다.
-        //== 예전 텍스처가 있으면 그것을 쓰되 기대 경로와 다르면(에셋 이름·위치 변경) 기대 경로로 옮깁니다. 없으면 기대 경로를 쓰고, 그 자리에 남의 파일이 있으면 다른 이름을 씁니다.
-        internal static string ResolvePagePath(string oldPath, string expected, string stamp, List<string> taken)
-        {
-            bool expectedExists = File.Exists(FileUtil.GetPhysicalPath(expected));
-            bool expectedIsOurs = expectedExists && IsStamped(expected, stamp) && !taken.Contains(expected);
-            if (!string.IsNullOrEmpty(oldPath) && !taken.Contains(oldPath))
-            {
-                if (oldPath == expected)
-                {
-                    return oldPath;
-                }
-
-                if (!expectedExists && string.IsNullOrEmpty(AssetDatabase.MoveAsset(oldPath, expected)))
-                {
-                    return expected;
-                }
-
-                if (expectedIsOurs)
-                {
-                    return expected;
-                }
-
-                return oldPath;
-            }
-
-            if (!expectedExists || expectedIsOurs)
-            {
-                return expected;
-            }
-
-            return AssetDatabase.GenerateUniqueAssetPath(expected);
-        }
-
-        internal static bool IsStamped(string path, string stamp)
-        {
-            return AssetImporter.GetAtPath(path) is TextureImporter importer && importer.userData == stamp;
+                    context.Progress.Show($"텍스처 쓰는 중 {page + 1}/{pageSizes.Count}", 0.7f + 0.2f * page / pageSizes.Count);
+                    return AtlasPacker.RenderPage(uniques, page, pageSizes[page], extrude);
+                },
+                (page, pagePath, isNew) => SpriteSheetBaker.ConfigureImporter(pagePath, pageSizes[page], sheetSettings, isNew, compression, stamp));
         }
 
         #endregion
@@ -1443,55 +1300,14 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         //== 하위 에셋 스프라이트를 이름으로 재사용합니다. 내용만 덮어써 다른 곳의 참조가 끊기지 않습니다.
         private static void UpdateSprites(SpriteTimelineAsset asset, string assetPath, List<Unique> uniques, List<Texture2D> pages, int extrude, SpriteSheetBakeSettings sheetSettings)
         {
-            Dictionary<string, Sprite> existing = new Dictionary<string, Sprite>(StringComparer.Ordinal);
-            List<Sprite> all = new List<Sprite>();
-            foreach (UnityEngine.Object subAsset in AssetDatabase.LoadAllAssetRepresentationsAtPath(assetPath))
-            {
-                if (!(subAsset is Sprite sprite))
-                {
-                    continue;
-                }
-
-                all.Add(sprite);
-                if (!existing.ContainsKey(sprite.name))
-                {
-                    existing.Add(sprite.name, sprite);
-                }
-            }
-
-            HashSet<Sprite> used = new HashSet<Sprite>();
+            SubAssetSpriteWriter writer = new SubAssetSpriteWriter(asset, assetPath);
             float pixelsPerUnit = sheetSettings.pixelsPerUnit > 0f ? sheetSettings.pixelsPerUnit : 100f;
             foreach (Unique unique in uniques)
             {
-                Texture2D texture = pages[unique.Page];
-                Sprite created = Sprite.Create(texture, unique.GetSpriteRect(extrude), unique.GetNormalizedPivot(), pixelsPerUnit, 0, SpriteMeshType.FullRect);
-                string spriteName = unique.Name.Replace('/', '.');
-                created.name = spriteName;
-
-                if (existing.TryGetValue(spriteName, out Sprite reuse) && !used.Contains(reuse))
-                {
-                    EditorUtility.CopySerialized(created, reuse);
-                    reuse.name = spriteName;
-                    EditorUtility.SetDirty(reuse);
-                    UnityEngine.Object.DestroyImmediate(created);
-                    unique.Sprite = reuse;
-                }
-                else
-                {
-                    AssetDatabase.AddObjectToAsset(created, asset);
-                    unique.Sprite = created;
-                }
-
-                used.Add(unique.Sprite);
+                unique.Sprite = writer.Place(pages[unique.Page], unique.GetSpriteRect(extrude), unique.GetNormalizedPivot(), pixelsPerUnit, unique.Name);
             }
 
-            foreach (Sprite sprite in all)
-            {
-                if (!used.Contains(sprite))
-                {
-                    UnityEngine.Object.DestroyImmediate(sprite, true);
-                }
-            }
+            writer.DeleteUnused();
         }
 
         //== 이 에셋이 예전에 넣은 프레임과 애니메이션을 빼고 새 결과를 넣습니다. 애니메이션은 예전 자리에 다시 넣어 목록 순서를 유지합니다.

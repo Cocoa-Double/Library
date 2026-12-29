@@ -119,29 +119,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// </summary>
         public static Report BakeSources(SpriteSheetAsset sheet)
         {
-            Report report = new Report();
-            _lastProgressTime = 0d;
-            try
-            {
-                BakeSourcesCore(sheet, report);
-            }
-            catch (Exception exception)
-            {
-                report.Success = false;
-                report.Error = exception.Message;
-                Debug.LogException(exception, sheet);
-            }
-            finally
-            {
-                EditorUtility.ClearProgressBar();
-            }
-
-            if (report.Success)
-            {
-                SpriteSheetRebakeChain.RebakeAfter(sheet, report, true);
-            }
-
-            return report;
+            Progress.Reset();
+            return BakeRunner.Run(sheet, report => BakeSourcesCore(sheet, report), report => SpriteSheetRebakeChain.RebakeAfter(sheet, report, true));
         }
 
         /// <summary>
@@ -294,13 +273,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                     folders.Add(Path.GetDirectoryName(related)?.Replace('\\', '/'));
                 }
 
-                string stamp = PageStampPrefix + AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(sheet));
+                string stamp = GeneratedPages.GetSheetStamp(sheet);
                 sheet.Pages.RemoveAll(page =>
                 {
                     string pagePath = page != null ? AssetDatabase.GetAssetPath(page) : null;
                     return !string.IsNullOrEmpty(pagePath)
                         && folders.Contains(Path.GetDirectoryName(pagePath)?.Replace('\\', '/'))
-                        && !(AssetImporter.GetAtPath(pagePath) is TextureImporter importer && importer.userData == stamp);
+                        && !GeneratedPages.IsStamped(pagePath, stamp);
                 });
             }
 
@@ -498,7 +477,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             for (int i = 0; i < views.Count; i++)
             {
                 SourceView view = views[i];
-                ShowProgress($"{view.Label} 읽는 중 {i + 1}/{views.Count}", 0.5f * i / views.Count);
+                Progress.Show($"{view.Label} 읽는 중 {i + 1}/{views.Count}", 0.5f * i / views.Count);
                 if (!ReadView(sheet, view, report))
                 {
                     report.Error = $"{view.Label}: {report.Error}";
@@ -545,7 +524,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 return;
             }
 
-            ShowProgress("배치 중", 0.6f);
+            Progress.Show("배치 중", 0.6f);
             List<Vector2Int> pageSizes = AtlasPacker.Pack(uniques, extrude, padding, maxSize, settings.powerOfTwo);
 
             //== 이름을 바꾼 GIF·격자 애니메이션은 스프라이트를 만들기 전에 이름을 바꿔 둡니다(한 원본 굽기와 같음).
@@ -580,7 +559,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             List<Texture2D> ownPages = WritePages(sheet, sheetPath, uniques, pageSizes, extrude, settings, report);
 
             //== 5. 스프라이트: 배치한 그림과 JSON 프레임을 이 시트의 하위 에셋으로 한 번에 맞추고, 쓰지 않는 스프라이트는 지웁니다.
-            ShowProgress("스프라이트 만드는 중", 0.9f);
+            Progress.Show("스프라이트 만드는 중", 0.9f);
             Dictionary<string, Sprite> jsonSprites = UpdateSourceSprites(sheet, sheetPath, uniques, ownPages, extrude, views, settings);
 
             //== 6. 프레임 목록(원본 순서).
@@ -796,25 +775,11 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         //== JSON 프레임의 스프라이트를 "프레임 이름 → 스프라이트" 로 돌려줍니다(배치한 그림은 Unique.Sprite 에 넣음).
         private static Dictionary<string, Sprite> UpdateSourceSprites(SpriteSheetAsset sheet, string sheetPath, List<Unique> uniques, List<Texture2D> pages, int extrude, List<SourceView> views, SpriteSheetBakeSettings settings)
         {
-            Dictionary<string, Sprite> existing = new Dictionary<string, Sprite>(StringComparer.Ordinal);
-            List<Sprite> all = new List<Sprite>();
-            foreach (UnityEngine.Object asset in AssetDatabase.LoadAllAssetRepresentationsAtPath(sheetPath))
-            {
-                if (asset is Sprite sprite)
-                {
-                    all.Add(sprite);
-                    if (!existing.ContainsKey(sprite.name))
-                    {
-                        existing.Add(sprite.name, sprite);
-                    }
-                }
-            }
-
-            HashSet<Sprite> used = new HashSet<Sprite>();
+            SubAssetSpriteWriter writer = new SubAssetSpriteWriter(sheet, sheetPath);
             float pixelsPerUnit = settings.pixelsPerUnit > 0f ? settings.pixelsPerUnit : 100f;
             foreach (Unique unique in uniques)
             {
-                unique.Sprite = PlaceSprite(sheet, existing, used, pages[unique.Page], unique.GetSpriteRect(extrude), unique.GetNormalizedPivot(), pixelsPerUnit, unique.Name);
+                unique.Sprite = writer.Place(pages[unique.Page], unique.GetSpriteRect(extrude), unique.GetNormalizedPivot(), pixelsPerUnit, unique.Name);
             }
 
             Dictionary<string, Sprite> jsonSprites = new Dictionary<string, Sprite>(StringComparer.Ordinal);
@@ -827,40 +792,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
                 foreach (SpriteSheetImporter.JsonSprite plan in view.Json.Sprites)
                 {
-                    jsonSprites[plan.FrameName] = PlaceSprite(sheet, existing, used, plan.Texture, plan.Rect, plan.Pivot, pixelsPerUnit, plan.FrameName);
+                    jsonSprites[plan.FrameName] = writer.Place(plan.Texture, plan.Rect, plan.Pivot, pixelsPerUnit, plan.FrameName);
                 }
             }
 
-            foreach (Sprite sprite in all)
-            {
-                if (!used.Contains(sprite))
-                {
-                    UnityEngine.Object.DestroyImmediate(sprite, true);
-                }
-            }
-
+            writer.DeleteUnused();
             return jsonSprites;
-        }
-
-        //== 스프라이트 하나를 만들거나, 같은 이름의 하위 에셋 스프라이트에 내용만 덮어씁니다(참조 유지).
-        private static Sprite PlaceSprite(SpriteSheetAsset sheet, Dictionary<string, Sprite> existing, HashSet<Sprite> used, Texture2D texture, Rect rect, Vector2 pivot, float pixelsPerUnit, string frameName)
-        {
-            Sprite created = Sprite.Create(texture, rect, pivot, pixelsPerUnit, 0, SpriteMeshType.FullRect);
-            string spriteName = frameName.Replace('/', '.');
-            created.name = spriteName;
-            if (existing.TryGetValue(spriteName, out Sprite reuse) && !used.Contains(reuse))
-            {
-                EditorUtility.CopySerialized(created, reuse);
-                reuse.name = spriteName;
-                EditorUtility.SetDirty(reuse);
-                UnityEngine.Object.DestroyImmediate(created);
-                used.Add(reuse);
-                return reuse;
-            }
-
-            AssetDatabase.AddObjectToAsset(created, sheet);
-            used.Add(created);
-            return created;
         }
 
         //== 원본 순서로 프레임 목록을 다시 만듭니다. 같은 이름 프레임의 기준점을 옮기고(JSON 슬라이스는 새 값), 다른 에셋(타임라인)의 프레임은 뒤에 둡니다.
@@ -1091,11 +1028,11 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
                 }
             }
 
-            string stamp = PageStampPrefix + AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(sheet));
+            string stamp = GeneratedPages.GetSheetStamp(sheet);
             foreach (Texture2D page in sheet.Pages)
             {
                 string pagePath = page != null ? AssetDatabase.GetAssetPath(page) : null;
-                if (!string.IsNullOrEmpty(pagePath) && !(AssetImporter.GetAtPath(pagePath) is TextureImporter importer && importer.userData == stamp))
+                if (!string.IsNullOrEmpty(pagePath) && !GeneratedPages.IsStamped(pagePath, stamp))
                 {
                     builder.Append("|P").Append(pagePath).Append(':').Append(AssetDatabase.GetAssetDependencyHash(pagePath).ToString());
                 }
@@ -1182,12 +1119,12 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// </summary>
         internal static void DeleteOwnPages(SpriteSheetAsset sheet)
         {
-            string stamp = PageStampPrefix + AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(sheet));
+            string stamp = GeneratedPages.GetSheetStamp(sheet);
             for (int i = sheet.Pages.Count - 1; i >= 0; i--)
             {
                 Texture2D page = sheet.Pages[i];
                 string pagePath = page != null ? AssetDatabase.GetAssetPath(page) : null;
-                if (!string.IsNullOrEmpty(pagePath) && AssetImporter.GetAtPath(pagePath) is TextureImporter importer && importer.userData == stamp)
+                if (!string.IsNullOrEmpty(pagePath) && GeneratedPages.IsStamped(pagePath, stamp))
                 {
                     sheet.Pages.RemoveAt(i);
                     AssetDatabase.DeleteAsset(pagePath);
