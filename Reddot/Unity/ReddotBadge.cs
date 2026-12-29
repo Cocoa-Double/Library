@@ -92,13 +92,11 @@ namespace Cocoa.Lib.Reddot
 
         private IDisposable _subscription;
         private string _boundKey;
-        private object _id;
         private int _count;
         private bool _isAwake;
 
         //== 정수 ID 는 박싱하지 않고 따로 들고 있어, 스크롤 재사용 칸에서 같은 ID 가 다시 오면 키를 만들지 않고 바로 넘어갑니다.
-        private long _numericId;
-        private bool _hasNumericId;
+        private ReddotIdKey _idKey;
 
         //== Subscribe 에 넘길 델리게이트. 다시 등록할 때마다 메서드 그룹 델리게이트를 새로 만들지 않게 한 번만 만듭니다.
         private Action<int> _applyHandler;
@@ -189,30 +187,20 @@ namespace Cocoa.Lib.Reddot
             Rebind();
         }
 
-        /// <summary>ID 를 정합니다. Use Id 가 켜져 있을 때 키 뒤에 붙습니다. 예: SetId(22) → NewItem#22. null 이면 꺼집니다.</summary>
+        /// <summary>ID 를 정합니다. Use Id 가 켜져 있을 때 키 뒤에 붙습니다. 예: SetId("sword") → NewItem#sword. null 이면 꺼집니다. 같은 ID 가 다시 오면 아무것도 하지 않습니다.</summary>
         public void SetId(object id)
         {
-            //== 박싱된 정수도 정수 경로로 옮겨, 다음에 같은 ID 가 오면 키를 만들지 않고 비교만으로 넘어가게 합니다. 만들어지는 키는 같습니다.
-            if (id is int intId)
+            if (_idKey.SetId(id))
             {
-                SetId((long)intId);
-                return;
+                Rebind();
             }
-
-            if (id is long longId)
-            {
-                SetId(longId);
-                return;
-            }
-
-            _hasNumericId = false;
-            _numericId = 0L;
-            _id = id;
-            Rebind();
         }
 
-        /// <summary>정수 ID 를 정합니다. SetId((object)id) 와 같은 키가 되지만 박싱하지 않고, 같은 ID 가 다시 오면 아무것도 하지 않습니다.</summary>
-        /// <remarks>char 는 int 로 바뀌어 문자 코드 숫자로 붙습니다('c' → 99). 예전처럼 글자로 붙이려면 string 이나 object 로 넘기세요.</remarks>
+        /// <summary>정수 ID 를 정합니다. SetId(long) 과 같습니다.</summary>
+        /// <remarks>
+        /// UnityEvent 인스펙터는 long 인자를 고를 수 없어, 버튼 등에서 정수 ID 를 넘기는 연결을 위해 남겨 둡니다(지우면 저장된 연결이 끊깁니다).
+        /// char 는 숫자로 바뀌어 문자 코드로 붙습니다('c' → 99). 글자로 붙이려면 string 이나 object 로 넘기세요.
+        /// </remarks>
         public void SetId(int id)
         {
             SetId((long)id);
@@ -221,16 +209,10 @@ namespace Cocoa.Lib.Reddot
         /// <summary>정수 ID 를 정합니다. SetId((object)id) 와 같은 키가 되지만 박싱하지 않고, 같은 ID 가 다시 오면 아무것도 하지 않습니다.</summary>
         public void SetId(long id)
         {
-            //== 같은 ID 면 이전 등록(또는 Awake 에서 할 등록)이 이미 이 ID 로 맞춰져 있습니다. 스크롤 중 같은 칸을 다시 채울 때 키 문자열을 만들지 않습니다.
-            if (_hasNumericId && _numericId == id)
+            if (_idKey.SetId(id))
             {
-                return;
+                Rebind();
             }
-
-            _hasNumericId = true;
-            _numericId = id;
-            _id = null;
-            Rebind();
         }
 
         /// <summary>이 레드닷을 켭니다.</summary>
@@ -287,7 +269,7 @@ namespace Cocoa.Lib.Reddot
 
         private void Bind()
         {
-            string key = ResolveKey();
+            string key = _idKey.Resolve(_key, _useId);
             if (key == _boundKey && _subscription != null)
             {
                 return;
@@ -317,26 +299,6 @@ namespace Cocoa.Lib.Reddot
             _subscription?.Dispose();
             _subscription = null;
             _boundKey = null;
-        }
-
-        private string ResolveKey()
-        {
-            if (string.IsNullOrEmpty(_key))
-            {
-                return null;
-            }
-
-            if (!_useId)
-            {
-                return _key;
-            }
-
-            if (_hasNumericId)
-            {
-                return ReddotManager.Key(_key, _numericId);
-            }
-
-            return _id == null ? null : ReddotManager.Key(_key, _id);
         }
 
         private void Apply(int count)

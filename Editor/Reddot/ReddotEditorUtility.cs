@@ -18,6 +18,15 @@ namespace Cocoa.Lib.Editor.Reddot
         private static ReddotRegistry _registry;
         private static bool _isSearched;
         private static bool _isRepaintQueued;
+        private static double _lastRepaintTime;
+        private static readonly EditorApplication.CallbackFunction _repaintWhenDue = RepaintWhenDue;
+
+        #endregion
+
+        #region Constants
+
+        //== 게임이 매 프레임 개수를 바꿔도 모든 창을 초당 10 번까지만 다시 그립니다(디버거 창과 같은 간격).
+        private const double RepaintInterval = 0.1d;
 
         #endregion
 
@@ -48,18 +57,28 @@ namespace Cocoa.Lib.Editor.Reddot
 
         private static void OnReddotChanged(string key, int count)
         {
-            //== 한 프레임에 여러 레드닷이 바뀌어도 한 번만 다시 그립니다.
+            //== 여러 레드닷이 바뀌어도 한 번만, 마지막으로 다시 그린 뒤 RepaintInterval 이 지난 다음 에디터 틱에 다시 그립니다.
             if (_isRepaintQueued)
             {
                 return;
             }
 
             _isRepaintQueued = true;
-            EditorApplication.delayCall += () =>
+            EditorApplication.update += _repaintWhenDue;
+        }
+
+        private static void RepaintWhenDue()
+        {
+            double now = EditorApplication.timeSinceStartup;
+            if (now - _lastRepaintTime < RepaintInterval)
             {
-                _isRepaintQueued = false;
-                InternalEditorUtility.RepaintAllViews();
-            };
+                return;
+            }
+
+            EditorApplication.update -= _repaintWhenDue;
+            _isRepaintQueued = false;
+            _lastRepaintTime = now;
+            InternalEditorUtility.RepaintAllViews();
         }
 
         #endregion

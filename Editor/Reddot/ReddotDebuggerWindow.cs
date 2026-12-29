@@ -39,6 +39,13 @@ namespace Cocoa.Lib.Editor.Reddot
         private GUIStyle _foldoutOnStyle;
         private GUIStyle _labelOnStyle;
 
+        //== 그리는 트리. 플레이 중에는 Layout 이벤트마다 매니저에서 다시 만들고, 아니면 목록 내용이 바뀔 때만 다시 만듭니다.
+        private ReddotTree _tree;
+        private bool _isRuntimeTree;
+        private int _treeSignature;
+        private Func<string, int, string, bool> _drawNode;
+        private Func<string, int, string, bool> _expandNode;
+
         #endregion
 
         #region Public API
@@ -55,6 +62,8 @@ namespace Cocoa.Lib.Editor.Reddot
 
         private void OnEnable()
         {
+            _drawNode = DrawNode;
+            _expandNode = ExpandNode;
             EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
             if (EditorApplication.isPlaying)
             {
@@ -73,15 +82,7 @@ namespace Cocoa.Lib.Editor.Reddot
             DrawToolbar();
 
             _scroll = EditorGUILayout.BeginScrollView(_scroll);
-            if (EditorApplication.isPlaying)
-            {
-                DrawRuntime();
-            }
-            else
-            {
-                DrawRegistry();
-            }
-
+            DrawTree();
             EditorGUILayout.EndScrollView();
         }
 
@@ -167,154 +168,118 @@ namespace Cocoa.Lib.Editor.Reddot
 
         #endregion
 
-        #region Private Helpers - Runtime
+        #region Private Helpers - Tree
 
-        private void DrawRuntime()
+        private void DrawTree()
         {
-            List<string> roots = ReddotManager.GetRoots();
-            if (roots.Count == 0)
-            {
-                EditorGUILayout.HelpBox("아직 레드닷이 없습니다. 레드닷 목록을 Resources/ReddotRegistry 에 두거나 ReddotManager.Initialize 를 부르세요.", MessageType.Info);
-                return;
-            }
-
-            ReddotRegistry registry = ReddotManager.Registry;
-            for (int i = 0; i < roots.Count; i++)
-            {
-                DrawRuntimeNode(registry, roots[i], 0, roots[i], new HashSet<string>(StringComparer.Ordinal));
-            }
-        }
-
-        private void DrawRuntimeNode(ReddotRegistry registry, string key, int depth, string pathId, HashSet<string> visiting)
-        {
-            if (!visiting.Add(key))
-            {
-                return;
-            }
-
-            int count = ReddotManager.GetCount(key);
-            List<string> children = ReddotManager.GetChildren(key);
-            bool isVisible = (!_onlyActive || count > 0) && (string.IsNullOrEmpty(_search) || SubtreeMatches(key, ReddotManager.GetChildren, new HashSet<string>(StringComparer.Ordinal)));
-            if (!isVisible)
-            {
-                visiting.Remove(key);
-                return;
-            }
-
-            List<string> parents = ReddotManager.GetParents(key);
-            using (new EditorGUILayout.HorizontalScope())
-            {
-                GUILayout.Space(depth * 14f);
-                string label = BuildLabel(key, parents.Count > 1);
-                string tooltip = BuildTooltip(registry, key, parents);
-                bool expanded = DrawFoldout(pathId, children.Count > 0, new GUIContent(label, tooltip), count > 0);
-
-                GUILayout.FlexibleSpace();
-                GUILayout.Label($"{ReddotManager.GetSelfCount(key)} / {count}", GUILayout.Width(60f));
-                if (GUILayout.Button("+", EditorStyles.miniButtonLeft, GUILayout.Width(22f)))
-                {
-                    ReddotManager.Add(key);
-                }
-
-                if (GUILayout.Button("-", EditorStyles.miniButtonMid, GUILayout.Width(22f)))
-                {
-                    ReddotManager.Subtract(key);
-                }
-
-                if (GUILayout.Button(new GUIContent("0", "자기 개수만 끄기 (Off)"), EditorStyles.miniButtonMid, GUILayout.Width(22f)))
-                {
-                    ReddotManager.Off(key);
-                }
-
-                if (GUILayout.Button(new GUIContent("C", "아래까지 모두 끄기 (Clear)"), EditorStyles.miniButtonRight, GUILayout.Width(22f)))
-                {
-                    ReddotManager.Clear(key);
-                }
-
-                if (!expanded)
-                {
-                    children.Clear();
-                }
-            }
-
-            for (int i = 0; i < children.Count; i++)
-            {
-                DrawRuntimeNode(registry, children[i], depth + 1, pathId + "/" + children[i], visiting);
-            }
-
-            visiting.Remove(key);
-        }
-
-        #endregion
-
-        #region Private Helpers - Registry
-
-        private void DrawRegistry()
-        {
-            ReddotRegistry registry = ReddotEditorUtility.FindRegistry();
-            if (registry == null)
+            bool isPlaying = EditorApplication.isPlaying;
+            _tree = GetTree(isPlaying, UnityEngine.Event.current.type == EventType.Layout);
+            if (_tree == null)
             {
                 EditorGUILayout.HelpBox("레드닷 목록 에셋이 없습니다. Create > Cocoa > Lib > Reddot Registry 로 만들고 Resources 폴더에 두세요.", MessageType.Info);
                 return;
             }
 
-            EditorGUILayout.HelpBox("플레이 중이 아니라 목록의 구조만 보입니다. 플레이하면 개수와 버튼이 나타납니다.", MessageType.None);
-
-            List<string> roots = new List<string>();
-            Dictionary<string, List<string>> children = ReddotEditorUtility.BuildChildren(registry, roots);
-            for (int i = 0; i < roots.Count; i++)
+            if (isPlaying && _tree.Roots.Count == 0)
             {
-                DrawRegistryNode(registry, children, roots[i], 0, roots[i], new HashSet<string>(StringComparer.Ordinal));
+                EditorGUILayout.HelpBox("아직 레드닷이 없습니다. 레드닷 목록을 Resources/ReddotRegistry 에 두거나 ReddotManager.Initialize 를 부르세요.", MessageType.Info);
+                return;
             }
+
+            if (!isPlaying)
+            {
+                EditorGUILayout.HelpBox("플레이 중이 아니라 목록의 구조만 보입니다. 플레이하면 개수와 버튼이 나타납니다.", MessageType.None);
+            }
+
+            _tree.Walk(_drawNode);
         }
 
-        private void DrawRegistryNode(ReddotRegistry registry, Dictionary<string, List<string>> children, string key, int depth, string pathId, HashSet<string> visiting)
+        //== 플레이 중에는 Layout 이벤트 때만 다시 만들어, 같은 프레임의 Layout 과 Repaint 가 같은 줄을 그리게 합니다(줄마다 매니저에 묻지 않음).
+        //== 플레이 중이 아니면 목록 내용의 서명이 바뀔 때만 다시 만듭니다. 목록이 없으면 null.
+        private ReddotTree GetTree(bool isPlaying, bool canRebuild)
         {
-            if (!visiting.Add(key))
+            if (isPlaying)
             {
-                return;
-            }
-
-            Func<string, List<string>> getChildren = k => children.TryGetValue(k, out List<string> list) ? list : new List<string>();
-            if (!string.IsNullOrEmpty(_search) && !SubtreeMatches(key, getChildren, new HashSet<string>(StringComparer.Ordinal)))
-            {
-                visiting.Remove(key);
-                return;
-            }
-
-            ReddotRegistry.Entry entry = registry.Find(key);
-            List<string> parents = new List<string>();
-            if (entry != null && entry.parents != null)
-            {
-                foreach (string parent in entry.parents)
+                if (_tree == null || !_isRuntimeTree || canRebuild)
                 {
-                    if (!string.IsNullOrEmpty(parent))
-                    {
-                        parents.Add(parent);
-                    }
+                    _tree = ReddotTree.FromRuntime();
+                    _isRuntimeTree = true;
                 }
-            }
-            List<string> childKeys = getChildren(key);
 
+                return _tree;
+            }
+
+            ReddotRegistry registry = ReddotEditorUtility.FindRegistry();
+            if (registry == null)
+            {
+                return null;
+            }
+
+            int signature = ReddotTree.ComputeSignature(registry);
+            if (_tree == null || _isRuntimeTree || signature != _treeSignature)
+            {
+                _tree = ReddotTree.FromRegistry(registry);
+                _isRuntimeTree = false;
+                _treeSignature = signature;
+            }
+
+            return _tree;
+        }
+
+        //== 한 줄을 그리고 펼쳐졌는지 돌려줍니다(false 면 아래를 그리지 않음). 플레이 중이면 개수와 버튼을 함께 그립니다.
+        private bool DrawNode(string key, int depth, string pathId)
+        {
+            bool isPlaying = EditorApplication.isPlaying;
+            int count = isPlaying ? ReddotManager.GetCount(key) : 0;
+            if (isPlaying && _onlyActive && count <= 0)
+            {
+                return false;
+            }
+
+            if (!_tree.SubtreeMatches(key, _search))
+            {
+                return false;
+            }
+
+            IReadOnlyList<string> parents = _tree.GetParents(key);
+            bool hasChildren = _tree.GetChildren(key).Count > 0;
             bool expanded;
             using (new EditorGUILayout.HorizontalScope())
             {
                 GUILayout.Space(depth * 14f);
-                expanded = DrawFoldout(pathId, childKeys.Count > 0, new GUIContent(BuildLabel(key, parents.Count > 1), BuildTooltip(registry, key, parents)), false);
+                expanded = DrawFoldout(pathId, hasChildren, new GUIContent(BuildLabel(key, parents.Count > 1), BuildTooltip(_tree.Registry, key, parents)), count > 0);
+                if (isPlaying)
+                {
+                    DrawRuntimeControls(key, count);
+                }
             }
 
-            if (!expanded)
+            return expanded;
+        }
+
+        private static void DrawRuntimeControls(string key, int count)
+        {
+            GUILayout.FlexibleSpace();
+            GUILayout.Label($"{ReddotManager.GetSelfCount(key)} / {count}", GUILayout.Width(60f));
+            if (GUILayout.Button("+", EditorStyles.miniButtonLeft, GUILayout.Width(22f)))
             {
-                visiting.Remove(key);
-                return;
+                ReddotManager.Add(key);
             }
 
-            for (int i = 0; i < childKeys.Count; i++)
+            if (GUILayout.Button("-", EditorStyles.miniButtonMid, GUILayout.Width(22f)))
             {
-                DrawRegistryNode(registry, children, childKeys[i], depth + 1, pathId + "/" + childKeys[i], visiting);
+                ReddotManager.Subtract(key);
             }
 
-            visiting.Remove(key);
+            if (GUILayout.Button(new GUIContent("0", "자기 개수만 끄기 (Off)"), EditorStyles.miniButtonMid, GUILayout.Width(22f)))
+            {
+                ReddotManager.Off(key);
+            }
+
+            if (GUILayout.Button(new GUIContent("C", "아래까지 모두 끄기 (Clear)"), EditorStyles.miniButtonRight, GUILayout.Width(22f)))
+            {
+                ReddotManager.Clear(key);
+            }
         }
 
         #endregion
@@ -367,71 +332,20 @@ namespace Cocoa.Lib.Editor.Reddot
             return cache;
         }
 
-        private bool SubtreeMatches(string key, Func<string, List<string>> getChildren, HashSet<string> visited)
-        {
-            if (string.IsNullOrEmpty(_search))
-            {
-                return true;
-            }
-
-            if (!visited.Add(key))
-            {
-                return false;
-            }
-
-            if (key.IndexOf(_search, StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                return true;
-            }
-
-            List<string> children = getChildren(key);
-            for (int i = 0; i < children.Count; i++)
-            {
-                if (SubtreeMatches(children[i], getChildren, visited))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
+        //== 다음 그리기에서 모든 자리를 펼치도록 루트부터 경로를 모읍니다.
         private void ExpandAll()
         {
-            //== 다음 그리기에서 모든 자리를 펼치도록 루트부터 경로를 모읍니다.
-            if (EditorApplication.isPlaying)
+            ReddotTree tree = GetTree(EditorApplication.isPlaying, true);
+            if (tree != null)
             {
-                foreach (string root in ReddotManager.GetRoots())
-                {
-                    CollectPathIds(root, root, ReddotManager.GetChildren, new HashSet<string>(StringComparer.Ordinal));
-                }
-
-                return;
-            }
-
-            ReddotRegistry registry = ReddotEditorUtility.FindRegistry();
-            List<string> roots = new List<string>();
-            Dictionary<string, List<string>> children = ReddotEditorUtility.BuildChildren(registry, roots);
-            foreach (string root in roots)
-            {
-                CollectPathIds(root, root, k => children.TryGetValue(k, out List<string> list) ? list : new List<string>(), new HashSet<string>(StringComparer.Ordinal));
+                tree.Walk(_expandNode);
             }
         }
 
-        private void CollectPathIds(string key, string pathId, Func<string, List<string>> getChildren, HashSet<string> visiting)
+        private bool ExpandNode(string key, int depth, string pathId)
         {
-            if (!visiting.Add(key))
-            {
-                return;
-            }
-
             _expanded.Add(pathId);
-            foreach (string child in getChildren(key))
-            {
-                CollectPathIds(child, pathId + "/" + child, getChildren, visiting);
-            }
-
-            visiting.Remove(key);
+            return true;
         }
 
         private static string BuildLabel(string key, bool isShared)
@@ -439,7 +353,7 @@ namespace Cocoa.Lib.Editor.Reddot
             return isShared ? key + " ↗" : key;
         }
 
-        private static string BuildTooltip(ReddotRegistry registry, string key, List<string> parents)
+        private static string BuildTooltip(ReddotRegistry registry, string key, IReadOnlyList<string> parents)
         {
             string description = registry != null ? registry.GetDescription(key) : string.Empty;
             string parentText = parents.Count > 0 ? "부모: " + string.Join(", ", parents) : "맨 위 레드닷";

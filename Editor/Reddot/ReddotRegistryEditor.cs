@@ -29,6 +29,15 @@ namespace Cocoa.Lib.Editor.Reddot
 
         #endregion
 
+        #region Fields
+
+        //== 관계 미리보기 트리와 그것을 만든 목록 내용의 서명.
+        private ReddotTree _previewTree;
+        private int _previewSignature;
+        private Func<string, int, string, bool> _drawPreviewNode;
+
+        #endregion
+
         #region Unity Messages
 
         public override void OnInspectorGUI()
@@ -196,62 +205,39 @@ namespace Cocoa.Lib.Editor.Reddot
 
         #region Private Helpers - Preview
 
-        private static void DrawPreview(ReddotRegistry registry)
+        private void DrawPreview(ReddotRegistry registry)
         {
             EditorGUILayout.LabelField("관계 미리보기", EditorStyles.boldLabel);
-            List<string> roots = new List<string>();
-            Dictionary<string, List<string>> children = ReddotEditorUtility.BuildChildren(registry, roots);
-            if (roots.Count == 0)
+
+            //== 인스펙터는 이벤트마다 다시 그려지므로 목록 내용의 서명이 바뀔 때만 트리를 다시 만듭니다.
+            int signature = ReddotTree.ComputeSignature(registry);
+            if (_previewTree == null || signature != _previewSignature)
+            {
+                _previewTree = ReddotTree.FromRegistry(registry);
+                _previewSignature = signature;
+            }
+
+            if (_previewTree.Roots.Count == 0)
             {
                 EditorGUILayout.HelpBox("레드닷을 추가하세요. 예: Hamburger, Inventory(부모 Hamburger), NewItem(부모 Inventory), Mail(부모 Hamburger)", MessageType.Info);
                 return;
             }
 
-            foreach (string root in roots)
+            if (_drawPreviewNode == null)
             {
-                DrawPreviewNode(registry, children, root, 0, new HashSet<string>(StringComparer.Ordinal));
+                _drawPreviewNode = DrawPreviewNode;
             }
+
+            _previewTree.Walk(_drawPreviewNode);
         }
 
-        private static void DrawPreviewNode(ReddotRegistry registry, Dictionary<string, List<string>> children, string key, int depth, HashSet<string> visiting)
+        private bool DrawPreviewNode(string key, int depth, string pathId)
         {
-            if (!visiting.Add(key))
-            {
-                return;
-            }
-
-            ReddotRegistry.Entry entry = registry.Find(key);
-            bool isShared = CountParents(entry) > 1;
-            string description = registry.GetDescription(key);
+            bool isShared = _previewTree.GetParents(key).Count > 1;
+            string description = _previewTree.Registry.GetDescription(key);
             string text = new string(' ', depth * 4) + (depth > 0 ? "└ " : string.Empty) + key + (isShared ? " ↗" : string.Empty);
             EditorGUILayout.LabelField(new GUIContent(text, description), new GUIContent(description));
-
-            if (children.TryGetValue(key, out List<string> list))
-            {
-                foreach (string child in list)
-                {
-                    DrawPreviewNode(registry, children, child, depth + 1, visiting);
-                }
-            }
-
-            visiting.Remove(key);
-        }
-
-        private static int CountParents(ReddotRegistry.Entry entry)
-        {
-            int count = 0;
-            if (entry != null && entry.parents != null)
-            {
-                foreach (string parent in entry.parents)
-                {
-                    if (!string.IsNullOrEmpty(parent))
-                    {
-                        count++;
-                    }
-                }
-            }
-
-            return count;
+            return true;
         }
 
         #endregion

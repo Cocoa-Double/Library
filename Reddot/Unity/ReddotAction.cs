@@ -108,7 +108,7 @@ namespace Cocoa.Lib.Reddot
 
         #region Fields
 
-        private object _id;
+        private ReddotIdKey _idKey;
         private Button _boundButton;
 
         #endregion
@@ -183,25 +183,19 @@ namespace Cocoa.Lib.Reddot
         /// <summary>ID 를 정합니다. Use Id 가 켜져 있을 때 키 뒤에 붙습니다. '켜질 때' 실행이면 ID 가 바뀌는 순간에도 실행합니다.</summary>
         public void SetId(object id)
         {
-            bool isChanged = !Equals(_id, id);
-            _id = id;
+            OnIdSet(_idKey.SetId(id));
+        }
 
-            //== 재사용 칸은 먼저 켜고 나중에 ID 를 채우므로, OnEnable 때는 ID 가 없거나 이전 ID 입니다. ID 가 정해지는 순간 실행합니다.
-            if (isChanged && _useId && _when == Trigger.Enable && isActiveAndEnabled)
-            {
-                Run();
-            }
+        /// <summary>정수 ID 를 정합니다. SetId((object)id) 와 같은 키가 되지만 박싱하지 않습니다. int 도 이 오버로드로 옵니다.</summary>
+        public void SetId(long id)
+        {
+            OnIdSet(_idKey.SetId(id));
         }
 
         /// <summary>설정한 동작을 지금 실행합니다. UnityEvent 에 연결할 수 있습니다.</summary>
         public void Run()
         {
-            if (string.IsNullOrEmpty(_key))
-            {
-                return;
-            }
-
-            string key = _useId ? (_id == null ? null : ReddotManager.Key(_key, _id)) : _key;
+            string key = _idKey.Resolve(_key, _useId);
             if (key == null)
             {
                 return;
@@ -231,6 +225,15 @@ namespace Cocoa.Lib.Reddot
         #endregion
 
         #region Private Helpers
+
+        //== 재사용 칸은 먼저 켜고 나중에 ID 를 채우므로, OnEnable 때는 ID 가 없거나 이전 ID 입니다. ID 가 정해지는 순간 실행합니다.
+        private void OnIdSet(bool isChanged)
+        {
+            if (isChanged && _useId && _when == Trigger.Enable && isActiveAndEnabled)
+            {
+                Run();
+            }
+        }
 
         //== 다른 오브젝트의 버튼에 연결했을 때, 이 컴포넌트가 꺼져 있으면 실행하지 않습니다.
         private void OnClick()

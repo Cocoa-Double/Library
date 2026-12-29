@@ -49,8 +49,9 @@ namespace Cocoa.Lib.Reddot
             public int SelfCount;
             public int Count;
 
-            //== 부모를 따라 닿는 모든 조상. 같은 조상이 두 번 들어가지 않습니다. 관계가 바뀌면 비웁니다.
+            //== 부모를 따라 닿는 모든 조상. 같은 조상이 두 번 들어가지 않습니다. 만들 때의 관계 버전이 지금과 다르면 다시 만듭니다.
             public List<Node> Ancestors;
+            public int AncestorsVersion;
 
             //== 묶음 처리 중 알림을 미뤄 둔 레드닷인지와, 처음 미룰 때의 합계. 묶음이 끝날 때 합계가 그대로면 알리지 않습니다.
             public bool IsDirty;
@@ -200,6 +201,9 @@ namespace Cocoa.Lib.Reddot
         //== 조상 계산용 스택. 조상 계산은 알림을 부르지 않아 끼어들 일이 없으므로 하나를 재사용합니다.
         private static readonly Stack<Node> _ancestorStack = new Stack<Node>();
         private static int _stamp;
+
+        //== 관계 버전. 관계가 바뀔 때마다 올려 모든 조상 목록 캐시를 한 번에(O(1)) 무효로 만듭니다.
+        private static int _topologyVersion;
 
         //== Key 가 문자열을 만들 때 쓰는 버퍼. 읽기 API 는 스레드를 검사하지 않으므로 스레드마다 따로 둡니다.
         [ThreadStatic] private static char[] _keyBuffer;
@@ -367,13 +371,10 @@ namespace Cocoa.Lib.Reddot
         }
 
         /// <summary>정수 ID 로 키를 만듭니다. Key(key, (object)id) 와 같은 키지만 박싱 없이 문자열 하나만 만듭니다.</summary>
-        /// <remarks>char 는 int 로 바뀌어 문자 코드 숫자로 붙습니다('c' → 99). 예전처럼 글자로 붙이려면 string 이나 object 로 넘기세요. default 리터럴도 이 오버로드로 와서 "#0" 이 붙습니다.</remarks>
-        public static string Key(string key, int id)
-        {
-            return Key(key, (long)id);
-        }
-
-        /// <summary>정수 ID 로 키를 만듭니다. Key(key, (object)id) 와 같은 키지만 박싱 없이 문자열 하나만 만듭니다.</summary>
+        /// <remarks>
+        /// int 도 이 오버로드(와 다른 long 오버로드)로 옵니다. char 는 숫자로 바뀌어 문자 코드로 붙습니다('c' → 99). 글자로 붙이려면 string 이나 object 로 넘기세요.
+        /// default 리터럴도 이 오버로드로 와서 "#0" 이 붙습니다.
+        /// </remarks>
         public static string Key(string key, long id)
         {
             string baseKey = key ?? string.Empty;
@@ -465,14 +466,7 @@ namespace Cocoa.Lib.Reddot
             On(Key(key, id));
         }
 
-        /// <summary>정수 ID 가 붙은 레드닷을 켭니다. 박싱하지 않습니다.</summary>
-        /// <remarks>char 는 int 로 바뀌어 문자 코드 숫자로 붙습니다('c' → 99). 예전처럼 글자로 붙이려면 string 이나 object 로 넘기세요. default 리터럴도 이 오버로드로 와서 "#0" 이 붙습니다.</remarks>
-        public static void On(string key, int id)
-        {
-            On(key, (long)id);
-        }
-
-        /// <summary>정수 ID 가 붙은 레드닷을 켭니다. 박싱하지 않습니다.</summary>
+        /// <summary>정수 ID 가 붙은 레드닷을 켭니다. 박싱하지 않습니다. char 는 문자 코드로 붙습니다(Key(string, long) 참고).</summary>
         public static void On(string key, long id)
         {
             OnCore(Key(key, id), GetBaseKeyHint(key));
@@ -494,13 +488,6 @@ namespace Cocoa.Lib.Reddot
         }
 
         /// <summary>정수 ID 가 붙은 레드닷을 끕니다. 박싱하지 않습니다.</summary>
-        /// <remarks>char 는 int 로 바뀌어 문자 코드 숫자로 붙습니다('c' → 99). 예전처럼 글자로 붙이려면 string 이나 object 로 넘기세요. default 리터럴도 이 오버로드로 와서 "#0" 이 붙습니다.</remarks>
-        public static void Off(string key, int id)
-        {
-            Off(key, (long)id);
-        }
-
-        /// <summary>정수 ID 가 붙은 레드닷을 끕니다. 박싱하지 않습니다.</summary>
         public static void Off(string key, long id)
         {
             SetCountCore(Key(key, id), GetBaseKeyHint(key), 0);
@@ -510,13 +497,6 @@ namespace Cocoa.Lib.Reddot
         public static void SetCount(string key, int count)
         {
             SetCountCore(key, null, count);
-        }
-
-        /// <summary>정수 ID 가 붙은 레드닷의 자기 개수를 정합니다. 예: SetCount("Mail", 7, 3) → Mail#7 = 3</summary>
-        /// <remarks>char 는 int 로 바뀌어 문자 코드 숫자로 붙습니다('c' → 99). 예전처럼 글자로 붙이려면 string 이나 object 로 넘기세요. default 리터럴도 이 오버로드로 와서 "#0" 이 붙습니다.</remarks>
-        public static void SetCount(string key, int id, int count)
-        {
-            SetCount(key, (long)id, count);
         }
 
         /// <summary>정수 ID 가 붙은 레드닷의 자기 개수를 정합니다.</summary>
@@ -625,13 +605,6 @@ namespace Cocoa.Lib.Reddot
         }
 
         /// <summary>정수 ID 가 붙은 레드닷의 개수 합. 박싱하지 않습니다.</summary>
-        /// <remarks>char 는 int 로 바뀌어 문자 코드 숫자로 붙습니다('c' → 99). 예전처럼 글자로 붙이려면 string 이나 object 로 넘기세요. default 리터럴도 이 오버로드로 와서 "#0" 이 붙습니다.</remarks>
-        public static int GetCount(string key, int id)
-        {
-            return GetCount(Key(key, (long)id));
-        }
-
-        /// <summary>정수 ID 가 붙은 레드닷의 개수 합. 박싱하지 않습니다.</summary>
         public static int GetCount(string key, long id)
         {
             return GetCount(Key(key, id));
@@ -653,13 +626,6 @@ namespace Cocoa.Lib.Reddot
         public static bool IsOn(string key, object id)
         {
             return GetCount(Key(key, id)) > 0;
-        }
-
-        /// <summary>정수 ID 가 붙은 레드닷이 켜져 있는지. 박싱하지 않습니다.</summary>
-        /// <remarks>char 는 int 로 바뀌어 문자 코드 숫자로 붙습니다('c' → 99). 예전처럼 글자로 붙이려면 string 이나 object 로 넘기세요. default 리터럴도 이 오버로드로 와서 "#0" 이 붙습니다.</remarks>
-        public static bool IsOn(string key, int id)
-        {
-            return GetCount(Key(key, (long)id)) > 0;
         }
 
         /// <summary>정수 ID 가 붙은 레드닷이 켜져 있는지. 박싱하지 않습니다.</summary>
@@ -941,7 +907,7 @@ namespace Cocoa.Lib.Reddot
 
         private static List<Node> GetAncestors(Node node)
         {
-            if (node.Ancestors != null)
+            if (node.Ancestors != null && node.AncestorsVersion == _topologyVersion)
             {
                 return node.Ancestors;
             }
@@ -986,14 +952,16 @@ namespace Cocoa.Lib.Reddot
             }
 
             node.Ancestors = ancestors;
+            node.AncestorsVersion = _topologyVersion;
             return ancestors;
         }
 
+        //== 레드닷마다 캐시를 비우지 않고 버전만 올립니다. Initialize 가 관계마다 부르므로 레드닷 수에 비례하는 일을 하지 않게 합니다.
         private static void InvalidateAncestors()
         {
-            foreach (Node node in _nodeByKey.Values)
+            unchecked
             {
-                node.Ancestors = null;
+                _topologyVersion++;
             }
         }
 
