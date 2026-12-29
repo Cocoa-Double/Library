@@ -60,7 +60,7 @@ namespace Cocoa.Lib.Localization
     /// await Localizer.InitializeAsync();
     ///
     /// // 글자에는 AutoLocalizedFont 를 붙이고 필요하면 Style 에 "Outline" 처럼 스타일 이름을 적습니다.
-    /// FontGroup group = LocalizedFonts.GetGroup();      // 코드로 직접 폰트를 고를 때
+    /// FontGroup group = LocalizedFonts.Current;         // 코드로 직접 폰트를 고를 때
     /// await LocalizedFonts.UnloadUnusedFonts();         // 로딩 화면에서(Resources 로더)
     /// </code>
     /// <para>
@@ -174,7 +174,7 @@ namespace Cocoa.Lib.Localization
             get { return _isInitialized; }
         }
 
-        /// <summary>지금 언어의 폰트 그룹. 아직 없거나 이 언어에 지정된 그룹이 없으면 null 입니다.</summary>
+        /// <summary>지금 언어의 폰트 그룹. 코드에서 폰트를 직접 고를 때 씁니다. 아직 없거나 이 언어에 지정된 그룹이 없으면 null 입니다.</summary>
         public static FontGroup Current
         {
             get { return _current; }
@@ -256,12 +256,6 @@ namespace Cocoa.Lib.Localization
             _latestLoadKey = null;
             _loadId++;
             _version++;
-        }
-
-        /// <summary>지금 언어의 폰트 그룹. 코드에서 폰트를 직접 고를 때 씁니다. Current 와 같습니다.</summary>
-        public static FontGroup GetGroup()
-        {
-            return _current;
         }
 
         /// <summary>

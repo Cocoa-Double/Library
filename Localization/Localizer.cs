@@ -352,10 +352,9 @@ namespace Cocoa.Lib.Localization
             //== 모르는 코드나 이미 적용된 언어 같은 의미 없는 호출이 기다리던 유효한 요청을 밀어내지 않게 하기 위해서입니다.
             if (_isReady)
             {
-                int readyIndex = FindLocaleIndex(code);
+                int readyIndex = FindLocaleIndexOrWarn(code);
                 if (readyIndex < 0)
                 {
-                    Log.Warning($"{LogTag} 사용할 수 없는 언어 코드입니다: {code}");
                     return false;
                 }
 
@@ -404,10 +403,9 @@ namespace Cocoa.Lib.Localization
                 return false;
             }
 
-            int index = FindLocaleIndex(code);
+            int index = FindLocaleIndexOrWarn(code);
             if (index < 0)
             {
-                Log.Warning($"{LogTag} 사용할 수 없는 언어 코드입니다: {code}");
                 return false;
             }
 
@@ -580,10 +578,8 @@ namespace Cocoa.Lib.Localization
                 return false;
             }
 
-            //== ⑥ 적용. 데이터를 먼저 바꾼 뒤 SelectedLocale 을 바꿔, Unity 의 SelectedLocaleChanged 구독자가 Localizer 를 조회해도 새 언어를 보게 합니다.
-            ApplyLanguageData();
-            SetCurrent(locale, code);
-            LocalizationSettings.SelectedLocale = locale;
+            //== ⑥ 적용.
+            ApplyLocale(locale, code);
             _isReady = true;
             ReportProgress(LocalizationStage.Ready, 1f, null);
             Log.Info($"{LogTag} 초기화 완료: {code}", LogColor.Green);
@@ -623,9 +619,7 @@ namespace Cocoa.Lib.Localization
                 return false;
             }
 
-            ApplyLanguageData();
-            SetCurrent(locale, code);
-            LocalizationSettings.SelectedLocale = locale;
+            ApplyLocale(locale, code);
 
             Log.Info($"{LogTag} 언어 전환 완료: {code}", LogColor.Green);
             return await CompleteSwitchAsync(code, epoch);
@@ -757,6 +751,14 @@ namespace Cocoa.Lib.Localization
             }
         }
 
+        //== 데이터를 먼저 바꾼 뒤 SelectedLocale 을 바꿔, Unity 의 SelectedLocaleChanged 구독자가 Localizer 를 조회해도 새 언어를 보게 합니다.
+        private static void ApplyLocale(Locale locale, string code)
+        {
+            ApplyLanguageData();
+            SetCurrent(locale, code);
+            LocalizationSettings.SelectedLocale = locale;
+        }
+
         private static void SetCurrent(Locale locale, string code)
         {
             _currentLocale = locale;
@@ -841,6 +843,17 @@ namespace Cocoa.Lib.Localization
         {
             string best = LanguageMatcher.FindBest(code, _availableCodes);
             return best != null ? _availableCodes.IndexOf(best) : -1;
+        }
+
+        private static int FindLocaleIndexOrWarn(string code)
+        {
+            int index = FindLocaleIndex(code);
+            if (index < 0)
+            {
+                Log.Warning($"{LogTag} 사용할 수 없는 언어 코드입니다: {code}");
+            }
+
+            return index;
         }
 
         //== 미리 캐싱 모드에서 대체 언어 테이블을 고를 때도 씁니다. 사용할 수 없으면 null 입니다.

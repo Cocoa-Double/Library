@@ -770,15 +770,8 @@ namespace Cocoa.Lib.Localization
         //== 언어가 바뀌면 이전 언어의 캐시를 버립니다. 세대 번호를 올려, 진행 중인 이전 언어 조회의 결과가 새 캐시에 들어가지 않게 합니다.
         private static void ApplyLanguageData()
         {
-            _cache.Clear();
-            _referenceCache.Clear();
-            _inflight.Clear();
-            _referenceInflight.Clear();
+            ClearCaches();
             _cacheGeneration++;
-            _warnedKeys.Clear();
-            _warnedFormats.Clear();
-            _warnedReferences.Clear();
-            _warnedReferenceFormats.Clear();
         }
 
         private static void DiscardPendingData()
@@ -788,12 +781,18 @@ namespace Cocoa.Lib.Localization
         //== 필요할 때 조회 모드는 오래 잡아 두는 핸들이 없으므로 캐시만 비웁니다. 진행 중인 이전 플레이의 조회는 세대 번호로 막습니다.
         private static void ResetModeState()
         {
+            ClearCaches();
+            _cacheGeneration = 0;
+            _currentCulture = null;
+        }
+
+        //== 캐시, 진행 중인 조회 공유 목록, 한 번만 남긴 경고 기록을 모두 비웁니다.
+        private static void ClearCaches()
+        {
             _cache.Clear();
             _referenceCache.Clear();
             _inflight.Clear();
             _referenceInflight.Clear();
-            _cacheGeneration = 0;
-            _currentCulture = null;
             _warnedKeys.Clear();
             _warnedFormats.Clear();
             _warnedReferences.Clear();
