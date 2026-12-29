@@ -60,7 +60,7 @@ namespace Cocoa.Lib.Patch
     /// <remarks>
     /// 파일이 깨졌거나 없으면 빈 상태(sequence -1)로 시작합니다. 사용자가 앱 데이터를 지우면 sequence 도 사라지므로, 그때는 만료 시각이 옛 매니페스트를 막는 마지막 장치입니다.
     /// </remarks>
-    public sealed class PatchStateStore
+    internal sealed class PatchStateStore
     {
         #region Constants
 
