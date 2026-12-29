@@ -242,7 +242,7 @@ ReddotManager.Clear("Inventory");   // 인벤토리를 닫음 → 아래 레드�
 ```
 
 - `ReddotBadge`: 레드닷을 보여 주는 컴포넌트. Awake 에서 등록하므로 나중에 생성되거나 비동기로 만들어진 UI 도 현재 개수로 맞춥니다. 점 오브젝트를 꺼 둔 채 저장하려면 항상 켜진 부모에 붙이고 Target 을 지정하세요. 아이템 칸은 Use Id 를 켜고 `SetId(itemId)` 를 부릅니다.
-- 서버 동기화처럼 많은 레드닷을 한꺼번에 바꿀 때는 `using (ReddotManager.BeginBatch()) { ... }` 로 묶으면, 끝날 때 합계가 바뀐 레드닷마다 한 번만 알립니다. 정수 ID 는 `On("NewItem", 22)` 처럼 int/long 오버로드로 박싱 없이 붙습니다.
+- 서버 동기화처럼 많은 레드닷을 한꺼번에 바꿀 때는 `using (ReddotManager.BeginBatch()) { ... }` 로 묶으면, 끝날 때 합계가 바뀐 레드닷마다 한 번만 알립니다. 정수 ID 는 `On("NewItem", 22)` 처럼 long 오버로드로 박싱 없이 붙습니다(int·char 도 같은 오버로드로 묶입니다).
 - `ReddotAction`: 클릭, 창 열기, 창 닫기에 개수를 바꾸는 컴포넌트. 창 닫기는 기본으로 그 오브젝트 자신이 꺼질 때만 실행해 씬 전환이나 앱 종료로 레드닷이 지워지지 않습니다.
 - `On` 은 꺼져 있을 때만 1 로 켜고, `Subtract`/`Off` 는 자기 개수만 바꿉니다. 아래 레드닷 때문에 켜진 부모를 끄려면 `Clear` 를 씁니다.
 - 부모가 여럿이어도 같은 조상에는 한 번만 세고, 순환 관계는 거부합니다. 알림 도중 구독이 풀리거나 다시 바인딩돼도 마지막 표시 값이 맞습니다.
@@ -313,7 +313,7 @@ _animator.SwapSheet(_pinkSkin);   //== idle 2.3 초 지점이면 새 시트의 2
 ```
 
 - `SwapSheet(sheet)`(`SpriteAnimatorBase`, `SpriteAnimationState`): 트랙마다 지금 애니메이션과 경과 시간을 유지하고 새 시트의 같은 이름으로 이어 그립니다. 바꾼 시각까지 보낸 이벤트는 다시 보내지 않습니다. 새 시트에 그 이름이 없는 트랙만 Interrupted 로 끝나고(큐의 없는 이름은 그 항목만), 끝나서 마지막 프레임만 보이던 트랙은 같은 이름의 프레임을 보여 줍니다. 끊긴 트랙 수를 돌려줍니다. 기존 `Sheet` 교체(모두 끊고 비우기)는 그대로입니다.
-- 길이가 다르면 `SpriteAnimationState.FoldSwapTime` 규칙으로 접습니다: 반복이면 돈 바퀴 수는 유지하고 바퀴 안 위치를 새 길이로 나눈 나머지로, 반복이 아니면 새 길이로 자릅니다. 스킨 시트끼리는 길이가 같다는 전제이며, 다르면 접힌 지점 뒤의 이벤트가 한 번 더 나올 수 있습니다.
+- 길이가 다르면 다음 규칙으로 접습니다: 반복이면 돈 바퀴 수는 유지하고 바퀴 안 위치를 새 길이로 나눈 나머지로, 반복이 아니면 새 길이로 자릅니다. 스킨 시트끼리는 길이가 같다는 전제이며, 다르면 접힌 지점 뒤의 이벤트가 한 번 더 나올 수 있습니다.
 - Update 도중(이벤트·시작·반복·종료 콜백 안)에 부르면 그 자리에서 바꾸지 않고 -1 을 돌려준 뒤(`State.HasPendingSwap`), 그 Update 가 끝날 때 바꿉니다. 여러 번 부르면 마지막 것만 적용하고, 그 사이 `Sheet` 에 대입하면(지금 시트를 다시 대입해도) 미룬 교체는 취소됩니다. 미루는 동안 애니메이터의 `Sheet`·`HasClip` 은 이전 시트 기준이며, 실제로 바뀔 때(`SpriteAnimationState.SheetSwapped`) 함께 바뀝니다.
 - 반복 애니메이션 뒤에 지연을 둔 대기열이 있어 넘어갈 시각이 정해져 있으면, 그 시각을 바퀴 수 기준으로 새 길이에 옮깁니다(길이가 같으면 그대로).
 - 새 시트를 처음 그릴 때 이름 찾기·재생용 시간표를 만드는 비용이 한 번 듭니다. 눈에 띄면 로딩 때 `sheet.Prewarm()` 을 불러 미리 만들어 두세요.
@@ -486,7 +486,7 @@ _animator = new SpineAnimator(skeletonAnimation, () => !IsReturned);
 
 _animator.Play("attack")
     .OnEvent("hit", ApplyDamage)
-    .OnEnd(result => { if (result == SpinePlayResult.Completed) ReturnToIdle(); });
+    .OnEnd(result => { if (result == AnimationEndReason.Completed) ReturnToIdle(); });
 ```
 
 - 같은 트랙을 덮어쓰면 Interrupted, 대상이 꺼지거나 풀에 반납되면 OwnerInactive, 없는 애니메이션은 AnimationNotFound 로 끝납니다. 끝나지 않는 대기가 생기지 않습니다.

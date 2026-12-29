@@ -1,14 +1,14 @@
 # Changelog
 
-## [Unreleased]
+## [0.13.0] - 2026-12-29
 
 ### Added
 - Desktop: `DesktopWindow.LayoutCompleted` 이벤트와 `IsLayoutReady`. 창 배치 루틴이 크기·위치 적용, 스타일 재적용, Overlay 기억 대상 복원, 클릭 통과 재판정까지 마친 뒤 알린다(처음 적용, 모니터 배치 변경, 설정 변경 모두). 끝나기 전에 새 배치가 시작되면 마지막 배치만 알리고, 배치를 시작하지 않는 경우(적용 전, 호스트 없음)는 알리지 않는다. 에디터 모의와 다른 플랫폼에서도 같은 시점에 오며, 구독자 예외는 로그로 남기고 흐름을 끊지 않는다.
 - Patch: 원격 패치 코어 `CocoaLib.Patch`(네임스페이스 `Cocoa.Lib.Patch`). 정적 서버에 올린 매니페스트(`patch-manifest.json`)와 별도 서명 파일(`.sig`)을 받아 서명 → 스키마·채널·appId → 만료 → sequence → appVersion·buildId → 항목 형식 → 파일별 크기·SHA-256 순서로 검증하고(`PatchManifestValidator`, 실패는 `PatchStatus`), 종류별 handler 로 적용한다(`PatchClient.CheckAsync`/`ApplyAsync`, UniTask 가 있으면 UniTask 아니면 Task).
   - 서명: RSA 3072 비트 이상, PKCS#1 v1.5 + SHA-256(`RsaSignatureVerifier`, `ISignatureVerifier`, `RSA.Create() ?? new RSACryptoServiceProvider()`). keyId 별 공개키 여러 개(`PatchKeyRing`, `PatchTrustStore` 에셋을 Resources/CocoaPatchTrustStore 에 두면 자동). 릴리스 빌드는 `dev-` 키 서명을 거부하고, 서명 확인 끄기는 `UNITY_EDITOR` 에서만 있다. 원격 키 교체는 없다.
   - sequence 는 채널별로 디스크(state.json)에 남겨 옛 매니페스트 재전송을 막는다. 작으면 거부하고, 같은 값은 그 채널에서 마지막으로 받아들인 매니페스트의 SHA-256(채널별로 state 에 기록)과 같을 때만 받는다(같은 번호로 다른 내용이 서명돼도 되돌아가지 않음, 해시 기록이 없으면 — 이전 형식의 state — 받음). 만료 시각이 없으면 거부한다. 서명이 맞기 전에는 keyId 만 읽는다.
-  - 캐시 슬롯 `PatchCacheSlots`: `persistentDataPath/cocoalib-patch/{kind}/` 의 staging → active → previous. 항목 파일은 `{kind}/blobs/{sha256}` 에 한 번만 두고 슬롯에는 기록·매니페스트·서명만 둔다(바뀌지 않은 파일은 복사하지 않음, 쓰지 않는 blob 은 정리). 검증 뒤 폴더 이름 바꾸기로 올리고, 실패하면 previous 로 되돌린다. 올리는 도중 꺼지면 다음에 마저 올리거나 되돌린다. 파일 쓰기는 임시 파일 + 디스크 내림 + File.Replace/Move(`PatchFiles`), 읽기는 남은 임시 파일을 쓰지 않는다.
-  - 크기 상한: 매니페스트 256KB, 서명 4KB(받기 상한과 캐시 묶음 파일이 같은 `PatchFiles.MaxSignatureBytes`, 옵션은 이보다 크게 둘 수 없음), 항목 64MB 와 handler 별 상한(`IPatchHandler.CheckEntry`). 항목은 매니페스트의 size 를 상한으로 받고 Content-Length 를 먼저 보며(`IPatchTransport.FetchAsync(url, maxBytes, …)`), 넘으면 `PatchStatus.TooLarge`. 큰 파일 해시는 스레드 풀에서 계산하고(WebGL 은 그 자리에서, `PatchFiles.RunBackground`), 받은 바이트를 handler 에 그대로 넘긴다(`PatchStageContext.ReadEntry`).
+  - 캐시 슬롯 `PatchCacheSlots`: `persistentDataPath/cocoalib-patch/{kind}/` 의 staging → active → previous. 항목 파일은 `{kind}/blobs/{sha256}` 에 한 번만 두고 슬롯에는 기록·매니페스트·서명만 둔다(바뀌지 않은 파일은 복사하지 않음, 쓰지 않는 blob 은 정리). 검증 뒤 폴더 이름 바꾸기로 올리고, 실패하면 previous 로 되돌린다. 올리는 도중 꺼지면 다음에 마저 올리거나 되돌린다. 파일 쓰기는 임시 파일 + 디스크 내림 + File.Replace/Move(`AtomicFile`), 읽기는 남은 임시 파일을 쓰지 않는다.
+  - 크기 상한: 매니페스트 256KB, 서명 4KB(받기 상한과 캐시 묶음 파일이 같은 `PatchFiles.MaxSignatureBytes`, 옵션은 이보다 크게 둘 수 없음), 항목 64MB 와 handler 별 상한(`IPatchHandler.CheckEntry`). 항목은 매니페스트의 size 를 상한으로 받고 Content-Length 를 먼저 보며(`IPatchTransport.FetchAsync(url, maxBytes, …)`), 넘으면 `PatchStatus.TooLarge`. 큰 파일 해시는 스레드 풀에서 계산하고(WebGL 은 그 자리에서, `BackgroundWork.Run`), 받은 바이트를 handler 에 그대로 넘긴다(`PatchStageContext.ReadEntry`).
   - 부팅 재검증 `PatchBootOptions`(채널, 공개키, 만료 유예 기본 30 일, 캐시 루트, AppId, AppVersion — 기본 `Application.version`)와 `PatchSlotVerifier`: 슬롯에 함께 남긴 매니페스트 원본·서명을 다시 확인하고 확인 때와 같은 비교(시각은 같은 `PatchManifestValidator.NormalizeUtc`)로 채널·appId·appVersion(앱을 업데이트하면 옛 버전용 슬롯·인라인 설정을 올리지 않음)·buildId·만료+유예·sequence(종류별 슬롯 하한 — Commit·Restamp 때만 올라가는 state.json `slotFloors` — 이상. 확인만 하고 적용하지 못하거나 다운로드가 실패해도 기존 슬롯 유지)를 보고, 항목마다 minAppVersion·buildId 규칙을 다시 적용해 맞지 않는 항목은 빼고, 그 매니페스트의 해시로 파일을 대조한다(`PatchManifestValidator.VerifyStored`). 바뀌지 않은 슬롯도 확인할 때마다 매니페스트를 최신으로 바꾼다.
   - 킬 스위치 `PatchKillSwitch`: 로컬 켬 AND 원격에서 끄지 않음(원격은 끄기만), 코드 핫픽스·데이터 패치·기능 이름 단위. 부팅 때 부팅 채널의 값만 — state.json 의 채널별 값과 서명을 다시 확인한 그 채널의 마지막 매니페스트(`latest-{채널}.pack`, state 보다 먼저 씀)의 값을 — 합쳐(끄기 우선) 오프라인에서도 걸린다(끄기 해제도 새 매니페스트를 받아야 반영).
   - 원격 설정 `RemoteConfig`: config 파일 층 → 매니페스트 인라인 → 내장 기본값 순서, InvariantCulture 숫자. 서명 없는 파일에 남기지 않고 부팅 때 서명된 마지막 매니페스트와 검증된 config 슬롯에서 다시 만든다. 조회는 불변 스냅숏(잠금·할당 없음)이고 같은 내용이면 Changed 를 내지 않는다. 인라인 설정과 킬 스위치는 Check 단계에서 바로 반영한다.
@@ -55,6 +55,50 @@
   - 보충 메타데이터: 출시 빌드 끝(`IPostprocessBuildWithReport`, 순서 100)에 잘라낸 AOT DLL(`AssembliesPostIl2CppStrip/{대상}`)을 그 기준 빌드에 보관한다(`aot-metadata.json`, store/). 패치 빌더는 패치의 제네릭 인스턴스(중첩 포함, 진입 타입의 슬롯 델리게이트 인스턴스 제외) 정의 어셈블리를 형식 전달까지 따라가 골라(보관본에 없는 facade 는 HybridCLR `Data~/NetStandard`·Unity Facades 에서, 끝내 못 찾으면 패치 빌드 실패) `aotmeta/` 와 게시 명세에 넣고(`AOTAssemblyMetadataStripper` 로 줄이기 — 설정, 항목 상한 설정, 항목별 크기와 기기 메모리 추정 로그), 서명 직전 검사는 aotmeta 바이트가 보관본 또는 그것을 줄인 결과와 해시가 같아야 서명한다(제네릭 메서드 본문은 인터프리터가 실행하므로).
   - 설정 화면에 HybridCLR 상태(설치·Installer·enable·결정적 컴파일·빌드 준비 기록)와 IL2CPP 항목, `HotfixMap.hybridClr`. 문서의 "Mono 에서만 실행" 을 "Mono, 또는 IL2CPP + HybridCLR" 로 고치고 `HotfixPatchAttribute` 주석의 패치 소스 기본 경로를 프로젝트 루트 `HotfixPatches` 로 바로잡았다. Hotfix 샘플 README 에 IL2CPP 절차를 더했다.
 - 테스트: `HotfixHybridClrTests`(임시 빌드 감지, 슬롯 시그니처 — Func/Action·생성 델리게이트, 브리지 기록·검사의 지문·대상·진행 중·주입 없음·MethodBridge.inc 시각·`__N2M_`·해시, 임시 빌드 시작·주입 없음 기록과 출시 빌드 중단·경고, Generate/All 마무리 확인, HybridCLR 주입 표시·internal 메서드 통로·link.xml, 재작성기의 internal 호출 통로화·internal 제네릭 메서드와 제네릭 타입의 internal 메서드 직접 호출·가상 메서드 base 호출의 통로화 거부·서명 직전 직접 호출 거부·통로 없음 오류, AOT DLL 보관·aot-metadata.json·서명 직전 해시 대조, 중첩 제네릭과 형식 전달·보관본 밖 facade(netstandard2.1)·못 찾은 정의 보고, 진입 타입 제외, 패치 빌더 항목·상한·정의 없음 실패), `HotfixRuntimeTests`(aotmeta 를 패치보다 먼저 보충, 보충 실패·요구된 aotmeta 누락 시 패치 미적용, Mono 실행기의 aotmeta 무시·보충 실행기의 해시 대조, DLL 을 받지 않으면 aotmeta 도 받지 않음, handler 의 aotmeta id·상한·PE 검사, 검사기 없는 aotmeta 서명 거부, 플랫폼 실행기 우선순위, HybridCLR 빌드 표시 감지).
+
+### Changed
+- 공용 도우미로 중복 코드를 모았다(코어 `Cocoa.Lib.Util`): `SafeEvent`(구독자마다 따로 try/catch 해 부르고 로그를 남김, `GetCachedInvocationList` 로 할당 없는 경로), `AtomicFile`(임시 파일 + 디스크 내림 + Replace/Move 원자적 쓰기, 원본 없이 남은 `.tmp` 복구 읽기, 안전한 삭제, `Utf8NoBom`), `BackgroundWork.Run`(WebGL 은 그 자리에서), `HashUtil`(ToHex·HexEquals·SHA-256·HMAC·FNV-1a), `PersistentHost`(DontDestroyOnLoad 호스트, 종료 중에는 만들지 않음), `AsyncCompat`(Task/UniTask 공용 NextFrame·FromResult·Forget 등), 컬렉션 `IndexedRegistry<T>`(O(1) 등록·해제와 순회 중 변경에 안전한 알림). Save·Security·Diagnostics·UI·Sound·Patch·Hotfix·Network·Ads·Push·Addressables·Localization·Reddot·Desktop·SpriteAnimation 이 같은 일을 하던 자기 복사본 대신 이것을 쓴다.
+- 에디터 공용 도우미(`Editor/Common`, `Cocoa.Lib.Editor`): JSON 파서·작성기 `EditorJson`(MiniJson·TableJson 을 하나로), 코드 생성 `CodeGenUtility`(C# 키워드·식별자·문자열 이스케이프·바뀐 파일만 쓰기), `EditorAssetPaths`(EnsureFolder·경로 정리), 문자열 선택 드로어 기반 `StringPickerDrawer<T>`(ReddotKey·SpriteAnimationName 드로어). `CocoaLib.Localization.Editor` 가 `CocoaLib.Editor` 를 참조한다.
+- Log: 색을 넘기지 않으면 레벨별 기본색(Warning 노랑, Error 빨강)을 쓴다. 같은 색을 넘기던 인자 367 곳을 지웠다.
+- Patch: 서명 확인·채널/appId·앱 버전 확인 단계를 `Validate` 와 `VerifyStored` 가 함께 쓰고(경로별 차이는 그대로, `VerifyStored` 도 빈 서명을 거부), 부팅 때 "슬롯 기록 ∩ 서명된 매니페스트" 규칙을 `PatchSlotVerifier.GetSignedRecordedEntries` 한곳에서 정한다(원격 설정·테이블·카탈로그·핫픽스). `PatchJson`, code 항목 분류 `HotfixNames.ClassifyEntryId`·`LooksLikePe`(`HotfixEntryKind`), 세션 키·메뉴 경로·Library 경로 상수(`HotfixNames.EditorPatchSessionKey`, `HotfixSettings.MenuRoot`·`LibraryFolder`·`LibraryPath`)를 한곳에 두었다. Cecil 도우미는 `HotfixCecil`.
+- Patch: 받기 버퍼를 Content-Length 로 미리 잡는다(상한을 준 요청만, 최대 16MB). 256KB 넘는 바뀌지 않은 blob 은 읽기와 해시를 스레드 풀에서 한다. 에디터 주입기는 DLL·PDB 를 한 번만 읽는다.
+- Addressables: ResourceHandler 와 AssetGroupManager 의 콜백 디스패치(`AssetCallbackDispatcher`), FactoryLoader 와 AddressableSoundLoader 의 로드 장부(`AssetBridgeLedger`)를 공용 내부 타입으로 모았다.
+- SpriteAnimation(에디터): 두 굽기 도구의 아틀라스 배치·픽셀 처리(`AtlasPacker`·`PixelOps`), 스프라이트 하위 에셋 재사용(`SubAssetSpriteWriter`), 페이지 쓰기·임포터 설정(`GeneratedPages`·`TextureImporterEdit`), 굽기 진입 틀(`BakeRunner`·`BakeProgress`·`SpriteBakeException`), 파생 에셋 소유 기록(`DerivedAssetOwnership`·`ProjectAssetCache<T>`)을 하나로 모았다. 굽기 결과(배치·픽셀·서명)는 같아 기존 시트가 다시 굽기 대상이 되지 않는다. 타임라인·변형 에셋은 런타임 기반 클래스 `SpriteSheetDerivedAsset` 을 상속한다(직렬화 이름 그대로, 다시 저장하면 YAML 필드 순서만 바뀜). 원본 칸은 `ISpriteSheetSourceFields` 로 한 번만 다룬다.
+- SpriteAnimation·Spine: 재생 결과를 `AnimationEndReason` 하나로 합치고 콜백·대기 처리를 `PlaybackCallbacks` 로 함께 쓴다.
+- Localization: `AutoLocalizedText`·`AutoLocalizedDropdown` 이 `LocalizedComponentBase` 를 상속하고, TMP 폰트 적용·드롭다운 옵션 채우기를 함께 쓴다. `async void`/UniTaskVoid 를 `AsyncCompat.Forget` 으로 시작하는 메서드로 바꿨다.
+- Reddot: 조상 무효화를 위상 버전으로 O(1) 로 바꿨다. 디버거 창과 레지스트리 미리보기가 트리 하나(`ReddotTree`)를 쓰고, 런타임 트리는 Layout 때만, 검색은 결과를 기억해 다시 걷지 않으며, 플레이 중 다시 그리기는 초당 10 번까지.
+- 성능: MaxRects 배치의 가지치기를 새로 나뉜 사각형만 보게 하고(결과 동일), 타임라인 굽기에도 면적 가지치기를 넣고, 굽기마다 프로젝트 검색을 한 번만 하며, 변형 미리보기 캐시를 LRU(약 192MB)로 바꿨다. 사운드·UI 뒤로 가기 이벤트는 호출 목록을 캐시해 알릴 때 할당하지 않는다.
+- 800 줄 넘는 파일을 역할별 partial 파일로 나눴다(Scheduler, SoundManager, CrashReporter, TableGenerator, PatchClient, HotfixInjector, HotfixPatchRewriter, HotfixTargetSelector, AssetLoader, SpriteSheetBaker, SpriteTimelineBaker, SpriteSheetVariantBaker, SpriteAnimationState, SpineAnimator, 스프라이트 에디터 창들, ReddotManager, Localizer, LocalizedFonts, LocalizationTableSync, DesktopWindow). 동작은 바뀌지 않는다.
+- 저장소에 AI 작업 하네스 `Harness~/`(Unity 가 가져오지 않는 폴더)를 두었다: 작업 안내 `GUIDE.md`, 실제 Unity 6000.3 DLL 과 Roslyn(C# 9)으로 모든 asmdef 를 7 가지 구성(에디터/플레이어, 선택 패키지 있음·없음, UniTask 없음)에서 컴파일하고 NUnit 테스트를 도는 `build.py`·`check.sh`.
+
+### Removed (호환성이 깨지는 변경과 옮길 곳)
+- `IUIButton` → `IUI` 를 구현하고 버튼 콜백은 직접 등록. `UniRange<T>` → 직접 만든 구조체나 `(T start, T end)`.
+- `Factory<T>.IsExist(id)` → `CanCreate(id)`(등록 여부만 보려면 새 `IsRegistered(id)`). `Factory<T>.GetIDs(Type)`, `DuplicateCheck()` → `ResetToDefault` 가 null·빈·중복 ID 를 이미 알린다.
+- `LogLevel` 이 internal 이 됐다.
+- `IUniObservableCollection<T>.ItemReplaced` → `IUniObservableList<T>`(UniObservableList) 나 구체 타입의 이벤트. UniObservableQueue·Stack·HashSet 은 `UniObservableCollectionBase<T>` 를 상속한다(공개 멤버·저장 데이터 그대로).
+- `Cocoa.Lib.Patch.PatchHash` → `Cocoa.Lib.Util.HashUtil`(`ToHex`·`HexEquals`·`Sha256Hex`). `PatchFiles.WriteAtomic`·`ReadOrNull`·`RunBackground`·`TryDelete`·`TryDeleteDirectory` → `AtomicFile.TryWriteAllBytes`·`ReadAllBytesOrNull`·`TryDelete`·`TryDeleteDirectory`, `BackgroundWork.Run`.
+- `PatchStateStore` 가 internal 이 됐고 `Accept(manifest, utcNow)` 는 지웠다. `PatchCacheSlots.ReadActive` → `PatchSlotVerifier.ReadVerified`. `PatchCacheSlots.HasPrevious`, `HotfixLinkXml.CountPreservedEntries` 는 internal(테스트 전용이었음).
+- `AssetGroupManager.LoadSprite`·`LoadTexture`·`LoadSpriteAtlas`·`LoadMaterial`·`LoadFont`·`LoadAudioClip`·`LoadAnimationClip`·`LoadTextAsset`·`LoadPrefab` → 같은 인자로 `Load<T>`(LoadPrefab 은 `Load<GameObject>`).
+- AdManager 가 0.9.x·0.10.x 의 옛 광고 대기 시간 기록을 옮기지 않는다. 그 버전에서 바로 올리면 배치별 대기 시간이 한 번 초기화된다. 옛 키를 지우려면 `new PlayerPrefsSaveStorage(PlayerPrefsSaveStorage.DefaultKeyPrefix).Delete("cocoalib_ads_cooldown")`.
+- `SpritePlayResult`·`SpinePlayResult` → `Cocoa.Lib.Common.AnimationEndReason`(이름·값 같음). `SpriteAnimHandle.OnEnd`·`SpineHandle.OnEnd` 는 `Action<AnimationEndReason>`, 두 `WaitAsync` 는 `AnimationEndReason` 을 돌려준다.
+- `SpriteSheetVariantBaker.IsVariantPage` → `SpriteSheetBaker.IsGeneratedPage`. `GifDecoder.Decode(byte[])`·`GifFrame.Rgba`·`GifImage.GetPixels32` → `GifDecoder.Decode(data, onFrame)` 와 `GifDecoder.ToColor32BottomUp`. `SpriteSheetVariantAsset.SetOwnedOutput` 은 `IEnumerable<string>` 을 받는다.
+- 안에서만 쓰던 공개 멤버를 좁혔다: `SpriteSheetCreator.IsImagePath`·`CreateImageSource`·`ApplyPixelArtPreset`·`CreateDefaultClips`, `SpriteColorSwap.Glob`·`TryMapColor`, `SpriteSheetSourceRules.ToSpriteName`, `SpriteSceneCreator.IsPixelArt` 는 private, `SpriteAnimationState.MoveLoopStop`·`FoldSwapTime` 은 internal. `SpriteSheetBaker.DescribeSource` 는 `ISpriteSheetSourceFields` 를 받는다(호출 코드는 그대로 컴파일, 바이너리 시그니처만 바뀜).
+- 에디터: `TableJson` → `EditorJson`, `SpriteSheetCreator.EnsureFolder` → `EditorAssetPaths.EnsureFolder`, `SpriteSheetSourceRules.NormalizePath` → `EditorAssetPaths.Resolve`, `SoundEditorTools.NormalizePath`·`GetParentFolder` → `EditorAssetPaths.Normalize`·`GetParent`, `SpriteEditorGui.ToIdentifier` → `CodeGenUtility.ToPascalIdentifier`.
+- `ReddotManager` 의 int ID 오버로드(`Key`·`On`·`Off`·`SetCount`·`GetCount`·`IsOn`) → 다시 컴파일만 하면 long 오버로드로 묶이고 키 문자열도 같다. `ReddotAction.SetId(long)` 이 생겨 `SetId('c')` 처럼 char 를 넘기면 키가 `X#c` 가 아니라 `X#99` 가 된다(문자 ID 는 문자열로 넘길 것). `ReddotBadge.SetId(int)` 는 UnityEvent 연결 때문에 남겼다.
+- `LocalizedFonts.GetGroup()` → `LocalizedFonts.Current`. `AutoLocalizedText`·`AutoLocalizedDropdown` 의 기반 클래스가 `LocalizedComponentBase` 로 바뀌었다(소스·프리팹 영향 없음).
+- Desktop: 쓰이지 않던 네이티브 선언·상수, `DesktopMessageThread.IsRunning`, `DesktopTray.CreateDetachedItem`·`SimulateCommand`·`SimulateLeftClick` 를 지웠다.
+
+### Fixed
+- `RemoteConfig.Changed`·`PatchKillSwitch.Changed`, SoundManager·UIBackHelper·Desktop 이벤트: 구독자 하나가 예외를 던지면 뒤 구독자가 알림을 못 받던 문제(킬 스위치를 놓칠 수 있었음).
+- `HotfixBootGuard` 가 끊긴 쓰기로 남은 `.tmp` 를 복구하지 않아 실패 횟수와 꺼진 패치 목록을 잃던 문제.
+- CrashReporter 가 report.json 을 그 자리에서 다시 써 도중에 꺼지면 보고서가 깨지던 문제(원자적 쓰기, 깨진 임시 파일은 시도 횟수 0 으로 처리).
+- 스프라이트 시트 굽기의 픽셀 해시가 `unchecked` 가 아니라 checked 연산 프로젝트에서 `OverflowException` 이 나던 문제와, 한 장에 아무것도 들어가지 않을 때 배치가 끝나지 않던 문제. 추가 원본의 "파일 없음" 판정이 굽기가 받아들이는 기준과 같아졌다.
+- Spine `WaitAsync` 가 취소될 수 없는 토큰에도 취소를 걸던 문제.
+- 생성기(레드닷·스프라이트 애니메이션 상수)가 내용이 같아도 파일을 다시 써 재컴파일을 일으키던 문제, 레드닷 키에 줄바꿈·탭이 있으면 생성 파일이 컴파일되지 않던 문제.
+- SoundManager 가 채널 열거형에 빈 값이 생기면 배열 밖을 읽던 문제(`EnumIndex.SlotCount`).
+- `ReddotAction.SetId` 가 같은 값의 int·long 을 바뀐 것으로 보아 Enable 트리거가 두 번 돌던 문제.
+- Google 시트 응답이 깨졌을 때 잘린 데이터로 테이블을 만들던 문제(이제 "JSON 파싱 실패" 로 알림, 빈 응답도 실패).
+
 
 ## [0.12.1] - 2026-12-18
 
