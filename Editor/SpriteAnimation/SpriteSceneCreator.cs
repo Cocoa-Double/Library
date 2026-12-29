@@ -195,7 +195,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         }
 
         /// <summary>도트 시트인지. 굽기 설정의 도트가 켜졌거나 Point 필터면 그렇게 봅니다.</summary>
-        public static bool IsPixelArt(SpriteSheetAsset sheet)
+        private static bool IsPixelArt(SpriteSheetAsset sheet)
         {
             return sheet != null && (sheet.BakeSettings.pixelArt || sheet.BakeSettings.filterMode == FilterMode.Point);
         }

@@ -158,7 +158,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         #region Public API - Detect
 
         /// <summary>Unity 가 텍스처로 읽는 이미지(GIF 제외)인지.</summary>
-        public static bool IsImagePath(string path)
+        private static bool IsImagePath(string path)
         {
             return !string.IsNullOrEmpty(path) && ImageExtensions.Contains(Path.GetExtension(path));
         }
@@ -435,7 +435,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         }
 
         /// <summary>GIF·이미지 원본 항목 하나를 기본값으로 만듭니다. 애니메이션 이름은 파일 이름이며 used 와 겹치면 번호를 붙입니다.</summary>
-        public static SpriteSheetImageSource CreateImageSource(string path, ICollection<string> used)
+        private static SpriteSheetImageSource CreateImageSource(string path, ICollection<string> used)
         {
             string clipName = SpriteEditorGui.MakeUnique(Path.GetFileNameWithoutExtension(path), used);
             used.Add(clipName);
@@ -506,7 +506,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         #region Public API - Create
 
         /// <summary>도트(픽셀 아트) 기본값을 켜거나 끕니다. 켜면 Point 필터, 투명 가장자리 자르기, 여백 2, 늘리기 1(압축 없음은 새 텍스처를 만들 때 정함), 끄면 Bilinear 로 돌립니다.</summary>
-        public static void ApplyPixelArtPreset(SpriteSheetBakeSettings settings, bool pixelArt)
+        private static void ApplyPixelArtPreset(SpriteSheetBakeSettings settings, bool pixelArt)
         {
             settings.pixelArt = pixelArt;
             settings.filterMode = pixelArt ? FilterMode.Point : FilterMode.Bilinear;
@@ -811,13 +811,13 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// 이름 끝의 숫자를 뗀 앞부분이 같은 프레임끼리 애니메이션으로 묶습니다(run_01, run_02 → run). 두 장 이상인 묶음만 만들고,
         /// 그런 묶음이 없으면 모든 프레임으로 시트 이름의 애니메이션 하나를 만듭니다. 이미 같은 이름의 애니메이션이 있으면 건너뜁니다. 만든 수를 돌려줍니다.
         /// </summary>
-        public static int CreateDefaultClips(SpriteSheetAsset sheet)
+        private static int CreateDefaultClips(SpriteSheetAsset sheet)
         {
             return CreateDefaultClips(sheet, 0f, true);
         }
 
         /// <summary>CreateDefaultClips 와 같고, 만든 애니메이션의 FPS(0 이하면 시트 기본값)와 반복을 정합니다.</summary>
-        public static int CreateDefaultClips(SpriteSheetAsset sheet, float fps, bool loop)
+        private static int CreateDefaultClips(SpriteSheetAsset sheet, float fps, bool loop)
         {
             Dictionary<string, List<string>> groups = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             List<string> order = new List<string>();

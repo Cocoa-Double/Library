@@ -112,7 +112,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         #region Private Helpers
 
         /// <summary>스프라이트 하위 에셋 이름(프레임 이름의 '/' 를 '.' 로 바꾼 것).</summary>
-        public static string ToSpriteName(string frameName)
+        private static string ToSpriteName(string frameName)
         {
             return frameName?.Replace('/', '.');
         }

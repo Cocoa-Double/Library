@@ -389,7 +389,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// 그 시각에 시작되는 칸의 이벤트를 output 에 더합니다. 반올림으로 시작 시각이 같아진 칸들은 모두 넣습니다.
         /// 시작 시각이 길이와 같아진 마지막 칸(길이 0)의 이벤트는 그 바퀴가 끝나는 순간(반복이면 다음 바퀴 0 ms 앞, 아니면 끝)에 넣습니다. 블록 시작 순간에는 넣지 않습니다.
         /// </summary>
-        public static void AppendClipEvents(SpriteTimelineBlock block, ClipSchedule schedule, int timeMs, List<SpriteEventKey> output)
+        private static void AppendClipEvents(SpriteTimelineBlock block, ClipSchedule schedule, int timeMs, List<SpriteEventKey> output)
         {
             long local = GetLocalTime(block, timeMs);
             int length = schedule.LengthMs;
@@ -469,7 +469,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         }
 
         /// <summary>그 시각에 레이어에서 보이는 블록 번호. 겹치면 목록에서 뒤의 블록입니다. 없으면 -1.</summary>
-        public static int FindActiveBlock(SpriteTimelineLayer layer, int timeMs)
+        private static int FindActiveBlock(SpriteTimelineLayer layer, int timeMs)
         {
             if (layer?.blocks == null)
             {
@@ -517,7 +517,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         }
 
         /// <summary>초를 밀리초로 바꿔 반올림합니다(가운데 값은 짝수 쪽).</summary>
-        public static int SecondsToMs(double seconds)
+        private static int SecondsToMs(double seconds)
         {
             return RoundToInt(seconds * 1000d);
         }
@@ -529,14 +529,14 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         }
 
         /// <summary>스프라이트 피벗(픽셀)을 반올림한 값.</summary>
-        public static Vector2Int RoundPivot(Sprite sprite)
+        private static Vector2Int RoundPivot(Sprite sprite)
         {
             Vector2 pivot = sprite.pivot;
             return new Vector2Int(RoundToInt(pivot.x), RoundToInt(pivot.y));
         }
 
         /// <summary>반올림 floor(v + 0.5). 가운데 값은 늘 + 쪽으로 가 −0.5 와 +0.5 가 같은 방향으로 맞춰집니다. 기준점 맞춤 거리에 씁니다.</summary>
-        public static int RoundHalfUp(double value)
+        private static int RoundHalfUp(double value)
         {
             return (int)Math.Floor(value + 0.5d);
         }

@@ -100,6 +100,9 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             public readonly List<string> Warnings = new List<string>();
             public bool SourceLoop;
             public long PixelCount;
+
+            //== 오래 쓰지 않은 순서 목록(SourceCacheOrder)에서의 자리. 찾을 때마다 목록을 훑지 않고 바로 옮깁니다.
+            public LinkedListNode<string> OrderNode;
         }
 
         //== 굽기 설정 요약에 쓰는 예전 설정 칸. 필드 이름, 형식, 순서가 예전 SpriteSheetBakeSettings 와 같아야 JsonUtility 결과가 글자까지 같습니다.
@@ -1011,8 +1014,8 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             //== 최근에 쓴 것을 뒤로 옮겨 오래 쓰지 않은 것부터 버리게 합니다.
-            SourceCacheOrder.Remove(key);
-            SourceCacheOrder.AddLast(key);
+            SourceCacheOrder.Remove(read.OrderNode);
+            SourceCacheOrder.AddLast(read.OrderNode);
             return true;
         }
 
@@ -1032,7 +1035,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             SourceCache.Add(key, read);
-            SourceCacheOrder.AddLast(key);
+            read.OrderNode = SourceCacheOrder.AddLast(key);
             _sourceCachePixels += read.PixelCount;
         }
 
@@ -1319,7 +1322,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         }
 
         //== "이름_00". 100 장이 넘으면 자릿수를 늘려 이름 순서가 재생 순서와 같게 합니다.
-        internal static string MakeIndexedName(string baseName, int index, int count)
+        private static string MakeIndexedName(string baseName, int index, int count)
         {
             int digits = Mathf.Max(2, (Mathf.Max(1, count) - 1).ToString().Length);
             return (string.IsNullOrEmpty(baseName) ? "frame" : baseName) + "_" + index.ToString().PadLeft(digits, '0');
@@ -1657,7 +1660,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// 시트가 여러 원본·Multipack 으로 구운 적이 있거나(원본별 프레임 수·Multipack 기록, 추가 원본 항목), 같은 이름의 .json 이 옆에 있거나,
         /// 시트 설정의 어떤 JSON(첫 원본, 추가 원본, Multipack)과 같은 폴더에 있으면 그렇습니다.
         /// </summary>
-        internal static bool IsUserTexture(SpriteSheetAsset sheet, string path)
+        private static bool IsUserTexture(SpriteSheetAsset sheet, string path)
         {
             if (string.IsNullOrEmpty(path))
             {
@@ -1691,7 +1694,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         /// 시트 페이지 목록에서 표시 없는 사용자 텍스처(IsUserTexture)를 뺍니다. 파일은 건드리지 않습니다.
         /// 텍스처를 굽는 한 원본 경로(폴더·파일·GIF·격자)에 들어갈 때 불러, 여러 원본·Multipack 으로 가져왔던 JSON 텍스처를 덮어쓰거나 지우지 않게 합니다.
         /// </summary>
-        internal static void RemoveUserTexturesFromPages(SpriteSheetAsset sheet)
+        private static void RemoveUserTexturesFromPages(SpriteSheetAsset sheet)
         {
             for (int i = sheet.Pages.Count - 1; i >= 0; i--)
             {
@@ -1764,14 +1767,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private static void UpdateFrames(SpriteSheetAsset sheet, List<Unique> uniques, Report report)
         {
             List<SpriteFrame> external = TakeExternalFrames(sheet);
-            Dictionary<string, SpriteFrame> previous = new Dictionary<string, SpriteFrame>(StringComparer.Ordinal);
-            foreach (SpriteFrame frame in sheet.Frames)
-            {
-                if (frame != null && !string.IsNullOrEmpty(frame.name) && !previous.ContainsKey(frame.name) && !external.Contains(frame))
-                {
-                    previous.Add(frame.name, frame);
-                }
-            }
+            Dictionary<string, SpriteFrame> previous = CollectPreviousFrames(sheet, external);
 
             Dictionary<string, Sprite> spriteByName = new Dictionary<string, Sprite>(StringComparer.Ordinal);
             List<string> names = new List<string>();
@@ -1832,11 +1828,27 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             return external;
         }
 
+        /// <summary>다시 만들기 전 프레임을 이름으로 모읍니다(같은 이름이면 앞의 것, 바깥 프레임 제외). 같은 이름의 새 프레임이 기준점을 이어받는 데 씁니다.</summary>
+        internal static Dictionary<string, SpriteFrame> CollectPreviousFrames(SpriteSheetAsset sheet, List<SpriteFrame> external)
+        {
+            HashSet<SpriteFrame> externalSet = new HashSet<SpriteFrame>(external);
+            Dictionary<string, SpriteFrame> previous = new Dictionary<string, SpriteFrame>(StringComparer.Ordinal);
+            foreach (SpriteFrame frame in sheet.Frames)
+            {
+                if (frame != null && !string.IsNullOrEmpty(frame.name) && !previous.ContainsKey(frame.name) && !externalSet.Contains(frame))
+                {
+                    previous.Add(frame.name, frame);
+                }
+            }
+
+            return previous;
+        }
+
         /// <summary>
         /// 이 시트의 원본에서 나온 스프라이트인지. 시트 에셋의 하위 에셋이면 그렇고, 이미 나눈 텍스처를 쓰는 시트는 그 원본 텍스처의 스프라이트도 그렇습니다.
         /// 그 밖의 에셋(타임라인 에셋 등)에 든 스프라이트는 바깥 프레임입니다(폴더·JSON·이미지 시트는 예전과 같음).
         /// </summary>
-        internal static bool IsPrimarySprite(SpriteSheetAsset sheet, Sprite sprite)
+        private static bool IsPrimarySprite(SpriteSheetAsset sheet, Sprite sprite)
         {
             string spritePath = AssetDatabase.GetAssetPath(sprite);
             if (string.IsNullOrEmpty(spritePath) || spritePath == AssetDatabase.GetAssetPath(sheet))
@@ -1906,14 +1918,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             List<SpriteFrame> external = TakeExternalFrames(sheet);
-            Dictionary<string, SpriteFrame> previous = new Dictionary<string, SpriteFrame>(StringComparer.Ordinal);
-            foreach (SpriteFrame frame in sheet.Frames)
-            {
-                if (frame != null && !string.IsNullOrEmpty(frame.name) && !previous.ContainsKey(frame.name) && !external.Contains(frame))
-                {
-                    previous.Add(frame.name, frame);
-                }
-            }
+            Dictionary<string, SpriteFrame> previous = CollectPreviousFrames(sheet, external);
 
             List<SpriteFrame> frames = new List<SpriteFrame>(sprites.Count);
             HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);

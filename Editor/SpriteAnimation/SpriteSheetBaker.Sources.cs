@@ -748,14 +748,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         private static void UpdateSourceFrames(SpriteSheetAsset sheet, List<SourceView> views, List<Unique> uniques, Dictionary<string, Sprite> jsonSprites, Report report)
         {
             List<SpriteFrame> external = TakeExternalFrames(sheet);
-            Dictionary<string, SpriteFrame> previous = new Dictionary<string, SpriteFrame>(StringComparer.Ordinal);
-            foreach (SpriteFrame frame in sheet.Frames)
-            {
-                if (frame != null && !string.IsNullOrEmpty(frame.name) && !previous.ContainsKey(frame.name) && !external.Contains(frame))
-                {
-                    previous.Add(frame.name, frame);
-                }
-            }
+            Dictionary<string, SpriteFrame> previous = CollectPreviousFrames(sheet, external);
 
             Dictionary<string, Sprite> packedSprites = new Dictionary<string, Sprite>(StringComparer.Ordinal);
             foreach (Unique unique in uniques)

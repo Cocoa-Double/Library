@@ -532,7 +532,7 @@ namespace Cocoa.Lib.SpriteAnimation
         /// 반복 재생의 넘어갈 시각(바퀴 경계 k × 길이 + delay)을 새 길이로 옮기는 규칙입니다. 바퀴 번호 k 는 유지하고, 결과가 지금 시각보다 이르면 지금 시각으로 둡니다(다음 Update 에서 넘어감).
         /// 이미 바퀴가 끝나 delay 를 기다리는 중에 바꿔도 한 바퀴 더 돌지 않습니다.
         /// </summary>
-        public static double MoveLoopStop(double stopAt, double oldDuration, double oldDelay, double newDuration, double newDelay, double time)
+        internal static double MoveLoopStop(double stopAt, double oldDuration, double oldDelay, double newDuration, double newDelay, double time)
         {
             if (!(oldDuration > 0d) || !(newDuration > 0d) || double.IsInfinity(stopAt))
             {
@@ -548,7 +548,7 @@ namespace Cocoa.Lib.SpriteAnimation
         /// 반복이면 지금까지 돈 바퀴 수는 유지하고 바퀴 안 위치를 새 길이로 나눈 나머지로 접습니다(바퀴 수를 지켜야 OnLoop 와 큐 전환 시각이 어긋나지 않음).
         /// 반복이 아니면 새 길이로 자릅니다(넘었으면 다음 Update 에서 끝남).
         /// </summary>
-        public static double FoldSwapTime(double time, double oldDuration, double newDuration, bool loop)
+        internal static double FoldSwapTime(double time, double oldDuration, double newDuration, bool loop)
         {
             if (!(time > 0d) || double.IsInfinity(time) || !(newDuration > 0d))
             {

@@ -355,7 +355,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         }
 
         /// <summary>굽기 결과를 화면에 보일 글로 만듭니다.</summary>
-        public static string FormatReport(SpriteSheetBaker.Report report, out MessageType type)
+        private static string FormatReport(SpriteSheetBaker.Report report, out MessageType type)
         {
             if (!report.Success)
             {

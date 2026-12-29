@@ -24,20 +24,11 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         {
             get { return LoopCount == 0; }
         }
-
-        /// <summary>프레임을 Unity 텍스처 순서(아래 줄부터)의 Color32 배열로 바꿉니다.</summary>
-        public Color32[] GetPixels32(int frameIndex)
-        {
-            return GifDecoder.ToColor32BottomUp(Frames[frameIndex].Rgba, Width, Height);
-        }
     }
 
-    /// <summary>합성이 끝난 GIF 프레임 하나입니다.</summary>
+    /// <summary>GIF 프레임 하나의 정보입니다. 합성한 픽셀은 GifDecoder.Decode 의 콜백으로 받습니다.</summary>
     public sealed class GifFrame
     {
-        /// <summary>논리 화면 전체의 RGBA 픽셀. 위 줄부터, 픽셀마다 R, G, B, A 4 바이트입니다.</summary>
-        public byte[] Rgba;
-
         /// <summary>보여 줄 시간(ms). 파일의 값이 20 ms 보다 짧으면(0, 10 ms 포함) 브라우저처럼 100 ms 입니다.</summary>
         public int DelayMs;
 
@@ -211,31 +202,25 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             return rawDelay * 10 < MinDelayMs;
         }
 
-        /// <summary>GIF 파일 내용을 풉니다. GIF 가 아니거나 프레임이 하나도 없으면 FormatException 을 던집니다.</summary>
-        public static GifImage Decode(byte[] data)
-        {
-            return Parse(data, true, true, null);
-        }
-
         /// <summary>
-        /// GIF 를 프레임마다 풀어 onFrame 에 넘깁니다. 넘기는 rgba 는 합성 중인 화면 그 자체(위 줄부터 RGBA)라 콜백 안에서만 쓸 수 있고, 돌려주는 프레임의 Rgba 는 null 입니다.
-        /// 모든 프레임을 한꺼번에 들고 있지 않아 큰 GIF 의 메모리가 적게 듭니다. 결과 그림은 Decode 와 같습니다.
+        /// GIF 를 프레임마다 풀어 onFrame 에 넘깁니다. 넘기는 rgba 는 합성 중인 화면 그 자체(위 줄부터, 픽셀마다 R, G, B, A 4 바이트)라 콜백 안에서만 쓸 수 있습니다.
+        /// 모든 프레임을 한꺼번에 들고 있지 않아 큰 GIF 의 메모리가 적게 듭니다. GIF 가 아니거나 프레임이 하나도 없으면 FormatException 을 던집니다.
         /// </summary>
         public static GifImage Decode(byte[] data, Action<GifImage, GifFrame, byte[]> onFrame)
         {
-            return Parse(data, true, false, onFrame);
+            return Parse(data, true, onFrame);
         }
 
         /// <summary>
-        /// 크기, 프레임 수, 지연, 처리 방법, 반복만 읽습니다(이미지 데이터는 건너뛰어 풀지 않음). 프레임의 Rgba 는 null 이고 프레임 수와 값은 Decode 와 같습니다.
+        /// 크기, 프레임 수, 지연, 처리 방법, 반복만 읽습니다(이미지 데이터는 건너뛰어 풀지 않음). 프레임 수와 값은 Decode 와 같습니다.
         /// </summary>
         public static GifImage ReadInfo(byte[] data)
         {
-            return Parse(data, false, false, null);
+            return Parse(data, false, null);
         }
 
-        //== decodePixels 가 false 면 이미지 데이터를 건너뜁니다. keepPixels 면 프레임마다 화면을 복사해 Rgba 에 남기고, onFrame 이 있으면 프레임마다 지금 화면을 넘깁니다.
-        private static GifImage Parse(byte[] data, bool decodePixels, bool keepPixels, Action<GifImage, GifFrame, byte[]> onFrame)
+        //== decodePixels 가 false 면 이미지 데이터를 건너뜁니다. onFrame 이 있으면 프레임마다 지금 화면을 넘깁니다.
+        private static GifImage Parse(byte[] data, bool decodePixels, Action<GifImage, GifFrame, byte[]> onFrame)
         {
             if (data == null || data.Length < 13 || data[0] != 'G' || data[1] != 'I' || data[2] != 'F')
             {
@@ -379,7 +364,6 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
 
                     GifFrame frame = new GifFrame
                     {
-                        Rgba = keepPixels ? (byte[])canvas.Clone() : null,
                         RawDelay = delay,
                         DelayMs = delay * 10 >= MinDelayMs ? delay * 10 : DefaultDelayMs,
                         Disposal = disposal,

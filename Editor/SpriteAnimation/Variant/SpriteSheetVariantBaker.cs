@@ -513,6 +513,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         internal static void ClearPreviewCache()
         {
             PreviewCache.Clear();
+            _previewCachePixels = 0;
         }
 
         /// <summary>원본에서 옮길 프레임. 이름이 없는 프레임과, 설정에 따라 타임라인 결과 프레임을 뺍니다. timelineOwners 가 null 이면 타임라인 결과도 옮깁니다.</summary>
@@ -898,7 +899,10 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         }
 
         //== 미리보기용. 같은 텍스처를 계속 읽지 않도록 의존 해시가 같으면 지난 결과를 씁니다.
+        //== 들고 있는 픽셀이 PreviewCacheMaxPixels(Color32 4 바이트, 약 64 MB)를 넘게 되면 비우고 다시 쌓습니다.
         private static readonly Dictionary<string, KeyValuePair<Hash128, TexturePixels>> PreviewCache = new Dictionary<string, KeyValuePair<Hash128, TexturePixels>>(StringComparer.Ordinal);
+        private const long PreviewCacheMaxPixels = 16L * 1024 * 1024;
+        private static long _previewCachePixels;
 
         private static TexturePixels ReadPreviewTexture(string path, Texture2D texture)
         {
@@ -915,7 +919,18 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
             }
 
             TexturePixels result = new TexturePixels { Pixels = pixels, Width = width, Height = height };
+            if (PreviewCache.TryGetValue(path, out KeyValuePair<Hash128, TexturePixels> stale))
+            {
+                _previewCachePixels -= stale.Value.Pixels.Length;
+            }
+
+            if (_previewCachePixels + pixels.Length > PreviewCacheMaxPixels)
+            {
+                ClearPreviewCache();
+            }
+
             PreviewCache[path] = new KeyValuePair<Hash128, TexturePixels>(hash, result);
+            _previewCachePixels += pixels.Length;
             return result;
         }
 

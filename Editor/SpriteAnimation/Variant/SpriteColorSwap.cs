@@ -65,7 +65,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         }
 
         /// <summary>* (아무 글자 여러 개), ? (한 글자) 를 쓰는 이름 패턴 비교.</summary>
-        public static bool Glob(string pattern, string text)
+        private static bool Glob(string pattern, string text)
         {
             int p = 0;
             int t = 0;
@@ -180,7 +180,7 @@ namespace Cocoa.Lib.Editor.SpriteAnimation
         }
 
         /// <summary>규칙의 대응표에서 처음 맞는 줄의 to 색. 맞는 줄이 없으면 false.</summary>
-        public static bool TryMapColor(SpriteColorSwapRule rule, Color32 color, out Color32 mapped)
+        private static bool TryMapColor(SpriteColorSwapRule rule, Color32 color, out Color32 mapped)
         {
             mapped = color;
             if (rule?.colors == null)
