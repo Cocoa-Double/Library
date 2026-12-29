@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
 
+using Cocoa.Lib.Util;
+
 namespace Cocoa.Lib.Patch
 {
     /// <summary>매니페스트 검증에 쓰는 이 기기의 기준 값입니다.</summary>
@@ -246,7 +248,7 @@ namespace Cocoa.Lib.Patch
 
             //== 같은 sequence 는 마지막으로 받아들인 매니페스트 그 자체일 때만 다시 받습니다. 같은 번호로 다른 내용을 서명했다면(도구 실수) 둘 중 옛 것으로 되돌아가지 못하게 거부합니다.
             if (manifest.sequence == context.LastAcceptedSequence && !string.IsNullOrEmpty(context.LastAcceptedManifestSha256)
-                && !PatchHash.HexEquals(PatchHash.Sha256Hex(manifestBytes), context.LastAcceptedManifestSha256))
+                && !HashUtil.HexEquals(HashUtil.Sha256Hex(manifestBytes), context.LastAcceptedManifestSha256))
             {
                 return Fail(PatchStatus.OldSequence, manifest, $"sequence {manifest.sequence} 는 마지막으로 받은 매니페스트와 번호가 같지만 내용이 다릅니다. 서버는 내용을 바꿀 때마다 sequence 를 올려야 합니다.");
             }
@@ -439,7 +441,7 @@ namespace Cocoa.Lib.Patch
                 return PatchStatus.SizeMismatch;
             }
 
-            return PatchHash.HexEquals(PatchHash.Sha256Hex(data), entry.sha256) ? PatchStatus.Ok : PatchStatus.HashMismatch;
+            return HashUtil.HexEquals(HashUtil.Sha256Hex(data), entry.sha256) ? PatchStatus.Ok : PatchStatus.HashMismatch;
         }
 
         /// <summary>

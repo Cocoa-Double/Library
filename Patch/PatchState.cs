@@ -4,6 +4,8 @@ using System.IO;
 using System.Text;
 using UnityEngine;
 
+using Cocoa.Lib.Util;
+
 namespace Cocoa.Lib.Patch
 {
     /// <summary>마지막으로 받아들인 매니페스트의 요약입니다(state.json).</summary>
@@ -103,7 +105,7 @@ namespace Cocoa.Lib.Patch
             {
                 if (_data == null)
                 {
-                    byte[] bytes = PatchFiles.ReadOrNull(_path);
+                    byte[] bytes = AtomicFile.ReadAllBytesOrNull(_path);
                     _data = bytes != null ? PatchManifestValidator.TryParse<PatchStateData>(PatchManifestValidator.DecodeUtf8(bytes)) : null;
                     _data = _data ?? new PatchStateData();
                     _data.sequences = _data.sequences ?? new List<PatchChannelSequence>();
@@ -171,7 +173,7 @@ namespace Cocoa.Lib.Patch
             }
 
             entry.sequence = sequence;
-            return PatchFiles.WriteAtomic(_path, Encoding.UTF8.GetBytes(JsonUtility.ToJson(Data)));
+            return AtomicFile.TryWriteAllBytes(_path, Encoding.UTF8.GetBytes(JsonUtility.ToJson(Data)));
         }
 
         /// <summary>채널의 마지막으로 받아들인 매니페스트 바이트 SHA-256. 모르면 null.</summary>
@@ -255,7 +257,7 @@ namespace Cocoa.Lib.Patch
 
             entry.sequence = Math.Max(entry.sequence, manifest.sequence);
             data.acceptedAt = PatchVersion.FormatUtc(utcNow);
-            return PatchFiles.WriteAtomic(_path, Encoding.UTF8.GetBytes(JsonUtility.ToJson(data)));
+            return AtomicFile.TryWriteAllBytes(_path, Encoding.UTF8.GetBytes(JsonUtility.ToJson(data)));
         }
 
         /// <summary>채널의 latest 묶음 파일 경로(latest-{채널}.pack, 채널 이름을 파일 이름으로 쓸 수 없으면 latest.pack).</summary>
@@ -268,13 +270,13 @@ namespace Cocoa.Lib.Patch
         /// <summary>받아들인 매니페스트 원본과 서명을 그 채널의 묶음 파일로 남깁니다(한 번에 바꾸므로 중간에 꺼져도 짝이 어긋나지 않음).</summary>
         public bool SaveLatest(string channel, byte[] manifest, byte[] signature)
         {
-            return PatchFiles.WriteAtomic(GetLatestPath(channel), PatchFiles.Pack(manifest, signature));
+            return AtomicFile.TryWriteAllBytes(GetLatestPath(channel), PatchFiles.Pack(manifest, signature));
         }
 
         /// <summary>PatchBootOptions.Channel 의 마지막으로 받아들인 매니페스트를 PatchBootOptions 기준으로 다시 확인해 돌려줍니다. 없거나 확인에 실패하면 null.</summary>
         public PatchManifest ReadVerifiedLatest()
         {
-            if (!PatchFiles.TryUnpack(PatchFiles.ReadOrNull(GetLatestPath(PatchBootOptions.Channel)), out byte[] manifest, out byte[] signature))
+            if (!PatchFiles.TryUnpack(AtomicFile.ReadAllBytesOrNull(GetLatestPath(PatchBootOptions.Channel)), out byte[] manifest, out byte[] signature))
             {
                 return null;
             }

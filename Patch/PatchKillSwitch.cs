@@ -152,18 +152,8 @@ namespace Cocoa.Lib.Patch
                 _remote.disabledFeatures = _remote.disabledFeatures ?? new List<string>();
             }
 
-            Action handler = Changed;
-            if (handler != null)
-            {
-                try
-                {
-                    handler();
-                }
-                catch (Exception e)
-                {
-                    Cocoa.Lib.Util.Log.Error($"[Patch] PatchKillSwitch.Changed 구독자 예외: {e}");
-                }
-            }
+            //== 구독자마다 따로 부릅니다. 한 구독자의 예외가 뒤 구독자에게 킬 스위치가 바뀐 것을 숨기면 안 됩니다.
+            Cocoa.Lib.Util.SafeEvent.Raise(Changed, "[Patch]", "PatchKillSwitch.Changed");
         }
 
         //== 테스트가 상태를 처음으로 되돌립니다.

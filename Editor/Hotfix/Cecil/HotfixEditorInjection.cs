@@ -5,6 +5,8 @@ using UnityEditor;
 using UnityEditor.Compilation;
 using UnityEngine;
 
+using Cocoa.Lib.Util;
+
 namespace Cocoa.Lib.Editor.Hotfix
 {
     /// <summary>
@@ -111,7 +113,7 @@ namespace Cocoa.Lib.Editor.Hotfix
                 else
                 {
                     //== 더 이상 주입되지 않은(또는 지워진) 어셈블리의 옛 기록입니다.
-                    Cocoa.Lib.Patch.PatchFiles.TryDelete(path);
+                    AtomicFile.TryDelete(path);
                 }
             }
 
@@ -259,7 +261,7 @@ namespace Cocoa.Lib.Editor.Hotfix
 
         private static void DeleteMap(string assemblyName)
         {
-            Cocoa.Lib.Patch.PatchFiles.TryDelete(Path.Combine(MapFolder, assemblyName + MapSuffix));
+            AtomicFile.TryDelete(Path.Combine(MapFolder, assemblyName + MapSuffix));
         }
 
         private static bool HasErrors(CompilerMessage[] messages)

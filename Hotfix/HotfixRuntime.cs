@@ -334,7 +334,7 @@ namespace Cocoa.Lib.Hotfix
                 }
 
                 PatchEntry recorded = record.Find(signedMetadata.id);
-                if (recorded == null || !PatchHash.HexEquals(recorded.sha256, signedMetadata.sha256))
+                if (recorded == null || !HashUtil.HexEquals(recorded.sha256, signedMetadata.sha256))
                 {
                     Log.Error($"{LogTag} 패치에 필요한 AOT 메타데이터 '{signedMetadata.id}' 를 받아 두지 않아(크기 초과 등으로 걸러짐) 패치를 올리지 않습니다.");
                     return HotfixBootStatus.LoadFailed;

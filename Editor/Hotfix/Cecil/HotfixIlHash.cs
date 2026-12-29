@@ -7,6 +7,7 @@ using Mono.Cecil;
 using Mono.Cecil.Cil;
 
 using Cocoa.Lib.Hotfix;
+using Cocoa.Lib.Util;
 
 namespace Cocoa.Lib.Editor.Hotfix
 {
@@ -33,7 +34,7 @@ namespace Cocoa.Lib.Editor.Hotfix
         /// <summary>해시 계산 상태를 재사용하는 계산기입니다. 스레드에 안전하지 않습니다.</summary>
         public sealed class Hasher : IDisposable
         {
-            private readonly SHA256 _sha = SHA256.Create() ?? new SHA256Managed();
+            private readonly SHA256 _sha = HashUtil.CreateSha256();
             private readonly StringBuilder _builder = new StringBuilder(4096);
             private readonly Dictionary<MemberReference, string> _names = new Dictionary<MemberReference, string>();
             private readonly Dictionary<Instruction, int> _indices = new Dictionary<Instruction, int>();
@@ -53,7 +54,7 @@ namespace Cocoa.Lib.Editor.Hotfix
             /// <summary>문자열의 SHA-256(소문자 16 진수).</summary>
             public string Hash(string text)
             {
-                return ToHex(_sha.ComputeHash(Encoding.UTF8.GetBytes(text)));
+                return HashUtil.ToHex(_sha.ComputeHash(Encoding.UTF8.GetBytes(text)));
             }
 
             /// <summary>캐시한 멤버 전체 이름.</summary>
@@ -242,10 +243,7 @@ namespace Cocoa.Lib.Editor.Hotfix
         /// <summary>문자열의 SHA-256(소문자 16 진수).</summary>
         public static string Hash(string text)
         {
-            using (SHA256 sha = SHA256.Create() ?? new SHA256Managed())
-            {
-                return ToHex(sha.ComputeHash(Encoding.UTF8.GetBytes(text)));
-            }
+            return HashUtil.Sha256Hex(text);
         }
 
         /// <summary>
@@ -278,17 +276,6 @@ namespace Cocoa.Lib.Editor.Hotfix
         private static bool IsSlotField(FieldReference field)
         {
             return field != null && field.DeclaringType != null && field.DeclaringType.Name == HotfixNames.SlotsType;
-        }
-
-        private static string ToHex(byte[] bytes)
-        {
-            StringBuilder builder = new StringBuilder(bytes.Length * 2);
-            for (int i = 0; i < bytes.Length; i++)
-            {
-                builder.Append(bytes[i].ToString("x2", CultureInfo.InvariantCulture));
-            }
-
-            return builder.ToString();
         }
 
         #endregion

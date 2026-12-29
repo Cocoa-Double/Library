@@ -8,6 +8,7 @@ using Mono.Cecil;
 using UnityEngine;
 
 using Cocoa.Lib.Patch;
+using Cocoa.Lib.Util;
 
 namespace Cocoa.Lib.Editor.Hotfix
 {
@@ -291,7 +292,7 @@ namespace Cocoa.Lib.Editor.Hotfix
 
         internal static string StoreFile(string store, string source, string extension)
         {
-            string sha = PatchHash.Sha256Hex(File.ReadAllBytes(source));
+            string sha = HashUtil.Sha256Hex(File.ReadAllBytes(source));
             string destination = Path.Combine(store, sha + extension);
             if (!File.Exists(destination))
             {
@@ -305,7 +306,7 @@ namespace Cocoa.Lib.Editor.Hotfix
 
         internal static void Restore(string store, string sha, string extension, string destination)
         {
-            if (File.Exists(destination) && PatchHash.Sha256Hex(File.ReadAllBytes(destination)) == sha)
+            if (File.Exists(destination) && HashUtil.HexEquals(HashUtil.Sha256Hex(File.ReadAllBytes(destination)), sha))
             {
                 return;
             }
@@ -322,7 +323,7 @@ namespace Cocoa.Lib.Editor.Hotfix
         private static void WriteText(string path, string text)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path));
-            File.WriteAllText(path, text, new UTF8Encoding(false));
+            File.WriteAllText(path, text, AtomicFile.Utf8NoBom);
         }
 
         #endregion

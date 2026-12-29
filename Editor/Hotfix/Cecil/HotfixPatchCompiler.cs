@@ -7,6 +7,8 @@ using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Compilation;
 
+using Cocoa.Lib.Util;
+
 namespace Cocoa.Lib.Editor.Hotfix
 {
     /// <summary>
@@ -80,7 +82,7 @@ namespace Cocoa.Lib.Editor.Hotfix
             }
 
             string rspPath = Path.ChangeExtension(outputDll, ".rsp");
-            File.WriteAllText(rspPath, rsp.ToString(), new UTF8Encoding(false));
+            File.WriteAllText(rspPath, rsp.ToString(), AtomicFile.Utf8NoBom);
 
             ProcessStartInfo info = new ProcessStartInfo(DotnetPath, Quote(RoslynPath) + " @" + Quote(rspPath))
             {

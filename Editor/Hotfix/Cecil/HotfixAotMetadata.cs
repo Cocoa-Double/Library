@@ -8,6 +8,7 @@ using UnityEngine;
 
 using Cocoa.Lib.Hotfix;
 using Cocoa.Lib.Patch;
+using Cocoa.Lib.Util;
 
 namespace Cocoa.Lib.Editor.Hotfix
 {
@@ -91,7 +92,7 @@ namespace Cocoa.Lib.Editor.Hotfix
                 });
             }
 
-            File.WriteAllText(Path.Combine(buildFolder, HotfixAotMetadataIndex.FileName), JsonUtility.ToJson(index, true), new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(buildFolder, HotfixAotMetadataIndex.FileName), JsonUtility.ToJson(index, true), AtomicFile.Utf8NoBom);
             return index;
         }
 
@@ -219,7 +220,7 @@ namespace Cocoa.Lib.Editor.Hotfix
             }
 
             string outputFolder = Path.Combine(Path.GetDirectoryName(patchDll), PatchFolder);
-            PatchFiles.TryDeleteDirectory(outputFolder);
+            AtomicFile.TryDeleteDirectory(outputFolder);
             long total = 0;
             List<string> sizes = new List<string>();
             foreach (string name in required)
@@ -293,8 +294,8 @@ namespace Cocoa.Lib.Editor.Hotfix
                 return problems;
             }
 
-            string actual = PatchHash.Sha256Hex(data);
-            if (PatchHash.HexEquals(actual, file.sha256))
+            string actual = HashUtil.Sha256Hex(data);
+            if (HashUtil.HexEquals(actual, file.sha256))
             {
                 return problems;
             }
@@ -307,7 +308,7 @@ namespace Cocoa.Lib.Editor.Hotfix
                 return problems;
             }
 
-            if (!PatchHash.HexEquals(actual, PatchHash.Sha256Hex(strip(File.ReadAllBytes(original)))))
+            if (!HashUtil.HexEquals(actual, HashUtil.Sha256Hex(strip(File.ReadAllBytes(original)))))
             {
                 problems.Add($"{assemblyName} 가 기준 빌드의 보관본과도, 그것을 줄인 결과와도 다릅니다.");
             }

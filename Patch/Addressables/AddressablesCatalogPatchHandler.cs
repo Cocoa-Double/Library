@@ -128,7 +128,7 @@ namespace Cocoa.Lib.Patch
                 }
 
                 //== 카탈로그는 클 수 있어 해시 대조를 스레드 풀에서 합니다.
-                byte[] bytes = await PatchFiles.RunBackground(() => PatchSlotVerifier.ReadVerified(slots, Kind, entry));
+                byte[] bytes = await BackgroundWork.Run(() => PatchSlotVerifier.ReadVerified(slots, Kind, entry));
                 if (bytes == null)
                 {
                     Log.Warning($"[Patch] 카탈로그 '{entry.id}' 캐시가 서명된 매니페스트와 다릅니다. 건너뜁니다.");

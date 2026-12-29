@@ -238,7 +238,7 @@ namespace Cocoa.Lib.Patch
 
             PatchManifest manifest = validation.Manifest;
             //== 서명된 원본(latest)을 먼저 쓰고 state 를 나중에 씁니다. 중간에 꺼져도 state 가 latest 보다 앞서지 않습니다.
-            if (!_state.SaveLatest(manifest.channel, manifestFetch.Data, signatureFetch.Data) || !_state.Accept(manifest, now, PatchHash.Sha256Hex(manifestFetch.Data)))
+            if (!_state.SaveLatest(manifest.channel, manifestFetch.Data, signatureFetch.Data) || !_state.Accept(manifest, now, HashUtil.Sha256Hex(manifestFetch.Data)))
             {
                 Log.Warning("[Patch] state.json 이나 매니페스트 사본을 쓰지 못했습니다. 이번 실행에서는 계속하지만 다음 부팅에 남지 않을 수 있습니다.");
             }
@@ -325,7 +325,7 @@ namespace Cocoa.Lib.Patch
                 {
                     Keep(keptIdsByKind, entry);
                     PatchEntry active = _slots.ReadActiveRecord(entry.kind).Find(entry.id);
-                    needsDownload = active == null || !PatchHash.HexEquals(active.sha256, entry.sha256) || !_slots.HasBlob(entry.kind, entry)
+                    needsDownload = active == null || !HashUtil.HexEquals(active.sha256, entry.sha256) || !_slots.HasBlob(entry.kind, entry)
                                     || IsUnreadable(_slots.GetBlobPath(entry.kind, entry));
                 }
 
@@ -656,7 +656,7 @@ namespace Cocoa.Lib.Patch
                 string blobPath = _slots.GetBlobPath(kind, entry);
                 if (IsUnreadable(blobPath))
                 {
-                    if (PatchFiles.WriteAtomic(blobPath, fetch.Data))
+                    if (AtomicFile.TryWriteAllBytes(blobPath, fetch.Data))
                     {
                         MarkUnreadable(blobPath, false);
                     }
@@ -685,7 +685,7 @@ namespace Cocoa.Lib.Patch
                 }
 
                 string path = _slots.GetBlobPath(kind, entry);
-                byte[] bytes = PatchFiles.ReadOrNull(path);
+                byte[] bytes = AtomicFile.ReadAllBytesOrNull(path);
                 if (bytes == null)
                 {
                     //== 다음 확인은 이 항목을 다시 받습니다(읽기 실패가 계속돼도 영구 DownloadFailed 가 되지 않게).
@@ -696,7 +696,7 @@ namespace Cocoa.Lib.Patch
                 PatchStatus status = await VerifyBytesAsync(entry, bytes);
                 if (status != PatchStatus.Ok)
                 {
-                    PatchFiles.TryDelete(path);
+                    AtomicFile.TryDelete(path);
                     return new PatchKindResult(kind, status, handler.Timing, $"캐시의 '{entry.id}' 가 매니페스트와 다릅니다. 다음 확인에서 다시 받습니다.");
                 }
 
@@ -734,7 +734,7 @@ namespace Cocoa.Lib.Patch
         {
             if (data != null && data.Length > LargeHashBytes)
             {
-                return await PatchFiles.RunBackground(() => PatchManifestValidator.VerifyFile(entry, data));
+                return await BackgroundWork.Run(() => PatchManifestValidator.VerifyFile(entry, data));
             }
 
             return PatchManifestValidator.VerifyFile(entry, data);

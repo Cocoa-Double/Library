@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 
 using Cocoa.Lib.Patch;
+using Cocoa.Lib.Util;
 
 namespace Cocoa.Lib.Editor.Hotfix
 {
@@ -206,8 +207,8 @@ namespace Cocoa.Lib.Editor.Hotfix
             //== 내용을 쓰기 전에 빈 파일을 만들고 소유자만 읽고 쓰게(600) 바꿉니다. Windows 는 사용자 프로필 폴더의 기본 ACL 을 따릅니다.
             File.WriteAllText(privatePath, string.Empty);
             RestrictToOwner(privatePath);
-            File.WriteAllText(privatePath, pair.PrivateKeyXml, new UTF8Encoding(false));
-            File.WriteAllText(publicPath, UnityEngine.JsonUtility.ToJson(pair.PublicKey, true), new UTF8Encoding(false));
+            File.WriteAllText(privatePath, pair.PrivateKeyXml, AtomicFile.Utf8NoBom);
+            File.WriteAllText(publicPath, UnityEngine.JsonUtility.ToJson(pair.PublicKey, true), AtomicFile.Utf8NoBom);
         }
 
         /// <summary>Unix(macOS·Linux)에서 파일 권한을 600 으로 바꿉니다. 실패하면 false(경고만 남기고 계속).</summary>
@@ -330,7 +331,7 @@ namespace Cocoa.Lib.Editor.Hotfix
                     kind = file.Kind,
                     id = file.Id,
                     url = file.Kind + "/" + manifest.sequence + "/" + file.Id,
-                    sha256 = PatchHash.Sha256Hex(file.Data),
+                    sha256 = HashUtil.Sha256Hex(file.Data),
                     size = file.Data.LongLength,
                     buildId = file.BuildId ?? string.Empty,
                     minAppVersion = file.MinAppVersion ?? string.Empty
@@ -360,7 +361,7 @@ namespace Cocoa.Lib.Editor.Hotfix
 
             CheckExpiry(manifest);
 
-            byte[] manifestBytes = new UTF8Encoding(false).GetBytes(UnityEngine.JsonUtility.ToJson(manifest, true));
+            byte[] manifestBytes = AtomicFile.Utf8NoBom.GetBytes(UnityEngine.JsonUtility.ToJson(manifest, true));
             byte[] signature = Sign(manifestBytes, privateKeyXml);
 
             Directory.CreateDirectory(folder);

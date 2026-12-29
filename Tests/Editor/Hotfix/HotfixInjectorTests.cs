@@ -9,6 +9,7 @@ using NUnit.Framework;
 
 using Cocoa.Lib.Editor.Hotfix;
 using Cocoa.Lib.Hotfix;
+using Cocoa.Lib.Util;
 
 namespace Cocoa.Lib.Editor.Tests
 {
@@ -605,7 +606,7 @@ namespace Cocoa.Lib.Editor.Tests
             }
             finally
             {
-                Cocoa.Lib.Patch.PatchFiles.TryDeleteDirectory(folder);
+                AtomicFile.TryDeleteDirectory(folder);
             }
         }
 
@@ -635,7 +636,7 @@ namespace Cocoa.Lib.Editor.Tests
             }
             finally
             {
-                Cocoa.Lib.Patch.PatchFiles.TryDeleteDirectory(folder);
+                AtomicFile.TryDeleteDirectory(folder);
             }
         }
 
@@ -653,7 +654,7 @@ namespace Cocoa.Lib.Editor.Tests
             }
             finally
             {
-                Cocoa.Lib.Patch.PatchFiles.TryDeleteDirectory(folder);
+                AtomicFile.TryDeleteDirectory(folder);
             }
         }
 
@@ -722,7 +723,7 @@ namespace Cocoa.Lib.Editor.Tests
             }
             finally
             {
-                Cocoa.Lib.Patch.PatchFiles.TryDeleteDirectory(folder);
+                AtomicFile.TryDeleteDirectory(folder);
             }
         }
 

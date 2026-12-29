@@ -8,6 +8,8 @@ using UnityEditor.Build.Reporting;
 using UnityEditor.UnityLinker;
 using UnityEngine;
 
+using Cocoa.Lib.Util;
+
 namespace Cocoa.Lib.Editor.Hotfix
 {
     /// <summary>
@@ -233,7 +235,7 @@ namespace Cocoa.Lib.Editor.Hotfix
             string xml = HotfixLinkXml.Build(_lastResults, HotfixSettings.instance.PreserveMode);
             string path = Path.GetFullPath(Path.Combine("Library", "CocoaHotfix", "link.xml"));
             Directory.CreateDirectory(Path.GetDirectoryName(path));
-            File.WriteAllText(path, xml, new UTF8Encoding(false));
+            File.WriteAllText(path, xml, AtomicFile.Utf8NoBom);
             return path;
         }
 

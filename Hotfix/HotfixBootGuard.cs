@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
-using System.Text;
+
+using Cocoa.Lib.Util;
 
 namespace Cocoa.Lib.Hotfix
 {
@@ -100,12 +100,14 @@ namespace Cocoa.Lib.Hotfix
             State state = new State { Disabled = new List<string>() };
             try
             {
-                if (!File.Exists(path))
+                //== 쓰기(AtomicFile)가 지우고 옮기는 대체 경로에서 끊기면 임시 파일만 남으므로, 다른 상태 파일처럼 임시 파일을 되살려 읽습니다(실패 수·꺼진 목록을 잃지 않게).
+                string text = AtomicFile.ReadAllTextOrNull(path);
+                if (text == null)
                 {
                     return state;
                 }
 
-                string[] lines = File.ReadAllText(path, Encoding.UTF8).Split('\n');
+                string[] lines = text.Split('\n');
                 if (lines.Length < 4 || (lines[1] != "0" && lines[1] != "1")
                     || !int.TryParse(lines[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int failures))
                 {
@@ -133,22 +135,15 @@ namespace Cocoa.Lib.Hotfix
                 state.Failures.ToString(CultureInfo.InvariantCulture),
                 state.Disabled != null ? string.Join(",", state.Disabled) : string.Empty);
 
-            try
+            //== 내용이 같으면 쓰지 않습니다(부팅마다 디스크 쓰기를 줄임). 읽지 못하면(null) 그냥 씁니다.
+            if (AtomicFile.ReadAllTextOrNull(path) == text)
             {
-                //== 내용이 같으면 쓰지 않습니다(부팅마다 디스크 쓰기를 줄임).
-                if (File.Exists(path) && File.ReadAllText(path, Encoding.UTF8) == text)
-                {
-                    return;
-                }
-            }
-            catch (Exception)
-            {
-                //== 읽지 못하면 그냥 씁니다.
+                return;
             }
 
             //== 임시 파일에 쓰고 디스크까지 내린 뒤 원자적으로 바꿉니다. 1 을 쓴 직후 크래시가 나도 다음 실행에서 1 이 보이고, 쓰다 꺼져도 반쯤 쓴 파일이 남지 않습니다.
             //== 쓰지 못해도 패치 적용은 막지 않습니다(이 경우 크래시 롤백이 동작하지 않음).
-            Cocoa.Lib.Patch.PatchFiles.WriteAtomic(path, Encoding.UTF8.GetBytes(text));
+            AtomicFile.TryWriteAllText(path, text);
         }
 
         /// <summary>running 만 바꿉니다(안정, 정상 종료, 백그라운드 전환).</summary>

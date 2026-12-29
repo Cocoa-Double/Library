@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
+using Cocoa.Lib.Util;
+
 namespace Cocoa.Lib.Patch
 {
     /// <summary>패치 종류가 언제 효과를 내는지입니다.</summary>
@@ -120,7 +122,7 @@ namespace Cocoa.Lib.Patch
             {
                 if (Entries[i].id == id)
                 {
-                    byte[] blob = PatchFiles.ReadOrNull(Slots.GetBlobPath(Kind, Entries[i]));
+                    byte[] blob = AtomicFile.ReadAllBytesOrNull(Slots.GetBlobPath(Kind, Entries[i]));
                     return PatchManifestValidator.VerifyFile(Entries[i], blob) == PatchStatus.Ok ? blob : null;
                 }
             }

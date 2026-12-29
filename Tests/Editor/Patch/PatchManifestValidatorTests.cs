@@ -5,6 +5,7 @@ using NUnit.Framework;
 
 using Cocoa.Lib.Editor.Hotfix;
 using Cocoa.Lib.Patch;
+using Cocoa.Lib.Util;
 
 namespace Cocoa.Lib.Editor.Tests
 {
@@ -196,7 +197,7 @@ namespace Cocoa.Lib.Editor.Tests
             //== 같은 sequence 는 마지막으로 받아들인 매니페스트와 바이트가 같을 때만(같은 파일을 다시 받음) 받아들입니다.
             byte[] accepted = PatchTestSupport.ToBytes(PatchTestSupport.CreateManifest(5));
             PatchValidationContext context = PatchTestSupport.CreateContext(5);
-            context.LastAcceptedManifestSha256 = PatchHash.Sha256Hex(accepted);
+            context.LastAcceptedManifestSha256 = HashUtil.Sha256Hex(accepted);
             Assert.AreEqual(PatchStatus.Ok, PatchManifestValidator.Validate(accepted, PatchTestSupport.Sign(accepted, PatchTestSupport.LiveKey), _keys, context).Status);
 
             //== 같은 번호로 내용만 다른 매니페스트(서명 도구가 같은 sequence 를 다시 쓴 경우)는 옛 것으로 되돌아가지 못하게 거부합니다.
@@ -383,7 +384,7 @@ namespace Cocoa.Lib.Editor.Tests
         public void VerifyFile_InterruptedDownload_SizeMismatch()
         {
             byte[] data = PatchTestSupport.Utf8("0123456789");
-            PatchEntry entry = new PatchEntry { size = data.Length, sha256 = PatchHash.Sha256Hex(data) };
+            PatchEntry entry = new PatchEntry { size = data.Length, sha256 = HashUtil.Sha256Hex(data) };
             byte[] truncated = new byte[6];
             System.Array.Copy(data, truncated, 6);
             Assert.AreEqual(PatchStatus.SizeMismatch, PatchManifestValidator.VerifyFile(entry, truncated));
@@ -394,7 +395,7 @@ namespace Cocoa.Lib.Editor.Tests
         public void VerifyFile_SameSizeOtherBytes_HashMismatch()
         {
             byte[] data = PatchTestSupport.Utf8("0123456789");
-            PatchEntry entry = new PatchEntry { size = data.Length, sha256 = PatchHash.Sha256Hex(data) };
+            PatchEntry entry = new PatchEntry { size = data.Length, sha256 = HashUtil.Sha256Hex(data) };
             byte[] other = PatchTestSupport.Utf8("0123456780");
             Assert.AreEqual(PatchStatus.HashMismatch, PatchManifestValidator.VerifyFile(entry, other));
         }
@@ -402,7 +403,7 @@ namespace Cocoa.Lib.Editor.Tests
         [Test]
         public void Sha256Hex_KnownVector()
         {
-            Assert.AreEqual("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", PatchHash.Sha256Hex(PatchTestSupport.Utf8("abc")));
+            Assert.AreEqual("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", HashUtil.Sha256Hex(PatchTestSupport.Utf8("abc")));
         }
 
         [Test]

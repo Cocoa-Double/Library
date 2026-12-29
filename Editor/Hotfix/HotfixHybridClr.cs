@@ -6,6 +6,7 @@ using UnityEditor;
 using UnityEngine;
 
 using Cocoa.Lib.Patch;
+using Cocoa.Lib.Util;
 
 namespace Cocoa.Lib.Editor.Hotfix
 {
@@ -157,7 +158,7 @@ namespace Cocoa.Lib.Editor.Hotfix
         public static void WriteRecord(string path, HotfixBridgeRecord record)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path));
-            File.WriteAllText(path, JsonUtility.ToJson(record, true), new UTF8Encoding(false));
+            File.WriteAllText(path, JsonUtility.ToJson(record, true), AtomicFile.Utf8NoBom);
         }
 
         /// <summary>브리지 기록을 읽습니다. 없거나 깨졌으면 null.</summary>
@@ -224,7 +225,7 @@ namespace Cocoa.Lib.Editor.Hotfix
                 problems.Add("MethodBridge.inc 에 브리지 함수(__N2M_)가 없습니다(빈 파일 — Generate/All 이 끝까지 돌지 않음)");
             }
 
-            if (!string.IsNullOrEmpty(record.methodBridgeSha256) && !PatchHash.HexEquals(record.methodBridgeSha256, PatchHash.Sha256Hex(Encoding.UTF8.GetBytes(text))))
+            if (!string.IsNullOrEmpty(record.methodBridgeSha256) && !HashUtil.HexEquals(record.methodBridgeSha256, HashUtil.Sha256Hex(Encoding.UTF8.GetBytes(text))))
             {
                 problems.Add("MethodBridge.inc 가 Generate/All 직후와 다릅니다(다른 대상으로 MethodBridge 를 다시 만들었을 수 있음)");
             }
@@ -264,7 +265,7 @@ namespace Cocoa.Lib.Editor.Hotfix
                 return false;
             }
 
-            record.methodBridgeSha256 = PatchHash.Sha256Hex(Encoding.UTF8.GetBytes(File.ReadAllText(methodBridgePath)));
+            record.methodBridgeSha256 = HashUtil.Sha256Hex(Encoding.UTF8.GetBytes(File.ReadAllText(methodBridgePath)));
             WriteRecord(recordPath, record);
             message = $"HybridCLR 빌드 준비(Generate All)를 마쳤습니다({record.target}, 슬롯 시그니처 {record.signatures.Count} 개). 코드·설정을 바꾸지 말고 바로 출시 빌드를 하세요.";
             return true;

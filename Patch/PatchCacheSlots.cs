@@ -4,6 +4,8 @@ using System.IO;
 using System.Text;
 using UnityEngine;
 
+using Cocoa.Lib.Util;
+
 namespace Cocoa.Lib.Patch
 {
     /// <summary>슬롯에 무엇이 들어 있는지 적은 기록(slot.json)입니다.</summary>
@@ -172,7 +174,7 @@ namespace Cocoa.Lib.Patch
         public byte[] ReadActive(string kind, string id)
         {
             string path = GetActivePath(kind, id);
-            return path != null ? PatchFiles.ReadOrNull(path) : null;
+            return path != null ? AtomicFile.ReadAllBytesOrNull(path) : null;
         }
 
         /// <summary>항목의 blob 이 이미 있는지.</summary>
@@ -195,7 +197,7 @@ namespace Cocoa.Lib.Patch
         {
             Recover(kind);
             string directory = GetSlotDirectory(kind, ActiveFolder);
-            return PatchFiles.TryUnpack(PatchFiles.ReadOrNull(Path.Combine(directory, ManifestPackFileName)), out manifest, out signature);
+            return PatchFiles.TryUnpack(AtomicFile.ReadAllBytesOrNull(Path.Combine(directory, ManifestPackFileName)), out manifest, out signature);
         }
 
         public bool HasPrevious(string kind)
@@ -212,7 +214,7 @@ namespace Cocoa.Lib.Patch
         {
             Recover(kind);
             string staging = GetSlotDirectory(kind, StagingFolder);
-            if (!PatchFiles.TryDeleteDirectory(staging))
+            if (!AtomicFile.TryDeleteDirectory(staging))
             {
                 return false;
             }
@@ -237,7 +239,7 @@ namespace Cocoa.Lib.Patch
             }
 
             string path = GetBlobPath(kind, entry);
-            return HasBlob(kind, entry) || PatchFiles.WriteAtomic(path, data);
+            return HasBlob(kind, entry) || AtomicFile.TryWriteAllBytes(path, data);
         }
 
         /// <summary>staging 에 매니페스트 원본·서명(한 묶음 파일)과 기록을 씁니다. handler 검증이 끝난 뒤에 부르세요. 기록은 마지막에 씁니다(기록이 있으면 검증까지 마친 staging).</summary>
@@ -249,7 +251,7 @@ namespace Cocoa.Lib.Patch
         /// <summary>staging 을 버리고, 어느 슬롯도 가리키지 않는 blob 을 지웁니다.</summary>
         public void AbortStage(string kind)
         {
-            PatchFiles.TryDeleteDirectory(GetSlotDirectory(kind, StagingFolder));
+            AtomicFile.TryDeleteDirectory(GetSlotDirectory(kind, StagingFolder));
             CollectGarbage(kind);
         }
 
@@ -267,7 +269,7 @@ namespace Cocoa.Lib.Patch
             _activeRecords.Remove(kind);
             try
             {
-                if (!PatchFiles.TryDeleteDirectory(previous))
+                if (!AtomicFile.TryDeleteDirectory(previous))
                 {
                     return false;
                 }
@@ -297,7 +299,7 @@ namespace Cocoa.Lib.Patch
             _activeRecords.Remove(kind);
             try
             {
-                if (!PatchFiles.TryDeleteDirectory(active))
+                if (!AtomicFile.TryDeleteDirectory(active))
                 {
                     return false;
                 }
@@ -340,7 +342,7 @@ namespace Cocoa.Lib.Patch
         public bool Deactivate(string kind)
         {
             _activeRecords.Remove(kind);
-            bool ok = PatchFiles.TryDeleteDirectory(GetSlotDirectory(kind, ActiveFolder)) & PatchFiles.TryDeleteDirectory(GetSlotDirectory(kind, PreviousFolder));
+            bool ok = AtomicFile.TryDeleteDirectory(GetSlotDirectory(kind, ActiveFolder)) & AtomicFile.TryDeleteDirectory(GetSlotDirectory(kind, PreviousFolder));
             CollectGarbage(kind);
             return ok;
         }
@@ -349,7 +351,7 @@ namespace Cocoa.Lib.Patch
         public bool Clear(string kind)
         {
             _activeRecords.Remove(kind);
-            return PatchFiles.TryDeleteDirectory(GetKindDirectory(kind));
+            return AtomicFile.TryDeleteDirectory(GetKindDirectory(kind));
         }
 
         #endregion
@@ -359,12 +361,12 @@ namespace Cocoa.Lib.Patch
         private static bool WriteSlotFiles(string directory, PatchSlotRecord record, byte[] manifest, byte[] signature)
         {
             //== 매니페스트와 서명은 한 파일로 묶어 한 번에 바꿉니다(따로 쓰면 사이에 꺼졌을 때 짝이 어긋나 서명 확인이 실패).
-            if (manifest != null && signature != null && !PatchFiles.WriteAtomic(Path.Combine(directory, ManifestPackFileName), PatchFiles.Pack(manifest, signature)))
+            if (manifest != null && signature != null && !AtomicFile.TryWriteAllBytes(Path.Combine(directory, ManifestPackFileName), PatchFiles.Pack(manifest, signature)))
             {
                 return false;
             }
 
-            return PatchFiles.WriteAtomic(Path.Combine(directory, RecordFileName), Encoding.UTF8.GetBytes(JsonUtility.ToJson(record)));
+            return AtomicFile.TryWriteAllBytes(Path.Combine(directory, RecordFileName), Encoding.UTF8.GetBytes(JsonUtility.ToJson(record)));
         }
 
         //== active·previous·staging 기록이 가리키지 않는 blob 을 지웁니다. 지우지 못한 파일은 다음 정리 때 다시 봅니다.
@@ -401,7 +403,7 @@ namespace Cocoa.Lib.Patch
                 {
                     if (!keep.Contains(Path.GetFileName(file)))
                     {
-                        PatchFiles.TryDelete(file);
+                        AtomicFile.TryDelete(file);
                     }
                 }
             }
@@ -462,7 +464,7 @@ namespace Cocoa.Lib.Patch
 
         private static PatchSlotRecord ReadRecord(string directory)
         {
-            byte[] bytes = PatchFiles.ReadOrNull(Path.Combine(directory, RecordFileName));
+            byte[] bytes = AtomicFile.ReadAllBytesOrNull(Path.Combine(directory, RecordFileName));
             if (bytes == null)
             {
                 return null;
@@ -525,7 +527,7 @@ namespace Cocoa.Lib.Patch
             }
 
             string path = slots.GetBlobPath(kind, signed);
-            byte[] bytes = PatchFiles.ReadOrNull(path);
+            byte[] bytes = AtomicFile.ReadAllBytesOrNull(path);
             if (PatchManifestValidator.VerifyFile(signed, bytes) == PatchStatus.Ok)
             {
                 return bytes;
@@ -534,7 +536,7 @@ namespace Cocoa.Lib.Patch
             //== 손상·변조된 blob 은 지워, 다음 확인에서 needsDownload 가 되어 다시 받게 합니다.
             if (bytes != null)
             {
-                PatchFiles.TryDelete(path);
+                AtomicFile.TryDelete(path);
             }
 
             return null;

@@ -4,6 +4,7 @@ using System.Text;
 using NUnit.Framework;
 
 using Cocoa.Lib.Patch;
+using Cocoa.Lib.Util;
 
 namespace Cocoa.Lib.Editor.Tests
 {
@@ -123,7 +124,7 @@ namespace Cocoa.Lib.Editor.Tests
             //== Commit 의 첫 이름 바꾸기(active → previous)만 하고 꺼진 상황을 만듭니다.
             string active = _slots.GetSlotDirectory(Kind, PatchCacheSlots.ActiveFolder);
             string previous = _slots.GetSlotDirectory(Kind, PatchCacheSlots.PreviousFolder);
-            PatchFiles.TryDeleteDirectory(previous);
+            AtomicFile.TryDeleteDirectory(previous);
             Directory.Move(active, previous);
 
             PatchCacheSlots reopened = new PatchCacheSlots(_root);
@@ -136,7 +137,7 @@ namespace Cocoa.Lib.Editor.Tests
         {
             Commit(1, Entry("a", "one"));
             Commit(2, Entry("a", "two"));
-            PatchFiles.TryDeleteDirectory(_slots.GetSlotDirectory(Kind, PatchCacheSlots.ActiveFolder));
+            AtomicFile.TryDeleteDirectory(_slots.GetSlotDirectory(Kind, PatchCacheSlots.ActiveFolder));
 
             PatchCacheSlots reopened = new PatchCacheSlots(_root);
             Assert.AreEqual("one", Encoding.UTF8.GetString(reopened.ReadActive(Kind, "a")));
@@ -149,7 +150,7 @@ namespace Cocoa.Lib.Editor.Tests
             string[] ids = { "../x", "slot.json", "manifest.sig", "x.tmp", "staging" };
             for (int i = 0; i < ids.Length; i++)
             {
-                PatchEntry entry = new PatchEntry { kind = Kind, id = ids[i], sha256 = PatchHash.Sha256Hex(new byte[1]) };
+                PatchEntry entry = new PatchEntry { kind = Kind, id = ids[i], sha256 = HashUtil.Sha256Hex(new byte[1]) };
                 Assert.IsFalse(_slots.WriteBlob(Kind, entry, new byte[1]), ids[i]);
             }
         }
@@ -183,7 +184,7 @@ namespace Cocoa.Lib.Editor.Tests
         {
             string path = Path.Combine(_root, "file.json");
             File.WriteAllText(path + PatchFiles.TempSuffix, "{}");
-            Assert.AreEqual("{}", Encoding.UTF8.GetString(PatchFiles.ReadOrNull(path)), "원본이 없고 임시 파일만 있으면 원본으로 옮김");
+            Assert.AreEqual("{}", Encoding.UTF8.GetString(AtomicFile.ReadAllBytesOrNull(path)), "원본이 없고 임시 파일만 있으면 원본으로 옮김");
             Assert.IsTrue(File.Exists(path));
             Assert.IsFalse(File.Exists(path + PatchFiles.TempSuffix));
         }
@@ -209,7 +210,7 @@ namespace Cocoa.Lib.Editor.Tests
 
         private static KeyValuePair<PatchEntry, string> Entry(string id, string text)
         {
-            PatchEntry entry = new PatchEntry { kind = Kind, id = id, sha256 = PatchHash.Sha256Hex(PatchTestSupport.Utf8(text)), size = PatchTestSupport.Utf8(text).Length };
+            PatchEntry entry = new PatchEntry { kind = Kind, id = id, sha256 = HashUtil.Sha256Hex(PatchTestSupport.Utf8(text)), size = PatchTestSupport.Utf8(text).Length };
             return new KeyValuePair<PatchEntry, string>(entry, text);
         }
 

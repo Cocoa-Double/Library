@@ -7,6 +7,7 @@ using Mono.Cecil;
 using Mono.Cecil.Cil;
 
 using Cocoa.Lib.Hotfix;
+using Cocoa.Lib.Util;
 
 namespace Cocoa.Lib.Editor.Hotfix
 {
@@ -590,7 +591,7 @@ namespace Cocoa.Lib.Editor.Hotfix
             {
                 if (assembly.MainModule.Resources[i] is EmbeddedResource resource && resource.Name == MapResourceName)
                 {
-                    string json = new UTF8Encoding(false).GetString(resource.GetResourceData());
+                    string json = AtomicFile.Utf8NoBom.GetString(resource.GetResourceData());
                     return UnityEngine.JsonUtility.FromJson<HotfixMapAssembly>(json);
                 }
             }
@@ -715,7 +716,7 @@ namespace Cocoa.Lib.Editor.Hotfix
 
         private static void EmbedMap(AssemblyDefinition assembly, HotfixMapAssembly map)
         {
-            byte[] data = new UTF8Encoding(false).GetBytes(UnityEngine.JsonUtility.ToJson(map));
+            byte[] data = AtomicFile.Utf8NoBom.GetBytes(UnityEngine.JsonUtility.ToJson(map));
             assembly.MainModule.Resources.Add(new EmbeddedResource(MapResourceName, ManifestResourceAttributes.Private, data));
         }
 
@@ -728,7 +729,7 @@ namespace Cocoa.Lib.Editor.Hotfix
             }
 
             Directory.CreateDirectory(directory);
-            string key = Cocoa.Lib.Patch.PatchHash.Sha256Hex(File.ReadAllBytes(injectedPath));
+            string key = HashUtil.Sha256Hex(File.ReadAllBytes(injectedPath));
             File.WriteAllBytes(Path.Combine(directory, key + ".dll"), originalDll);
             if (originalPdb != null)
             {
@@ -744,7 +745,7 @@ namespace Cocoa.Lib.Editor.Hotfix
                 return false;
             }
 
-            string key = Cocoa.Lib.Patch.PatchHash.Sha256Hex(File.ReadAllBytes(injectedPath));
+            string key = HashUtil.Sha256Hex(File.ReadAllBytes(injectedPath));
             string dll = Path.Combine(directory, key + ".dll");
             if (!File.Exists(dll))
             {
@@ -777,7 +778,7 @@ namespace Cocoa.Lib.Editor.Hotfix
             {
                 if (File.GetLastWriteTimeUtc(file) < limit)
                 {
-                    Cocoa.Lib.Patch.PatchFiles.TryDelete(file);
+                    AtomicFile.TryDelete(file);
                 }
             }
         }

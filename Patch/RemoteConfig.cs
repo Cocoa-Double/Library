@@ -379,20 +379,7 @@ namespace Cocoa.Lib.Patch
 
         private static void RaiseChanged()
         {
-            Action handler = Changed;
-            if (handler == null)
-            {
-                return;
-            }
-
-            try
-            {
-                handler();
-            }
-            catch (Exception e)
-            {
-                Cocoa.Lib.Util.Log.Error($"[Patch] RemoteConfig.Changed 구독자 예외: {e}");
-            }
+            Cocoa.Lib.Util.SafeEvent.Raise(Changed, "[Patch]", "RemoteConfig.Changed");
         }
 
         #endregion

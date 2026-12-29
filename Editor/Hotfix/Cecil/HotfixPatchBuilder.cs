@@ -9,6 +9,7 @@ using UnityEngine;
 
 using Cocoa.Lib.Hotfix;
 using Cocoa.Lib.Patch;
+using Cocoa.Lib.Util;
 
 namespace Cocoa.Lib.Editor.Hotfix
 {
@@ -175,7 +176,7 @@ namespace Cocoa.Lib.Editor.Hotfix
 
             string assemblies = Path.GetFullPath("Library/ScriptAssemblies");
             string publicized = Path.GetFullPath(Path.Combine(EditorTestFolder, HotfixBuildFolders.PublicizedFolder));
-            PatchFiles.TryDeleteDirectory(publicized);
+            AtomicFile.TryDeleteDirectory(publicized);
             Dictionary<string, string> overrides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             EnsurePublicized(map, assemblies, publicized, overrides);
             string output = Path.GetFullPath(Path.Combine(EditorTestFolder, HotfixNames.PatchAssemblyName + ".dll"));
@@ -287,7 +288,7 @@ namespace Cocoa.Lib.Editor.Hotfix
                         HotfixInjector.Write(patch, output);
                     }
 
-                    File.WriteAllText(Path.ChangeExtension(output, ".report.txt"), result.ToString() + "\n" + string.Join("\n", result.Patched), new UTF8Encoding(false));
+                    File.WriteAllText(Path.ChangeExtension(output, ".report.txt"), result.ToString() + "\n" + string.Join("\n", result.Patched), AtomicFile.Utf8NoBom);
                     return result;
                 }
             }
@@ -354,7 +355,7 @@ namespace Cocoa.Lib.Editor.Hotfix
             {
                 Debug.Log("[Hotfix] " + summary);
                 result.Warnings.Add(summary);
-                File.AppendAllText(Path.ChangeExtension(output, ".report.txt"), "\n" + summary + "\n", new UTF8Encoding(false));
+                File.AppendAllText(Path.ChangeExtension(output, ".report.txt"), "\n" + summary + "\n", AtomicFile.Utf8NoBom);
             }
 
             return files;
@@ -399,8 +400,8 @@ namespace Cocoa.Lib.Editor.Hotfix
                 }
             }
 
-            PatchFiles.TryDeleteDirectory(Path.Combine(folder, "compiled"));
-            PatchFiles.TryDeleteDirectory(Path.Combine(folder, HotfixAotMetadata.PatchFolder));
+            AtomicFile.TryDeleteDirectory(Path.Combine(folder, "compiled"));
+            AtomicFile.TryDeleteDirectory(Path.Combine(folder, HotfixAotMetadata.PatchFolder));
         }
 
         private static DefaultAssemblyResolver CreateResolver(string assemblies)
@@ -442,7 +443,7 @@ namespace Cocoa.Lib.Editor.Hotfix
 
             string specPath = Path.Combine(Path.GetDirectoryName(dllPath), PublishSpecFileName);
             WriteSpec(specPath, spec);
-            PatchFiles.TryDelete(specPath + ".previous");
+            AtomicFile.TryDelete(specPath + ".previous");
             if (previous == null)
             {
                 Debug.LogWarning("[Hotfix] publish.json 을 code 항목만으로 새로 만들었습니다. 매니페스트는 채널 전체 스냅숏이라 그대로 게시하면 그 채널의 config·table·catalog 항목과 "
@@ -471,7 +472,7 @@ namespace Cocoa.Lib.Editor.Hotfix
 
         private static void WriteSpec(string path, PatchSigner.PublishSpec spec)
         {
-            File.WriteAllText(path, JsonUtility.ToJson(spec, true), new UTF8Encoding(false));
+            File.WriteAllText(path, JsonUtility.ToJson(spec, true), AtomicFile.Utf8NoBom);
         }
 
         private static void ShowResult(HotfixPatchRewriteResult result, string output)

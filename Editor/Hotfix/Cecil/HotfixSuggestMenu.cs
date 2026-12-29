@@ -8,6 +8,8 @@ using UnityEditor.Build;
 using UnityEditor.Build.Player;
 using UnityEngine;
 
+using Cocoa.Lib.Util;
+
 namespace Cocoa.Lib.Editor.Hotfix
 {
     /// <summary>
@@ -42,7 +44,7 @@ namespace Cocoa.Lib.Editor.Hotfix
             {
                 HotfixMap map = HotfixBuildFolders.ReadMap(folder);
                 EditorUtility.DisplayProgressBar("Hotfix", "플레이어 스크립트 컴파일", 0.3f);
-                Cocoa.Lib.Patch.PatchFiles.TryDeleteDirectory(temp);
+                AtomicFile.TryDeleteDirectory(temp);
                 Directory.CreateDirectory(temp);
                 BuildTarget target = EditorUserBuildSettings.activeBuildTarget;
                 ScriptCompilationSettings settings = new ScriptCompilationSettings
@@ -108,13 +110,13 @@ namespace Cocoa.Lib.Editor.Hotfix
                     if (suggestion.Current != null)
                     {
                         string file = Path.Combine(output, suggestion.Slot.field + "_" + Sanitize(suggestion.Slot.name) + ".cs.txt");
-                        File.WriteAllText(file, HotfixSuggest.CreateStub(suggestion), new UTF8Encoding(false));
+                        File.WriteAllText(file, HotfixSuggest.CreateStub(suggestion), AtomicFile.Utf8NoBom);
                     }
                 }
 
                 summary.Append("\n스텁은 .cs.txt 로 만들었습니다(그대로는 컴파일되지 않음). 고친 것만 .cs 로 바꿔 패치 소스 폴더에 두고 패치 빌드를 하세요.\n");
                 summary.Append("async·코루틴은 시작 메서드만 비교하므로 상태 기계 안쪽만 바뀐 경우는 찾지 못합니다.\n");
-                File.WriteAllText(Path.Combine(output, "suggest-report.txt"), summary.ToString(), new UTF8Encoding(false));
+                File.WriteAllText(Path.Combine(output, "suggest-report.txt"), summary.ToString(), AtomicFile.Utf8NoBom);
                 Debug.Log("[Hotfix] " + summary);
                 EditorUtility.RevealInFinder(Path.Combine(output, "suggest-report.txt"));
             }

@@ -107,6 +107,28 @@ namespace Cocoa.Lib.Editor.Tests
         }
 
         [Test]
+        public void Read_OnlyTempFileLeft_RecoversState()
+        {
+            //== 지우고 옮기는 대체 경로에서 끊겨 임시 파일만 남아도 실패 수와 꺼진 목록을 잃지 않아야 합니다(크래시 롤백 안전망).
+            string folder = Path.Combine(Path.GetTempPath(), "cocoalib-guard-" + System.Guid.NewGuid().ToString("N"));
+            string path = Path.Combine(folder, HotfixBootGuard.FileName);
+            try
+            {
+                Directory.CreateDirectory(folder);
+                File.WriteAllText(path + ".tmp", "k\n1\n2\nx,y");
+                HotfixBootGuard.State read = HotfixBootGuard.Read(path);
+                Assert.AreEqual("k", read.PatchKey);
+                Assert.AreEqual(2, read.Failures);
+                CollectionAssert.AreEqual(new[] { "x", "y" }, read.Disabled);
+                Assert.IsTrue(File.Exists(path));
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        [Test]
         public void Read_CorruptFile_EmptyState()
         {
             string path = Path.GetTempFileName();

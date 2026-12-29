@@ -6,6 +6,7 @@ using UnityEngine;
 
 using Cocoa.Lib.Editor.Hotfix;
 using Cocoa.Lib.Patch;
+using Cocoa.Lib.Util;
 
 namespace Cocoa.Lib.Editor.Tests
 {
@@ -80,7 +81,7 @@ namespace Cocoa.Lib.Editor.Tests
 
         public static byte[] ToBytes(PatchManifest manifest)
         {
-            return new UTF8Encoding(false).GetBytes(JsonUtility.ToJson(manifest, true));
+            return AtomicFile.Utf8NoBom.GetBytes(JsonUtility.ToJson(manifest, true));
         }
 
         public static byte[] Sign(byte[] bytes, PatchSigner.KeyPair key)
@@ -104,7 +105,7 @@ namespace Cocoa.Lib.Editor.Tests
 
         public static byte[] Utf8(string text)
         {
-            return new UTF8Encoding(false).GetBytes(text);
+            return AtomicFile.Utf8NoBom.GetBytes(text);
         }
 
         /// <summary>테스트마다 새 임시 폴더.</summary>
